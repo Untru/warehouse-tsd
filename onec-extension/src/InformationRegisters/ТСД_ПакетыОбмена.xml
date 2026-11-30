@@ -1,6 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.20">
 	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000060">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_ПакетыОбмена" category="Record">
+				<xr:TypeId>46cb39b5-2c2c-5fa6-b889-2151e5fcc8c0</xr:TypeId>
+				<xr:ValueId>b82f471d-a1d0-5738-b84b-a18a443f2ef2</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_ПакетыОбмена" category="Manager">
+				<xr:TypeId>8fb7442f-f1a9-585b-80ff-419831065baa</xr:TypeId>
+				<xr:ValueId>328efeae-de19-5f2b-b634-6b6fd1db981f</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_ПакетыОбмена" category="Selection">
+				<xr:TypeId>f4bc030d-d7ca-5cf6-a188-23fce601e862</xr:TypeId>
+				<xr:ValueId>8820019e-2bdf-5b11-a73d-d0d10232efbe</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_ПакетыОбмена" category="List">
+				<xr:TypeId>e4f61d3a-fac3-55ab-b719-42f5e3c478e0</xr:TypeId>
+				<xr:ValueId>0a95ef9a-7909-5c37-abf8-4469a53820c7</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_ПакетыОбмена" category="RecordSet">
+				<xr:TypeId>223c2d68-a7ad-54a7-b6b9-e8843c7ccf98</xr:TypeId>
+				<xr:ValueId>a8b5fea5-b046-5e0a-92f2-bcffc1277a7d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_ПакетыОбмена" category="RecordKey">
+				<xr:TypeId>baa3a652-ab99-55ef-ae38-b4ead41016b7</xr:TypeId>
+				<xr:ValueId>3a4769d4-28b2-5021-b916-749cb9be07cb</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_ПакетыОбмена" category="RecordManager">
+				<xr:TypeId>c6de2763-9edc-59e2-9e19-d6b356ead51f</xr:TypeId>
+				<xr:ValueId>266605e1-80a6-5b56-96d4-b28f76abb6f3</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
 		<Properties>
 			<Name>ТСД_ПакетыОбмена</Name>
 			<Synonym>

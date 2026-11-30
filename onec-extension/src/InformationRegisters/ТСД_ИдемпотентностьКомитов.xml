@@ -1,6 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.15">
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
 	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000050">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_ИдемпотентностьКомитов" category="Record">
+				<xr:TypeId>fb62da7c-e1a1-5e30-8e60-5e5a9f68d0a4</xr:TypeId>
+				<xr:ValueId>0ccadb21-d803-5301-807b-33278c4139f0</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_ИдемпотентностьКомитов" category="Manager">
+				<xr:TypeId>bb7862ce-bdb1-50dd-bf74-22e7f79ad4f9</xr:TypeId>
+				<xr:ValueId>ab26665f-2b8c-5a1c-b5e5-669176e2defa</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_ИдемпотентностьКомитов" category="Selection">
+				<xr:TypeId>1b01f1d2-ce34-53b8-8ed7-10110d540405</xr:TypeId>
+				<xr:ValueId>25e5132a-5ad0-54b3-b9bd-475345406999</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_ИдемпотентностьКомитов" category="List">
+				<xr:TypeId>1a40dd72-82e1-546f-b95a-6098224c79ba</xr:TypeId>
+				<xr:ValueId>3f9704f3-8dca-5c6e-96a4-609144336277</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_ИдемпотентностьКомитов" category="RecordSet">
+				<xr:TypeId>c6bc4baf-d3f6-5055-8546-78c8d0420cc9</xr:TypeId>
+				<xr:ValueId>96c7b337-ecb3-56c1-912e-57a4229b052a</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_ИдемпотентностьКомитов" category="RecordKey">
+				<xr:TypeId>606b1629-b4ab-59c5-98ff-5b9610894361</xr:TypeId>
+				<xr:ValueId>49ca4f38-c7ec-5d77-9908-3f8fbe23fd96</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_ИдемпотентностьКомитов" category="RecordManager">
+				<xr:TypeId>5b1e50e7-edce-595b-a8ac-3a49141f3a9d</xr:TypeId>
+				<xr:ValueId>7e738890-f8dc-57de-9325-44f594373ae2</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
 		<Properties>
 			<Name>ТСД_ИдемпотентностьКомитов</Name>
 			<Synonym>

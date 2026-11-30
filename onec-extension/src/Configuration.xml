@@ -1,14 +1,34 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
-                xmlns:v8="http://v8.1c.ru/8.1/data/core"
-                xmlns:xr="http://v8.1c.ru/8.3/xcf/readable"
-                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                version="2.15">
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
 	<Configuration uuid="7c6b9a10-2e4d-4b88-9c31-100000000001">
 		<InternalInfo>
 			<xr:ContainedObject>
 				<xr:ClassId>9cd510cd-abfc-11d4-9434-004095e12fc7</xr:ClassId>
-				<xr:ObjectId>7c6b9a10-2e4d-4b88-9c31-100000000002</xr:ObjectId>
+				<xr:ObjectId>d918a1e8-aead-4a28-a1d9-c0d9670da758</xr:ObjectId>
+			</xr:ContainedObject>
+			<xr:ContainedObject>
+				<xr:ClassId>9fcd25a0-4822-11d4-9414-008048da11f9</xr:ClassId>
+				<xr:ObjectId>1b071de4-29cd-44ee-b81f-3affba7fa562</xr:ObjectId>
+			</xr:ContainedObject>
+			<xr:ContainedObject>
+				<xr:ClassId>e3687481-0a87-462c-a166-9f34594f9bba</xr:ClassId>
+				<xr:ObjectId>f7d57cb6-f14d-40c5-a718-e75cd81145c0</xr:ObjectId>
+			</xr:ContainedObject>
+			<xr:ContainedObject>
+				<xr:ClassId>9de14907-ec23-4a07-96f0-85521cb6b53b</xr:ClassId>
+				<xr:ObjectId>5927871d-28ec-4c7d-a55c-c965f52b239e</xr:ObjectId>
+			</xr:ContainedObject>
+			<xr:ContainedObject>
+				<xr:ClassId>51f2d5d8-ea4d-4064-8892-82951750031e</xr:ClassId>
+				<xr:ObjectId>640863a5-1510-4bf7-8ea1-b9d7d1a48294</xr:ObjectId>
+			</xr:ContainedObject>
+			<xr:ContainedObject>
+				<xr:ClassId>e68182ea-4237-4383-967f-90c1e3370bc7</xr:ClassId>
+				<xr:ObjectId>58a112a6-8a17-4e4e-99b1-c855701034b6</xr:ObjectId>
+			</xr:ContainedObject>
+			<xr:ContainedObject>
+				<xr:ClassId>fb282519-d103-4dd3-bc12-cb271d631dfc</xr:ClassId>
+				<xr:ObjectId>ef13b24d-e3a2-49ed-91c7-a659dace59c8</xr:ObjectId>
 			</xr:ContainedObject>
 		</InternalInfo>
 		<Properties>
@@ -17,7 +37,7 @@
 			<Synonym>
 				<v8:item>
 					<v8:lang>ru</v8:lang>
-					<v8:content>ТСД: Прямая интеграция с мобильным приложением и Warehouse BFF (v0.10.0)</v8:content>
+					<v8:content>ТСД: Прямая интеграция с мобильным приложением и Warehouse BFF (v0.10.2)</v8:content>
 				</v8:item>
 			</Synonym>
 			<Comment>Расширение для УТ 11.4 / 11.5 (КА 2 / ERP 2): прямой обмен ТСД ⇄ 1С по Basic Auth (без промежуточного сервера) + совместимость с BFF, права сотрудников по организациям и складам.</Comment>
@@ -25,17 +45,27 @@
 			<KeepMappingToExtendedConfigurationObjectsByIDs>true</KeepMappingToExtendedConfigurationObjectsByIDs>
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
-			<DefaultRunMode>ManagedApplication</DefaultRunMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.10.0</Version>
-			<DefaultLanguage>Language.Русский</DefaultLanguage>
+			<Version>0.10.2</Version>
 		</Properties>
 		<ChildObjects>
-			<Language>Русский</Language>
 			<Role>ТСД_СервисныйОбмен</Role>
 			<CommonModule>ТСД_ИнтеграцияСервер</CommonModule>
 			<HTTPService>ТСД_СервисОбменаV1</HTTPService>
 			<ExchangePlan>ТСД_ОбменСБФФ</ExchangePlan>
+			<Catalog>Companies</Catalog>
+			<Catalog>ItemsCharacteristics</Catalog>
+			<Catalog>PackagesAndUnitsOfMeasure</Catalog>
+			<Catalog>Products</Catalog>
+			<Catalog>StorageBins</Catalog>
+			<Catalog>Users</Catalog>
+			<Catalog>Warehouses</Catalog>
+			<Document>GoodsIssueNote</Document>
+			<Document>GoodsReceiptNote</Document>
+			<Document>InventoryRecount</Document>
+			<Document>PurchaseOrder</Document>
+			<Document>SalesOrder</Document>
+			<InformationRegister>ItemsBarcodes</InformationRegister>
 			<InformationRegister>ТСД_ИдемпотентностьКомитов</InformationRegister>
 			<InformationRegister>ТСД_ПакетыОбмена</InformationRegister>
 			<InformationRegister>ТСД_НастройкиПользователей</InformationRegister>

@@ -1,6 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.20">
 	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000070">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_НастройкиПользователей" category="Record">
+				<xr:TypeId>5c6d1cb6-0b97-5028-b60e-3925419f9ef3</xr:TypeId>
+				<xr:ValueId>1974be71-ac82-50ee-970a-6d89a106a012</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_НастройкиПользователей" category="Manager">
+				<xr:TypeId>d87e94f2-1804-5415-ba4a-04a5cd62f5dc</xr:TypeId>
+				<xr:ValueId>db86b5e1-7afe-586c-bad4-9d51eb6b39a7</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_НастройкиПользователей" category="Selection">
+				<xr:TypeId>587615fd-dc1e-5644-b6d0-fa18c8a605c5</xr:TypeId>
+				<xr:ValueId>de7649cc-7e0b-5c25-a92c-c2a9e2240c6e</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_НастройкиПользователей" category="List">
+				<xr:TypeId>ba3697a1-3093-50fd-9753-6e0ce35358f9</xr:TypeId>
+				<xr:ValueId>e670836a-ab49-5127-b359-2cbe17a17640</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_НастройкиПользователей" category="RecordSet">
+				<xr:TypeId>c64d59f3-a3f4-5621-b159-7e03ed8831ba</xr:TypeId>
+				<xr:ValueId>b5e987cb-54cc-590e-aa31-b5759bdc9035</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_НастройкиПользователей" category="RecordKey">
+				<xr:TypeId>46cc7047-b041-532d-bee4-89dbeb938cea</xr:TypeId>
+				<xr:ValueId>2d37dd8e-51c2-5eab-8351-c83565f8cb02</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_НастройкиПользователей" category="RecordManager">
+				<xr:TypeId>ed290ad3-5dfb-53e8-8c2c-bcb1b44a9b0f</xr:TypeId>
+				<xr:ValueId>8bd729df-7343-50a5-9888-2ab271d5d472</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
 		<Properties>
 			<Name>ТСД_НастройкиПользователей</Name>
 			<Synonym>
@@ -13,7 +43,7 @@
 			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000071">
 				<Properties>
 					<Name>Пользователь</Name>
-					<Type><v8:Type>cfg:CatalogRef.Пользователи</v8:Type></Type>
+					<Type><v8:Type>cfg:CatalogRef.Users</v8:Type></Type>
 					<MainFilter>true</MainFilter>
 				</Properties>
 			</Dimension>

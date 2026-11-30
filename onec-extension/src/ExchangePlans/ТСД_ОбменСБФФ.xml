@@ -1,6 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.15">
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
 	<ExchangePlan uuid="7c6b9a10-2e4d-4b88-9c31-100000000040">
+		<InternalInfo>
+			<xr:ThisNode>a934c427-9299-5a5c-b716-7e5eb562cb42</xr:ThisNode>
+			<xr:GeneratedType name="ExchangePlanObject.ТСД_ОбменСБФФ" category="Object">
+				<xr:TypeId>b2932db3-e945-5c51-81e0-e63bb7a0ec59</xr:TypeId>
+				<xr:ValueId>f9027dfd-bddd-5b0f-a4ef-b3adba52b1e9</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExchangePlanRef.ТСД_ОбменСБФФ" category="Ref">
+				<xr:TypeId>7f518f27-81f0-5808-b0c8-f9150ebb481f</xr:TypeId>
+				<xr:ValueId>595394f6-408d-5c55-89a0-cadf4ddf2162</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExchangePlanSelection.ТСД_ОбменСБФФ" category="Selection">
+				<xr:TypeId>88cebfad-6187-53f3-868a-a2518e992694</xr:TypeId>
+				<xr:ValueId>a41cec7b-414f-5249-aae1-18d57c07c52f</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExchangePlanList.ТСД_ОбменСБФФ" category="List">
+				<xr:TypeId>99276565-9a93-51d5-800b-82b6a6448a1b</xr:TypeId>
+				<xr:ValueId>579bb2eb-5430-5278-ac7b-72283ab70c66</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExchangePlanManager.ТСД_ОбменСБФФ" category="Manager">
+				<xr:TypeId>b66cb10d-a0a0-5576-a3fc-3cfa449efa11</xr:TypeId>
+				<xr:ValueId>ca50bacd-f449-5beb-8c2d-c58495a02d06</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
 		<Properties>
 			<Name>ТСД_ОбменСБФФ</Name>
 			<Synonym>
@@ -12,7 +35,8 @@
 			<CodeLength>20</CodeLength>
 			<DescriptionLength>100</DescriptionLength>
 			<DistributedInfoBase>false</DistributedInfoBase>
-			<IncludeConfigurationExtensions>true</IncludeConfigurationExtensions>
+			<IncludeConfigurationExtensions>false</IncludeConfigurationExtensions>
 		</Properties>
+		<ChildObjects/>
 	</ExchangePlan>
 </MetaDataObject>

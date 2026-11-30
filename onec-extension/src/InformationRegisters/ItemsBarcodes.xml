@@ -1,0 +1,42 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<InformationRegister uuid="8f22401b-3531-4a61-b47f-49a51f8f5bbe">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ItemsBarcodes" category="Record">
+				<xr:TypeId>80ef696c-d90f-42f2-b925-2a6c6baf5cfd</xr:TypeId>
+				<xr:ValueId>23e1d192-ed27-41d1-800d-8c7b2e3d669e</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ItemsBarcodes" category="Manager">
+				<xr:TypeId>d5f5a1d4-92f4-4c44-9624-dce3af4a9ee8</xr:TypeId>
+				<xr:ValueId>a7b132b9-25c9-483e-a200-d25c66359ef0</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ItemsBarcodes" category="Selection">
+				<xr:TypeId>f75efc2c-ec6c-454d-b4e4-b19151a0ecaf</xr:TypeId>
+				<xr:ValueId>9f6a7ec4-94f7-4b7c-8593-20d9144ac44d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ItemsBarcodes" category="List">
+				<xr:TypeId>e419a8ba-9951-4cf7-b565-b6c3db2aad3d</xr:TypeId>
+				<xr:ValueId>bb335c69-29ab-4b3a-8f30-cb4cf3c15fdf</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ItemsBarcodes" category="RecordSet">
+				<xr:TypeId>d4311119-901e-4bbf-9eef-52a8f31141a0</xr:TypeId>
+				<xr:ValueId>ce2ec131-2fc4-42ef-8d7b-eb93a3e7525e</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ItemsBarcodes" category="RecordKey">
+				<xr:TypeId>fe912ec2-08e6-4c9f-9711-1aa2b69d1d54</xr:TypeId>
+				<xr:ValueId>7aff6a4b-8739-4261-ba1f-d9fbb2921a24</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ItemsBarcodes" category="RecordManager">
+				<xr:TypeId>38466bec-56a8-4555-9a4c-0c87276a93e6</xr:TypeId>
+				<xr:ValueId>1f97b55a-ef1f-400f-b29d-ccf9dd4f9a73</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>ItemsBarcodes</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>fe779ac1-0e7f-489c-ad06-bec9af582428</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</InformationRegister>
+</MetaDataObject>

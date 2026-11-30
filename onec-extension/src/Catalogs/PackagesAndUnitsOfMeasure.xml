@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Catalog uuid="44078242-5613-4fd6-a89e-936d3dddb4e5">
+		<InternalInfo>
+			<xr:GeneratedType name="CatalogObject.PackagesAndUnitsOfMeasure" category="Object">
+				<xr:TypeId>848641b4-c186-4c61-b97b-72bac5712798</xr:TypeId>
+				<xr:ValueId>8d1fc05e-e01c-42ee-9210-8f1db7a33a23</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogRef.PackagesAndUnitsOfMeasure" category="Ref">
+				<xr:TypeId>40d40c2c-ccc0-486d-91e3-9c6b698c07f9</xr:TypeId>
+				<xr:ValueId>e13ad0c1-0cd2-4538-9192-9062627c1026</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogSelection.PackagesAndUnitsOfMeasure" category="Selection">
+				<xr:TypeId>e0aa96ed-020e-4969-9a14-dcd8d2863934</xr:TypeId>
+				<xr:ValueId>8b558b38-cf1d-4725-a314-e885a872fc57</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogList.PackagesAndUnitsOfMeasure" category="List">
+				<xr:TypeId>d5c854fd-7187-4618-983a-2d03d847a0af</xr:TypeId>
+				<xr:ValueId>3c09ffe5-70e0-4c86-8aa5-72af42df61a5</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogManager.PackagesAndUnitsOfMeasure" category="Manager">
+				<xr:TypeId>60d14665-c0a3-4b24-9e21-a81aa1b2efd8</xr:TypeId>
+				<xr:ValueId>2b085013-b1e3-433b-8c56-66025b5d3f8f</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>PackagesAndUnitsOfMeasure</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>c9cda7a7-da6f-4830-800a-70e77e3f6e9d</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Catalog>
+</MetaDataObject>

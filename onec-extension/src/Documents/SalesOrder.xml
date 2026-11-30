@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="024034de-334e-46e3-a4c0-b888a33f5a3d">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.SalesOrder" category="Object">
+				<xr:TypeId>c3c39018-c5c2-4f0f-9672-04a0cc224529</xr:TypeId>
+				<xr:ValueId>7fb3953d-ac4e-4d59-9c49-820c7ff524d5</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.SalesOrder" category="Ref">
+				<xr:TypeId>dbc4c99b-034a-447f-89a2-143e508a9011</xr:TypeId>
+				<xr:ValueId>1a3cea72-ac29-4048-8373-fc0de633e3a6</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.SalesOrder" category="Selection">
+				<xr:TypeId>d223a34b-a417-4e14-bac4-d944ce3dd935</xr:TypeId>
+				<xr:ValueId>13b5d686-6d33-49da-a5af-80f37db6bf18</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.SalesOrder" category="List">
+				<xr:TypeId>397df030-f64a-4af9-8255-58133c5824cd</xr:TypeId>
+				<xr:ValueId>41fb17e8-785a-4cf9-846e-5e6f1eb77246</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.SalesOrder" category="Manager">
+				<xr:TypeId>4f540882-5c2a-4521-a083-dc056c5e52c9</xr:TypeId>
+				<xr:ValueId>969ab212-0c56-4118-9704-51f69d88db72</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>SalesOrder</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>1ceef4a2-6b58-45a0-8a75-bb6e3004590f</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

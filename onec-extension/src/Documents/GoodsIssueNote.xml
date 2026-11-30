@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="1ceb8d05-9699-4413-8057-ce316fc0b34a">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.GoodsIssueNote" category="Object">
+				<xr:TypeId>c7fc9de0-11e8-433e-b1ac-062a8737c5ab</xr:TypeId>
+				<xr:ValueId>0d640152-245b-4013-ae34-106cccdd2c96</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.GoodsIssueNote" category="Ref">
+				<xr:TypeId>1e88fb0c-edf7-4528-acc5-9e32257c71e9</xr:TypeId>
+				<xr:ValueId>fe4fa12a-2d30-44cb-8f21-80508fffef2f</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.GoodsIssueNote" category="Selection">
+				<xr:TypeId>dbc07129-2a0b-4395-b7b4-ae49ab140d4c</xr:TypeId>
+				<xr:ValueId>299e4845-4b19-4509-84f6-05db6fafd085</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.GoodsIssueNote" category="List">
+				<xr:TypeId>37791099-f4c7-4c6e-8676-76fedf63c087</xr:TypeId>
+				<xr:ValueId>3f512c32-8c1e-4299-8530-3d0c0758009d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.GoodsIssueNote" category="Manager">
+				<xr:TypeId>32a45b20-544a-4146-a054-27446c5d10c7</xr:TypeId>
+				<xr:ValueId>4982b95b-e19d-446b-b041-3df5180f4a68</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>GoodsIssueNote</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>e5b57481-c7d7-459c-8f38-003976928dcf</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

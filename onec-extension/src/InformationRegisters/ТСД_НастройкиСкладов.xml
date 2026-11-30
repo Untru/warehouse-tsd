@@ -1,6 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.20">
 	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000080">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_НастройкиСкладов" category="Record">
+				<xr:TypeId>d5788fe8-b5f8-531b-83ce-7a888f52cfc2</xr:TypeId>
+				<xr:ValueId>ea935f41-c5d3-5d91-b63d-c548053a3d4b</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_НастройкиСкладов" category="Manager">
+				<xr:TypeId>491d6b48-fe87-5474-8cd4-7faaca458fae</xr:TypeId>
+				<xr:ValueId>d01a6a0d-462a-528c-b9e4-15c8ce19f7d4</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_НастройкиСкладов" category="Selection">
+				<xr:TypeId>4629fed8-f225-5a02-a123-87be1984b947</xr:TypeId>
+				<xr:ValueId>d6535841-0c64-5f77-842c-6ab87ea29440</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_НастройкиСкладов" category="List">
+				<xr:TypeId>84aa395f-bff6-5d0b-8b00-22b340e53642</xr:TypeId>
+				<xr:ValueId>9cff4ecf-a726-5383-a98d-23e7a4980989</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_НастройкиСкладов" category="RecordSet">
+				<xr:TypeId>c46336aa-efd1-5660-b600-101a679cbbf5</xr:TypeId>
+				<xr:ValueId>66af6df7-9307-5322-824d-966b4fe6ebbb</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_НастройкиСкладов" category="RecordKey">
+				<xr:TypeId>63d1935c-c974-5c65-b84d-e0bc5e8e4ea3</xr:TypeId>
+				<xr:ValueId>a751bd05-e3ad-53f9-8004-5b19c12d0e3b</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_НастройкиСкладов" category="RecordManager">
+				<xr:TypeId>9735fc00-62a0-50e3-9568-dfd618f1d9d6</xr:TypeId>
+				<xr:ValueId>9fc8566d-2783-5795-bab8-11f290dc6e99</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
 		<Properties>
 			<Name>ТСД_НастройкиСкладов</Name>
 			<Synonym>
@@ -13,7 +43,7 @@
 			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000081">
 				<Properties>
 					<Name>Склад</Name>
-					<Type><v8:Type>cfg:CatalogRef.Склады</v8:Type></Type>
+					<Type><v8:Type>cfg:CatalogRef.Warehouses</v8:Type></Type>
 					<MainFilter>true</MainFilter>
 				</Properties>
 			</Dimension>
