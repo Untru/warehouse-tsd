@@ -30,9 +30,13 @@ import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
 import com.warehouse.tsd.core.network.DeviceLogPayloadDto
 import com.warehouse.tsd.core.network.DiscrepancyDto
+import com.warehouse.tsd.core.network.LookupResponseDto
 import com.warehouse.tsd.core.network.PushEventsRequestDto
+import com.warehouse.tsd.core.network.ReportShortageRequestDto
 import com.warehouse.tsd.core.network.ScanEventPayloadDto
 import com.warehouse.tsd.core.network.StaleParticipantDto
+import com.warehouse.tsd.core.network.TransferRequestDto
+import com.warehouse.tsd.core.network.TransferResponseDto
 import com.warehouse.tsd.core.network.WarehouseDocumentDto
 import retrofit2.HttpException
 import java.time.Instant
@@ -273,6 +277,28 @@ class SyncManager(
         true
     }.getOrDefault(false)
 
+    suspend fun reportLineShortage(docId: String, lineId: String): Boolean = runCatching {
+        val updated = api().reportShortage(docId, lineId, ReportShortageRequestDto())
+        saveDocumentDto(updated)
+        true
+    }.getOrDefault(false)
+
+    suspend fun lookupCode(code: String): Result<LookupResponseDto> = runCatching {
+        api().lookupCode(code.trim())
+    }
+
+    suspend fun transferStock(fromCell: String, toCell: String, rawBarcode: String, qty: Double): Result<TransferResponseDto> =
+        runCatching {
+            api().transferStock(
+                TransferRequestDto(
+                    fromCell = fromCell.trim(),
+                    toCell = toCell.trim(),
+                    rawBarcode = rawBarcode.trim(),
+                    qty = qty,
+                )
+            )
+        }
+
     suspend fun completeDocument(
         docId: String,
         acceptDiscrepancies: Boolean,
@@ -331,6 +357,9 @@ class SyncManager(
                 characteristicId = l.characteristicId,
                 characteristicName = l.characteristicName,
                 expectedCellCode = l.expectedCellId,
+                routeOrder = l.routeOrder,
+                expectedExpiryDate = l.expectedExpiryDate,
+                shortageReported = l.shortageReported,
                 plannedQty = l.plannedQty,
                 actualQty = l.actualQty,
                 conflictState = l.conflictState,

@@ -86,8 +86,14 @@
       <div class="card">
         <h2>Создать накладную приёмки (форма)</h2>
         <div class="row">
-          <div><label>Номер документа</label><input id="f-doc-num" placeholder="ПР-0001483" /></div>
-          <div><label>Поставщик</label><input id="f-doc-cp" value="ООО СкладПоставка" /></div>
+          <div><label>Тип задания</label>
+            <select id="f-doc-type">
+              <option value="RECEIVING">Приёмка (RECEIVING)</option>
+              <option value="SHIPPING">Отгрузка / Отборка (SHIPPING)</option>
+            </select>
+          </div>
+          <div><label>Номер документа</label><input id="f-doc-num" placeholder="ПР-0001483 / ОТГ-0000316" /></div>
+          <div><label>Контрагент</label><input id="f-doc-cp" value="ООО СкладПоставка" /></div>
         </div>
         <div class="row" style="margin-top:8px">
           <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-allow-unexp" checked style="width:auto" /> Разрешить пересорт</label>
@@ -319,15 +325,16 @@ function renderDocs() {
 
     const rowsHtml = doc.lines.map(l => {
       const lp = l.plannedQty > 0 ? Math.min(100, Math.round((l.actualQty / l.plannedQty) * 100)) : 100;
-      const conf = l.conflictState !== 'NONE' ? `<span class="badge b-warn">${l.conflictState}</span>` : '';
+      const conf = l.conflictState !== 'NONE' ? `<span class="badge ${l.conflictState === 'CELL_SHORTAGE' ? 'b-err' : 'b-warn'}">${l.conflictState}</span>` : '';
       const charTag = l.characteristicName ? ` <span class="badge b-info">${l.characteristicName}</span>` : '';
+      const fefoTag = l.expectedExpiryDate ? ` <span class="badge b-warn">FEFO ≤ ${l.expectedExpiryDate}</span>` : '';
       const seriesTags = (l.seriesBreakdown || []).map(s => `<span class="badge b-ok">Партия ${s.batchNumber || '—'} / ${s.expiryDate || '—'}: ${s.qty}</span>`).join(' ');
       const palTags = Object.entries(l.containerBreakdown || {}).map(([c, q]) => `<span class="badge b-info">Палета ${c}: ${q}</span>`).join(' ');
       const contribs = Object.entries(l.operatorBreakdownNames || {}).map(([n, q]) => `${n}: ${q}`).join(' • ') || '—';
       const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
       return `<tr>
         <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
-        <td><b>${l.productName}</b>${charTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}</div><div>${seriesTags} ${palTags}</div></td>
+        <td><b>${l.productName}</b>${charTag}${fefoTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}${l.routeOrder ? ' (маршрут #' + l.routeOrder + ')' : ''}</div><div>${seriesTags} ${palTags}</div></td>
         <td><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${conf}
           <div class="progress"><div style="width:${lp}%"></div></div>
         </td>
@@ -335,10 +342,11 @@ function renderDocs() {
       </tr>`;
     }).join('');
 
+    const docLabel = doc.docType === 'SHIPPING' ? 'Отгрузка' : 'Приёмка';
     return `<div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:8px">
         <div>
-          <b style="font-size:16px">Приёмка ${doc.docNumber}</b> ${statusBadge(doc.status)} ${ref1c} ${quarantine}
+          <b style="font-size:16px">${docLabel} ${doc.docNumber}</b> <span class="badge b-info">${doc.docType}</span> ${statusBadge(doc.status)} ${ref1c} ${quarantine}
           <div style="font-size:13px;color:var(--muted);margin-top:3px">
             Поставщик: ${doc.counterpartyName || '—'} • Участники: <b>${participants}</b> • Всего принято: <b>${totalFact} / ${totalPlan}</b> (${pct}%)
           </div>
@@ -542,11 +550,14 @@ async function submitFormReceiving() {
       plannedQty: Number(r.querySelector('.lb-qty').value),
       expectedCellId: r.querySelector('.lb-cell').value || null,
     }));
-    const docNum = document.getElementById('f-doc-num').value.trim() || ('ПР-' + String(Math.floor(1000 + Math.random() * 8999)));
-    const doc = await api('/api/v1/admin/receiving/import', {
+    const docType = document.getElementById('f-doc-type').value;
+    const prefix = docType === 'SHIPPING' ? 'ОТГ-' : 'ПР-';
+    const docNum = document.getElementById('f-doc-num').value.trim() || (prefix + String(Math.floor(1000 + Math.random() * 8999)));
+    const doc = await api('/api/v1/admin/documents/import', {
       method: 'POST',
       body: JSON.stringify({
         docNumber: docNum,
+        docType,
         counterpartyName: document.getElementById('f-doc-cp').value,
         allowUnexpectedSku: document.getElementById('f-allow-unexp').checked,
         allowOverReceipt: document.getElementById('f-allow-over').checked,

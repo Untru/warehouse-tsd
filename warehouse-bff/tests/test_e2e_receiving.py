@@ -606,6 +606,151 @@ class EndToEndReceivingTest(unittest.TestCase):
                 bff.server_close()
                 bff_thread.join(timeout=3)
 
+    def test_07_shipping_fefo_cell_check_shortage_transfer_and_lookup(self) -> None:
+        _, auth = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})
+        tok = auth["accessToken"]
+
+        # 1. Импортируем отгрузку со строгим контролем ячейки и FEFO (строки специально вперемешку -> автосортировка маршрута!)
+        st_doc, doc = self._json(
+            "POST",
+            "/api/v1/admin/documents/import",
+            {
+                "docNumber": "ОТГ-E2E-001",
+                "docType": "SHIPPING",
+                "counterpartyName": "ООО Клиент-FEFO",
+                "allowUnexpectedSku": False,
+                "requireCellScan": True,
+                "lines": [
+                    {"lineId": "SH-2", "skuId": "SKU-007", "expectedCellId": "C-02-04-02", "expectedExpiryDate": "2027-06-01", "plannedQty": 4.0},
+                    {"lineId": "SH-1", "skuId": "SKU-001", "expectedCellId": "A-01-02-01", "plannedQty": 5.0},
+                ],
+            },
+        )
+        self.assertEqual(st_doc, 201)
+        doc_id = doc["docId"]
+        # Проверяем автоматическую сортировку маршрута обхода ячеек: A-01-02-01 раньше C-02-04-02
+        self.assertEqual([l["expectedCellId"] for l in doc["lines"]], ["A-01-02-01", "C-02-04-02"])
+
+        # 2. Скан из неверной ячейки -> REJECTED (WRONG_CELL)
+        st_wc, wc = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {
+                "events": [
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607001234567",
+                        "cellId": "Z-99-99-99",
+                        "qtyDelta": 5.0,
+                        "source": "BROADCAST_INTENT",
+                    }
+                ]
+            },
+            token=tok,
+        )
+        self.assertEqual(st_wc, 200)
+        self.assertEqual(wc["acks"][0]["status"], "REJECTED")
+        self.assertIn("WRONG_CELL", wc["acks"][0]["message"])
+
+        # 3. Скан более свежей партии (нарушение FEFO: 2027-10-01 > 2027-06-01) -> CONFLICT_FEFO
+        st_fefo, fefo = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {
+                "events": [
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607007770001",
+                        "cellId": "C-02-04-02",
+                        "batchNumber": "B-FRESH",
+                        "expiryDate": "2027-10-01",
+                        "qtyDelta": 2.0,
+                        "source": "BROADCAST_INTENT",
+                    }
+                ]
+            },
+            token=tok,
+        )
+        self.assertEqual(st_fefo, 200)
+        self.assertEqual(fefo["acks"][0]["status"], "CONFLICT_FEFO")
+
+        # 4. Отменяем свежую партию (−2) и отбираем правильную FEFO партию (2027-06-01) -> ACCEPTED
+        st_ok, ok_res = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {
+                "events": [
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607007770001",
+                        "cellId": "C-02-04-02",
+                        "qtyDelta": -2.0,
+                        "source": "MANUAL_INPUT",
+                    },
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607007770001",
+                        "cellId": "C-02-04-02",
+                        "batchNumber": "B-2026-11",
+                        "expiryDate": "2027-06-01",
+                        "qtyDelta": 4.0,
+                        "source": "BROADCAST_INTENT",
+                    },
+                ]
+            },
+            token=tok,
+        )
+        self.assertEqual(st_ok, 200)
+        self.assertEqual([a["status"] for a in ok_res["acks"]], ["ACCEPTED", "ACCEPTED"])
+
+        # 5. По первой строке (SH-1) сообщаем «Пустая ячейка / Недостача»
+        st_sh, sh_doc = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_id}/lines/SH-1/report-shortage",
+            {"comment": "Ячейка A-01-02-01 пуста"},
+            token=tok,
+        )
+        self.assertEqual(st_sh, 200)
+        sh1 = next(l for l in sh_doc["lines"] if l["lineId"] == "SH-1")
+        self.assertTrue(sh1["shortageReported"])
+        self.assertEqual(sh1["conflictState"], "CELL_SHORTAGE")
+
+        # 6. Завершаем отгрузку с подтверждением расхождения (частичная отгрузка)
+        st_done, done = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_id}/complete",
+            {"acceptDiscrepancies": True, "comment": "Частичная отгрузка из-за пустой ячейки"},
+            token=tok,
+        )
+        self.assertEqual(st_done, 200)
+        self.assertEqual(done["onecCommitPayload"]["docType"], "SHIPPING")
+
+        # 7. Перемещение товара между ячейками + Инфо-экран Lookup по товару и по ячейке
+        st_tr, tr = self._json(
+            "POST",
+            "/api/v1/ops/transfer",
+            {"fromCell": "A-01-02-01", "toCell": "B-03-01-04", "rawBarcode": "4607001234567", "qty": 15.0},
+            token=tok,
+        )
+        self.assertEqual(st_tr, 200)
+        self.assertEqual(tr["fromCellRemaining"], 35.0)
+        self.assertEqual(tr["toCellQty"], 15.0)
+
+        st_lk_prod, lk_prod = self._json("GET", "/api/v1/lookup?code=4607001234567", token=tok)
+        self.assertEqual(st_lk_prod, 200)
+        self.assertEqual(lk_prod["type"], "PRODUCT")
+        self.assertEqual(lk_prod["totalQty"], 50.0)
+        self.assertEqual(len(lk_prod["stockByCell"]), 2)
+
+        st_lk_cell, lk_cell = self._json("GET", "/api/v1/lookup?code=B-03-01-04", token=tok)
+        self.assertEqual(st_lk_cell, 200)
+        self.assertEqual(lk_cell["type"], "CELL")
+        self.assertTrue(any(i["skuId"] == "SKU-001" and i["qty"] == 15.0 for i in lk_cell["items"]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

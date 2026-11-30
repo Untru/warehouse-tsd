@@ -170,6 +170,7 @@ class WarehouseStore:
                     counterparty_name TEXT,
                     allow_unexpected_sku INTEGER NOT NULL DEFAULT 1,
                     allow_over_receipt INTEGER NOT NULL DEFAULT 0,
+                    require_cell_scan INTEGER NOT NULL DEFAULT 0,
                     external_1c_ref TEXT,
                     version INTEGER NOT NULL DEFAULT 1,
                     updated_cursor INTEGER NOT NULL,
@@ -193,10 +194,13 @@ class WarehouseStore:
                     sku_id TEXT NOT NULL REFERENCES products(sku_id),
                     characteristic_id TEXT REFERENCES product_characteristics(characteristic_id),
                     expected_cell_id TEXT,
+                    route_order INTEGER NOT NULL DEFAULT 0,
+                    expected_expiry_date TEXT,
+                    shortage_reported INTEGER NOT NULL DEFAULT 0,
                     planned_qty REAL NOT NULL DEFAULT 0.0,
                     actual_qty REAL NOT NULL DEFAULT 0.0,
                     conflict_state TEXT NOT NULL DEFAULT 'NONE'
-                        CHECK (conflict_state IN ('NONE', 'OVER_RECEIPT', 'UNEXPECTED_SKU'))
+                        CHECK (conflict_state IN ('NONE', 'OVER_RECEIPT', 'UNEXPECTED_SKU', 'FEFO_VIOLATION', 'CELL_SHORTAGE'))
                 );
 
                 CREATE TABLE IF NOT EXISTS scan_events (
@@ -222,11 +226,36 @@ class WarehouseStore:
                             'ACCEPTED',
                             'CONFLICT_OVER_RECEIPT',
                             'CONFLICT_UNEXPECTED_SKU',
+                            'CONFLICT_FEFO',
                             'DUPLICATE_CIS',
                             'QUARANTINED_DOC_CLOSED'
                         )),
                     scanned_at TEXT NOT NULL,
                     received_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS cell_stock (
+                    sku_id TEXT NOT NULL REFERENCES products(sku_id) ON DELETE CASCADE,
+                    characteristic_id TEXT NOT NULL DEFAULT '',
+                    cell_code TEXT NOT NULL,
+                    batch_number TEXT NOT NULL DEFAULT '',
+                    expiry_date TEXT NOT NULL DEFAULT '',
+                    qty REAL NOT NULL DEFAULT 0.0,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (sku_id, characteristic_id, cell_code, batch_number, expiry_date)
+                );
+
+                CREATE TABLE IF NOT EXISTS stock_movements (
+                    movement_id TEXT PRIMARY KEY,
+                    operator_id TEXT NOT NULL REFERENCES operators(operator_id),
+                    sku_id TEXT NOT NULL REFERENCES products(sku_id),
+                    characteristic_id TEXT,
+                    from_cell TEXT NOT NULL,
+                    to_cell TEXT NOT NULL,
+                    qty REAL NOT NULL,
+                    batch_number TEXT,
+                    expiry_date TEXT,
+                    created_at TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS onec_commits (
@@ -262,6 +291,10 @@ class WarehouseStore:
             self._ensure_column(conn, "scan_events", "package_id", "TEXT")
             self._ensure_column(conn, "scan_events", "package_qty", "REAL")
             self._ensure_column(conn, "scan_events", "container_id", "TEXT")
+            self._ensure_column(conn, "warehouse_documents", "require_cell_scan", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "document_lines", "route_order", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "document_lines", "expected_expiry_date", "TEXT")
+            self._ensure_column(conn, "document_lines", "shortage_reported", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "onec_commits", "delivery_status", "TEXT NOT NULL DEFAULT 'LOCAL_ONLY'")
             self._ensure_column(conn, "onec_commits", "attempts", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "onec_commits", "last_error", "TEXT")
@@ -391,14 +424,47 @@ class WarehouseStore:
             {
                 "docId": "DOC-PR-1482",
                 "docNumber": "ПР-0001482",
+                "docType": "RECEIVING",
                 "warehouseId": self.default_warehouse_id,
                 "counterpartyName": "ООО Поставщик-Склад",
                 "allowUnexpectedSku": True,
                 "allowOverReceipt": False,
                 "lines": [
-                    {"lineId": "L-1", "skuId": "SKU-001", "expectedCellId": "CELL-A01", "plannedQty": 20.0},
-                    {"lineId": "L-2", "skuId": "SKU-002", "expectedCellId": "CELL-B03", "plannedQty": 5.0},
-                    {"lineId": "L-3", "skuId": "SKU-003", "expectedCellId": "CELL-C02", "plannedQty": 12.0},
+                    {"lineId": "L-1", "skuId": "SKU-001", "expectedCellId": "A-01-02-01", "plannedQty": 20.0},
+                    {"lineId": "L-2", "skuId": "SKU-002", "expectedCellId": "B-03-01-04", "plannedQty": 5.0},
+                    {"lineId": "L-3", "skuId": "SKU-003", "expectedCellId": "C-02-04-02", "plannedQty": 12.0},
+                ],
+            }
+        )
+
+        # Начальные адресные остатки по ячейкам (для Инфо-экрана Lookup, Перемещений и Отборки)
+        self.adjust_cell_stock("SKU-001", "A-01-02-01", 50.0)
+        self.adjust_cell_stock("SKU-002", "B-03-01-04", 15.0)
+        self.adjust_cell_stock("SKU-003", "C-02-04-02", 40.0)
+        self.adjust_cell_stock("SKU-007", "C-02-04-02", 24.0, batch_number="B-2026-11", expiry_date="2027-06-01")
+
+        # Демо-задание на отгрузку (Фаза 3: маршрут ячеек + FEFO)
+        self.import_receiving_document(
+            {
+                "docId": "DOC-SH-0315",
+                "docNumber": "ОТГ-0000315",
+                "docType": "SHIPPING",
+                "warehouseId": self.default_warehouse_id,
+                "counterpartyName": "ООО Клиент-Розница",
+                "allowUnexpectedSku": False,
+                "allowOverReceipt": False,
+                "requireCellScan": False,
+                "lines": [
+                    {"lineId": "S-1", "skuId": "SKU-001", "expectedCellId": "A-01-02-01", "routeOrder": 1, "plannedQty": 10.0},
+                    {"lineId": "S-2", "skuId": "SKU-002", "expectedCellId": "B-03-01-04", "routeOrder": 2, "plannedQty": 2.0},
+                    {
+                        "lineId": "S-3",
+                        "skuId": "SKU-007",
+                        "expectedCellId": "C-02-04-02",
+                        "routeOrder": 3,
+                        "expectedExpiryDate": "2027-06-01",
+                        "plannedQty": 6.0,
+                    },
                 ],
             }
         )
@@ -837,8 +903,9 @@ class WarehouseStore:
         warehouse_id = str(payload.get("warehouseId") or self.default_warehouse_id).strip()
         doc_type = str(payload.get("docType") or "RECEIVING").strip().upper()
         counterparty = str(payload.get("counterpartyName") or "Поставщик").strip()
-        allow_unexpected = bool(payload.get("allowUnexpectedSku", True))
+        allow_unexpected = bool(payload.get("allowUnexpectedSku", doc_type != "SHIPPING"))
         allow_over = bool(payload.get("allowOverReceipt", False))
+        require_cell_scan = bool(payload.get("requireCellScan", False))
 
         for line in lines:
             sku_id = str(line.get("skuId") or "").strip()
@@ -912,13 +979,15 @@ class WarehouseStore:
                 """
                 INSERT INTO warehouse_documents
                 (doc_id, warehouse_id, doc_number, doc_type, status, counterparty_name,
-                 allow_unexpected_sku, allow_over_receipt, version, updated_cursor, created_at)
-                VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?, 1, ?, ?)
+                 allow_unexpected_sku, allow_over_receipt, require_cell_scan, version, updated_cursor, created_at)
+                VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?, ?, 1, ?, ?)
                 ON CONFLICT(doc_id) DO UPDATE SET
                     doc_number = excluded.doc_number,
+                    doc_type = excluded.doc_type,
                     counterparty_name = excluded.counterparty_name,
                     allow_unexpected_sku = excluded.allow_unexpected_sku,
                     allow_over_receipt = excluded.allow_over_receipt,
+                    require_cell_scan = excluded.require_cell_scan,
                     version = warehouse_documents.version + 1,
                     updated_cursor = excluded.updated_cursor
                 """,
@@ -930,6 +999,7 @@ class WarehouseStore:
                     counterparty,
                     int(allow_unexpected),
                     int(allow_over),
+                    int(require_cell_scan),
                     cursor,
                     utc_now_iso(),
                 ),
@@ -937,25 +1007,35 @@ class WarehouseStore:
             if not existing_doc or existing_doc["status"] == "NEW":
                 conn.execute("DELETE FROM document_lines WHERE doc_id = ?", (doc_id,))
 
-            for idx, line in enumerate(lines, start=1):
-                line_id = str(line.get("lineId") or f"{doc_id}-L{idx}").strip()
+            # Автоматическая сортировка маршрута обхода по ячейкам, если routeOrder не передан
+            ordered_lines = list(enumerate(lines, start=1))
+            if doc_type == "SHIPPING" and not any(l.get("routeOrder") for l in lines):
+                ordered_lines.sort(key=lambda pair: str(pair[1].get("expectedCellId") or pair[1].get("cellCode") or "ZZZ"))
+
+            for seq_pos, (orig_idx, line) in enumerate(ordered_lines, start=1):
+                line_id = str(line.get("lineId") or f"{doc_id}-L{orig_idx}").strip()
                 sku_id = str(line["skuId"]).strip()
                 ch_id = line.get("characteristicId") or None
                 planned_qty = float(line.get("plannedQty", 0.0))
                 if planned_qty < 0:
                     raise DomainError(400, "INVALID_QTY", f"Отрицательный план по {sku_id}")
                 cell_id = line.get("expectedCellId") or line.get("cellCode")
+                route_order = int(line.get("routeOrder") or seq_pos)
+                expected_expiry = line.get("expectedExpiryDate") or None
                 conn.execute(
                     """
                     INSERT INTO document_lines
-                    (line_id, doc_id, sku_id, characteristic_id, expected_cell_id, planned_qty, actual_qty, conflict_state)
-                    VALUES (?, ?, ?, ?, ?, ?, 0.0, 'NONE')
+                    (line_id, doc_id, sku_id, characteristic_id, expected_cell_id, route_order,
+                     expected_expiry_date, shortage_reported, planned_qty, actual_qty, conflict_state)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0.0, 'NONE')
                     ON CONFLICT(line_id) DO UPDATE SET
                         characteristic_id = excluded.characteristic_id,
                         planned_qty = excluded.planned_qty,
-                        expected_cell_id = excluded.expected_cell_id
+                        expected_cell_id = excluded.expected_cell_id,
+                        route_order = excluded.route_order,
+                        expected_expiry_date = excluded.expected_expiry_date
                     """,
-                    (line_id, doc_id, sku_id, ch_id, cell_id, planned_qty),
+                    (line_id, doc_id, sku_id, ch_id, cell_id, route_order, expected_expiry, planned_qty),
                 )
         return self.get_document_detail(doc_id)
 
@@ -998,7 +1078,7 @@ class WarehouseStore:
             JOIN products pr ON pr.sku_id = l.sku_id
             LEFT JOIN product_characteristics ch ON ch.characteristic_id = l.characteristic_id
             WHERE l.doc_id = ?
-            ORDER BY l.line_id ASC
+            ORDER BY l.route_order ASC, l.line_id ASC
             """,
             (doc_id,),
         ).fetchall()
@@ -1067,6 +1147,7 @@ class WarehouseStore:
             "counterpartyName": doc["counterparty_name"],
             "allowUnexpectedSku": bool(doc["allow_unexpected_sku"]),
             "allowOverReceipt": bool(doc["allow_over_receipt"]),
+            "requireCellScan": bool(doc["require_cell_scan"]),
             "external1cRef": doc["external_1c_ref"],
             "version": int(doc["version"]),
             "completedBy": doc["completed_by"],
@@ -1112,6 +1193,9 @@ class WarehouseStore:
             "seriesPolicy": l["series_policy"],
             "imageHash": l["image_hash"],
             "expectedCellId": l["expected_cell_id"],
+            "routeOrder": int(l["route_order"] or 0),
+            "expectedExpiryDate": l["expected_expiry_date"],
+            "shortageReported": bool(l["shortage_reported"]),
             "plannedQty": round(float(l["planned_qty"]), 3),
             "actualQty": round(float(l["actual_qty"]), 3),
             "conflictState": l["conflict_state"],
@@ -1400,8 +1484,28 @@ class WarehouseStore:
                     proc_state = "CONFLICT_UNEXPECTED_SKU"
                     ack_msg = "Товар/характеристика вне плана накладной (пересорт)"
                 else:
+                    # Контроль ячейки отбора (для адресной отгрузки с require_cell_scan=1)
+                    if doc["doc_type"] == "SHIPPING" and bool(doc["require_cell_scan"]) and line["expected_cell_id"] and qty_delta > 0:
+                        scanned_cell = (str(ev.get("cellId") or "").strip())
+                        if not scanned_cell or scanned_cell.upper() != str(line["expected_cell_id"]).strip().upper():
+                            acks.append(
+                                {
+                                    "eventId": event_id,
+                                    "status": "REJECTED",
+                                    "message": f"WRONG_CELL: отбор должен идти из ячейки '{line['expected_cell_id']}'",
+                                }
+                            )
+                            continue
+
                     planned = float(line["planned_qty"])
                     new_actual = max(0.0, round(float(line["actual_qty"]) + qty_delta, 3))
+                    fefo_violated = (
+                        doc["doc_type"] == "SHIPPING"
+                        and qty_delta > 0
+                        and line["expected_expiry_date"]
+                        and expiry_date
+                        and expiry_date > line["expected_expiry_date"]
+                    )
                     if planned == 0.0:
                         conflict_state = "UNEXPECTED_SKU"
                         proc_state = "CONFLICT_UNEXPECTED_SKU"
@@ -1410,13 +1514,17 @@ class WarehouseStore:
                         conflict_state = "OVER_RECEIPT"
                         proc_state = "CONFLICT_OVER_RECEIPT"
                         ack_msg = f"Превышение плана: факт {new_actual} > план {planned}"
+                    elif fefo_violated:
+                        conflict_state = "FEFO_VIOLATION"
+                        proc_state = "CONFLICT_FEFO"
+                        ack_msg = f"Нарушение FEFO: отсканирован срок {expiry_date}, требуется не позже {line['expected_expiry_date']}"
                     else:
                         conflict_state = "NONE"
                         proc_state = "ACCEPTED"
                         ack_msg = None
 
                     conn.execute(
-                        "UPDATE document_lines SET actual_qty = ?, conflict_state = ? WHERE line_id = ?",
+                        "UPDATE document_lines SET actual_qty = ?, conflict_state = ?, shortage_reported = 0 WHERE line_id = ?",
                         (new_actual, conflict_state, line["line_id"]),
                     )
 
@@ -1838,3 +1946,215 @@ class WarehouseStore:
         with self._lock, self._connect() as conn:
             rows = conn.execute("SELECT * FROM tsd_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
             return [dict(r) for r in rows]
+
+    # --- Phase 3: Shortage signal, Cell Stock, Transfer (Putaway/Move) & Lookup ---
+
+    def report_line_shortage(self, doc_id: str, line_id: str, operator_id: str, comment: str = "") -> dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            line = conn.execute(
+                "SELECT * FROM document_lines WHERE doc_id = ? AND line_id = ?",
+                (doc_id, line_id),
+            ).fetchone()
+            if not line:
+                raise DomainError(404, "LINE_NOT_FOUND", f"Строка {line_id} не найдена в документе {doc_id}")
+            conn.execute(
+                "UPDATE document_lines SET shortage_reported = 1, conflict_state = 'CELL_SHORTAGE' WHERE line_id = ?",
+                (line_id,),
+            )
+            cursor = self._next_cursor(conn)
+            conn.execute(
+                "UPDATE warehouse_documents SET version = version + 1, updated_cursor = ? WHERE doc_id = ?",
+                (cursor, doc_id),
+            )
+            conn.execute(
+                "INSERT INTO tsd_logs (device_id, operator_id, app_version, log_text, created_at) VALUES (?, ?, ?, ?, ?)",
+                (
+                    "SHORTAGE-ALERT",
+                    operator_id,
+                    "bff",
+                    f"[CELL_SHORTAGE] doc={doc_id} line={line_id} cell={line['expected_cell_id']} comment={comment}",
+                    utc_now_iso(),
+                ),
+            )
+            return self._build_document_dto(conn, doc_id)
+
+    def adjust_cell_stock(
+        self,
+        sku_id: str,
+        cell_code: str,
+        qty_delta: float,
+        characteristic_id: str = "",
+        batch_number: str = "",
+        expiry_date: str = "",
+    ) -> float:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT qty FROM cell_stock
+                WHERE sku_id = ? AND characteristic_id = ? AND cell_code = ? AND batch_number = ? AND expiry_date = ?
+                """,
+                (sku_id, characteristic_id, cell_code, batch_number, expiry_date),
+            ).fetchone()
+            new_qty = max(0.0, round((float(row["qty"]) if row else 0.0) + qty_delta, 3))
+            conn.execute(
+                """
+                INSERT INTO cell_stock (sku_id, characteristic_id, cell_code, batch_number, expiry_date, qty, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(sku_id, characteristic_id, cell_code, batch_number, expiry_date) DO UPDATE SET
+                    qty = excluded.qty,
+                    updated_at = excluded.updated_at
+                """,
+                (sku_id, characteristic_id, cell_code, batch_number, expiry_date, new_qty, now),
+            )
+            return new_qty
+
+    def transfer_stock(
+        self,
+        operator_id: str,
+        raw_barcode: str,
+        from_cell: str,
+        to_cell: str,
+        qty: float,
+        batch_number: str = "",
+        expiry_date: str = "",
+    ) -> dict[str, Any]:
+        fc = from_cell.strip().upper()
+        tc = to_cell.strip().upper()
+        if not fc or not tc or fc == tc:
+            raise DomainError(400, "INVALID_CELLS", "Укажите разные ячейки «Откуда» и «Куда»")
+        if qty <= 0:
+            raise DomainError(400, "INVALID_QTY", "Количество перемещения должно быть > 0")
+
+        parsed = parse_gs1(raw_barcode)
+        with self._lock, self._connect() as conn:
+            placeholders = ",".join("?" for _ in parsed.lookup_candidates)
+            bc = conn.execute(
+                f"SELECT sku_id, characteristic_id, multiplier FROM barcodes WHERE barcode IN ({placeholders}) AND deleted = 0 LIMIT 1",
+                parsed.lookup_candidates,
+            ).fetchone()
+            if bc:
+                sku_id = bc["sku_id"]
+                ch_id = bc["characteristic_id"] or ""
+            else:
+                pr = conn.execute(
+                    "SELECT sku_id FROM products WHERE (article = ? OR sku_id = ?) AND deleted = 0 LIMIT 1",
+                    (raw_barcode.strip(), raw_barcode.strip()),
+                ).fetchone()
+                if not pr:
+                    raise DomainError(404, "SKU_NOT_FOUND", f"Товар '{raw_barcode}' не найден")
+                sku_id = pr["sku_id"]
+                ch_id = ""
+
+        batch = batch_number or parsed.batch_number or ""
+        expiry = expiry_date or parsed.expiry_date_iso or ""
+        rem_from = self.adjust_cell_stock(sku_id, fc, -qty, ch_id, batch, expiry)
+        new_to = self.adjust_cell_stock(sku_id, tc, qty, ch_id, batch, expiry)
+        move_id = f"MOV-{uuid.uuid4().hex[:8].upper()}"
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO stock_movements
+                (movement_id, operator_id, sku_id, characteristic_id, from_cell, to_cell, qty, batch_number, expiry_date, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (move_id, operator_id, sku_id, ch_id or None, fc, tc, qty, batch or None, expiry or None, now),
+            )
+        return {
+            "movementId": move_id,
+            "skuId": sku_id,
+            "characteristicId": ch_id or None,
+            "fromCell": fc,
+            "toCell": tc,
+            "qty": qty,
+            "fromCellRemaining": rem_from,
+            "toCellQty": new_to,
+            "createdAt": now,
+        }
+
+    def lookup_code(self, code: str) -> dict[str, Any]:
+        q = code.strip()
+        if not q:
+            raise DomainError(400, "EMPTY_CODE", "Укажите штрихкод товара или код ячейки")
+
+        with self._lock, self._connect() as conn:
+            # 1. Проверяем, не код ли это складской ячейки
+            cell_row = conn.execute(
+                "SELECT * FROM cells WHERE UPPER(code) = UPPER(?) OR UPPER(cell_id) = UPPER(?) LIMIT 1",
+                (q, q),
+            ).fetchone()
+            stock_in_cell = conn.execute(
+                """
+                SELECT cs.*, p.article, p.name AS product_name, p.base_unit, p.image_hash
+                FROM cell_stock cs
+                JOIN products p ON p.sku_id = cs.sku_id
+                WHERE UPPER(cs.cell_code) = UPPER(?) AND cs.qty > 0
+                ORDER BY cs.expiry_date ASC, p.name ASC
+                """,
+                (cell_row["code"] if cell_row else q,),
+            ).fetchall()
+            if cell_row or stock_in_cell:
+                cell_code = cell_row["code"] if cell_row else q.upper()
+                return {
+                    "type": "CELL",
+                    "cellCode": cell_code,
+                    "zone": cell_row["zone"] if cell_row else "STORAGE",
+                    "items": [
+                        {
+                            "skuId": r["sku_id"],
+                            "article": r["article"],
+                            "productName": r["product_name"],
+                            "baseUnit": r["base_unit"],
+                            "imageHash": r["image_hash"],
+                            "batchNumber": r["batch_number"] or None,
+                            "expiryDate": r["expiry_date"] or None,
+                            "qty": float(r["qty"]),
+                        }
+                        for r in stock_in_cell
+                    ],
+                }
+
+            # 2. Иначе ищем товар (GS1 / штрихкод / артикул / skuId)
+            parsed = parse_gs1(q)
+            placeholders = ",".join("?" for _ in parsed.lookup_candidates)
+            bc = conn.execute(
+                f"SELECT sku_id FROM barcodes WHERE barcode IN ({placeholders}) AND deleted = 0 LIMIT 1",
+                parsed.lookup_candidates,
+            ).fetchone()
+            sku_id = bc["sku_id"] if bc else None
+            if not sku_id:
+                pr = conn.execute(
+                    "SELECT sku_id FROM products WHERE (UPPER(article) = UPPER(?) OR UPPER(sku_id) = UPPER(?)) AND deleted = 0 LIMIT 1",
+                    (q, q),
+                ).fetchone()
+                sku_id = pr["sku_id"] if pr else None
+
+            if not sku_id:
+                raise DomainError(404, "LOOKUP_NOT_FOUND", f"Код '{q}' не найден среди товаров и ячеек")
+
+            stock_rows = conn.execute(
+                """
+                SELECT * FROM cell_stock
+                WHERE sku_id = ? AND qty > 0
+                ORDER BY expiry_date ASC, cell_code ASC
+                """,
+                (sku_id,),
+            ).fetchall()
+
+        prod = self.get_product(sku_id)
+        return {
+            "type": "PRODUCT",
+            "product": prod,
+            "totalQty": round(sum(float(r["qty"]) for r in stock_rows), 3),
+            "stockByCell": [
+                {
+                    "cellCode": r["cell_code"],
+                    "characteristicId": r["characteristic_id"] or None,
+                    "batchNumber": r["batch_number"] or None,
+                    "expiryDate": r["expiry_date"] or None,
+                    "qty": float(r["qty"]),
+                }
+                for r in stock_rows
+            ],
+        }

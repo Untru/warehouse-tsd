@@ -132,6 +132,9 @@ data class DocumentLineEntity(
     val characteristicId: String? = null,
     val characteristicName: String? = null,
     val expectedCellCode: String? = null,
+    val routeOrder: Int = 0,
+    val expectedExpiryDate: String? = null,
+    val shortageReported: Boolean = false,
     val plannedQty: Double,
     val actualQty: Double,
     val conflictState: String = "NONE",
@@ -193,6 +196,9 @@ data class DocumentLineWithProduct(
     val seriesPolicy: String,
     val imageHash: String?,
     val expectedCellCode: String?,
+    val routeOrder: Int,
+    val expectedExpiryDate: String?,
+    val shortageReported: Boolean,
     val plannedQty: Double,
     val actualQty: Double,
     val conflictState: String,
@@ -277,12 +283,13 @@ interface WarehouseDao {
         SELECT l.lineId, l.docId, l.skuId, l.characteristicId,
                COALESCE(l.characteristicName, c.name) AS characteristicName,
                p.article, p.name AS productName, p.baseUnit, p.seriesPolicy,
-               p.imageHash, l.expectedCellCode, l.plannedQty, l.actualQty, l.conflictState
+               p.imageHash, l.expectedCellCode, l.routeOrder, l.expectedExpiryDate,
+               l.shortageReported, l.plannedQty, l.actualQty, l.conflictState
         FROM document_lines l
         INNER JOIN products p ON p.skuId = l.skuId
         LEFT JOIN product_characteristics c ON c.characteristicId = l.characteristicId
         WHERE l.docId = :docId
-        ORDER BY l.lineId ASC
+        ORDER BY l.routeOrder ASC, l.lineId ASC
         """
     )
     fun observeDocumentLines(docId: String): Flow<List<DocumentLineWithProduct>>
@@ -331,7 +338,7 @@ interface WarehouseDao {
         SyncMetaEntity::class,
         ScanEventEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

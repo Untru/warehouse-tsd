@@ -90,10 +90,12 @@
     </div>
   </div>
 
-  <!-- 2. Список заданий приёмки -->
+  <!-- 2. Список заданий (приёмка и отгрузка) + Инфо / Перемещение -->
   <div class="body hidden" id="view-docs">
     <div class="row">
-      <button class="btn btn-primary btn-sm" style="flex:1" onclick="syncNow()">↻ Синхронизировать с BFF</button>
+      <button class="btn btn-primary btn-sm" style="flex:1" onclick="syncNow()">↻ Синк</button>
+      <button class="btn btn-sec btn-sm" onclick="openToolsModal('lookup')">Инфо (Lookup)</button>
+      <button class="btn btn-sec btn-sm" onclick="openToolsModal('transfer')">Перемещение</button>
       <button class="btn btn-sec btn-sm" onclick="logout()">Выйти</button>
     </div>
     <div id="tsd-docs-list" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -133,6 +135,33 @@
     <div id="rec-lines" style="display:flex;flex-direction:column;gap:8px;flex:1"></div>
 
     <button class="btn btn-ok" id="btn-complete" data-testid="btn-complete" onclick="tryCompleteDocument(false)">✓ Завершить приёмку и отправить в 1С</button>
+  </div>
+</div>
+
+<!-- Модалка Инфо (Lookup) и Перемещения (Transfer) -->
+<div class="modal-bg hidden" id="modal-tools">
+  <div class="modal">
+    <h3 style="margin:0 0 8px" id="tools-title">Инфо-экран (Lookup)</h3>
+    <div id="tools-lookup-box">
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" id="in-lookup-code" placeholder="ШК товара или ячейка (A-01-02-01)" />
+        <button class="btn btn-primary btn-sm" onclick="runLookup()">Найти</button>
+      </div>
+      <div id="lookup-result" style="font-size:13px;max-height:220px;overflow:auto"></div>
+    </div>
+    <div id="tools-transfer-box" class="hidden">
+      <input type="text" id="tr-from" value="A-01-02-01" placeholder="Ячейка ОТКУДА" style="margin-bottom:6px" />
+      <input type="text" id="tr-bc" value="4607001234567" placeholder="ШК / артикул товара" style="margin-bottom:6px" />
+      <div class="row" style="margin-bottom:6px">
+        <input type="text" id="tr-to" value="B-03-01-04" placeholder="Ячейка КУДА" style="flex:2" />
+        <input type="number" id="tr-qty" value="5" min="1" style="flex:1" />
+      </div>
+      <button class="btn btn-primary" onclick="runTransfer()">Переместить</button>
+      <div id="transfer-result" style="font-size:13px;margin-top:8px"></div>
+    </div>
+    <div style="margin-top:10px">
+      <button class="btn btn-sec" onclick="document.getElementById('modal-tools').classList.add('hidden')">Закрыть</button>
+    </div>
   </div>
 </div>
 
@@ -381,7 +410,7 @@ function renderDocsList() {
     const pct = plan > 0 ? Math.min(100, Math.round((fact / plan) * 100)) : 100;
     return `<div class="card" style="cursor:pointer" onclick="openDoc('${d.docId}')">
       <div class="row" style="justify-content:space-between">
-        <b>${d.docNumber}</b>
+        <b>${d.docType === 'SHIPPING' ? '🚚 Отгрузка' : '📦 Приёмка'} ${d.docNumber}</b>
         <span class="pill ${d.status === 'COMPLETED' ? 'p-online' : 'p-outbox'}">${d.status}</span>
       </div>
       <div style="font-size:12px;color:#475569;margin-top:4px">${d.counterpartyName || '—'}</div>
@@ -448,13 +477,16 @@ function renderReceiving() {
     const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
     const contribs = Object.entries(l.operatorBreakdownNames || {}).map(([n, q]) => `${n.split(' ')[0]}: ${q}`).join(', ');
     const charLabel = l.characteristicName ? ` • ${l.characteristicName}` : '';
+    const fefoTxt = l.expectedExpiryDate ? `FEFO ≤ ${l.expectedExpiryDate}` : '';
     const seriesTxt = (l.seriesBreakdown || []).map(s => `Партия ${s.batchNumber || '—'} до ${s.expiryDate || '—'} (${s.qty})`).join('; ');
     const palTxt = Object.entries(l.containerBreakdown || {}).map(([c, q]) => `Палета ${c}: ${q}`).join(', ');
+    const shortageBtn = doc.docType === 'SHIPPING' && doc.status !== 'COMPLETED'
+      ? `<button class="btn btn-sec btn-sm" style="margin-top:4px" onclick="reportShortage('${l.lineId}')">Нет в ячейке</button>` : '';
     return `<div class="line-card ${cls}">
       <img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" />
       <div style="flex:1;min-width:0">
         <div style="font-weight:700;font-size:14px">${l.productName}${charLabel}</div>
-        <div class="mono" style="color:#64748b">${l.article} • Яч: ${l.expectedCellId || '—'}</div>
+        <div class="mono" style="color:#64748b">${l.article} • Яч: ${l.expectedCellId || '—'}${fefoTxt ? ' • ' + fefoTxt : ''}</div>
         ${seriesTxt ? `<div style="font-size:11px;color:#15803d">${seriesTxt}</div>` : ''}
         ${palTxt ? `<div style="font-size:11px;color:#1d4ed8">${palTxt}</div>` : ''}
         <div class="progress"><div style="width:${pct}%"></div></div>
@@ -462,6 +494,7 @@ function renderReceiving() {
           <span><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${isConf ? '⚠️ ' + l.conflictState : ''}</span>
           <span style="font-size:11px;color:#475569">${contribs}</span>
         </div>
+        ${shortageBtn}
       </div>
     </div>`;
   }).join('');
@@ -657,6 +690,61 @@ async function tryCompleteDocument(acceptDiscrepancies) {
 }
 
 function closeDiscModal() { document.getElementById('modal-disc').classList.add('hidden'); }
+
+function openToolsModal(mode) {
+  document.getElementById('tools-title').textContent = mode === 'lookup' ? 'Инфо-экран (Lookup)' : 'Перемещение между ячейками';
+  document.getElementById('tools-lookup-box').classList.toggle('hidden', mode !== 'lookup');
+  document.getElementById('tools-transfer-box').classList.toggle('hidden', mode !== 'transfer');
+  document.getElementById('modal-tools').classList.remove('hidden');
+}
+
+async function runLookup() {
+  const code = document.getElementById('in-lookup-code').value.trim();
+  const box = document.getElementById('lookup-result');
+  if (!code) return;
+  try {
+    const res = await bffFetch(`/api/v1/lookup?code=${encodeURIComponent(code)}`);
+    if (res.type === 'CELL') {
+      box.innerHTML = `<b>Ячейка ${res.cellCode} (${res.zone})</b>` +
+        (res.items.map(i => `<div style="padding:4px 0;border-bottom:1px solid #eee">${i.productName}: <b>${i.qty} ${i.baseUnit}</b> ${i.expiryDate ? '(до ' + i.expiryDate + ')' : ''}</div>`).join('') || '<div>Пусто</div>');
+    } else {
+      const cells = res.stockByCell.map(s => `<div>• Ячейка <b>${s.cellCode}</b>: ${s.qty} ${res.product.baseUnit} ${s.expiryDate ? '(FEFO до ' + s.expiryDate + ')' : ''}</div>`).join('') || '<div>Нет остатков в ячейках</div>';
+      box.innerHTML = `<b>${res.product.name}</b> (${res.product.article}) — всего: <b>${res.totalQty} ${res.product.baseUnit}</b>${cells}`;
+    }
+    beep('OK');
+  } catch (e) { box.innerHTML = `<span style="color:var(--err)">${e.message}</span>`; beep('ERR'); }
+}
+
+async function runTransfer() {
+  const out = document.getElementById('transfer-result');
+  try {
+    const res = await bffFetch('/api/v1/ops/transfer', {
+      method: 'POST',
+      body: JSON.stringify({
+        fromCell: document.getElementById('tr-from').value,
+        toCell: document.getElementById('tr-to').value,
+        rawBarcode: document.getElementById('tr-bc').value,
+        qty: Number(document.getElementById('tr-qty').value || 1),
+      }),
+    });
+    out.innerHTML = `<span style="color:var(--ok)">✓ Перемещено ${res.qty} шт: ${res.fromCell} → ${res.toCell} (${res.movementId})</span>`;
+    beep('OK');
+  } catch (e) { out.innerHTML = `<span style="color:var(--err)">${e.message}</span>`; beep('ERR'); }
+}
+
+async function reportShortage(lineId) {
+  try {
+    const updated = await bffFetch(`/api/v1/docs/${encodeURIComponent(activeDocId)}/lines/${encodeURIComponent(lineId)}/report-shortage`, {
+      method: 'POST',
+      body: JSON.stringify({ comment: 'Товар отсутствует в ячейке отбора' }),
+    });
+    state.documents[activeDocId] = updated;
+    saveState();
+    renderReceiving();
+    beep('WARN');
+    showBanner('Зафиксирована недостача в ячейке', 'Сигнал отправлен диспетчеру в админку', null, 'WARN', 'SHIPPING');
+  } catch (e) { showBanner('Ошибка', e.message, null, 'ERR', 'SYSTEM'); }
+}
 
 // Глобальный перехват Keyboard Wedge / Bluetooth HID (без фокуса в текстовых полях!)
 let hidBuf = '';

@@ -76,6 +76,8 @@ data class ReceivingUiState(
     val activeContainerId: String = "",
     val pendingSeriesPrompt: SeriesPrompt? = null,
     val completionWarning: CompletionWarning? = null,
+    val activeToolModal: String? = null, // "LOOKUP" | "TRANSFER"
+    val toolResultText: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -98,6 +100,8 @@ class ReceivingViewModel(
     private val activeContainerId = MutableStateFlow("")
     private val pendingSeriesPrompt = MutableStateFlow<SeriesPrompt?>(null)
     private val completionWarning = MutableStateFlow<CompletionWarning?>(null)
+    private val activeToolModal = MutableStateFlow<String?>(null)
+    private val toolResultText = MutableStateFlow<String?>(null)
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
         if (id == null) flowOf(null) else dao.observeDocument(id)
@@ -117,7 +121,9 @@ class ReceivingViewModel(
         combine(syncStatusText, isBusy, scannedBadge, activeContainerId) { syncTxt, busy, badge, container ->
             Quad(syncTxt, busy, badge, container)
         },
-        combine(pendingSeriesPrompt, completionWarning) { sp, cw -> sp to cw },
+        combine(pendingSeriesPrompt, completionWarning, activeToolModal, toolResultText) { sp, cw, tool, res ->
+            Quad(sp, cw, tool, res)
+        },
     ) { a, b, c, d ->
         ReceivingUiState(
             session = a.first,
@@ -134,6 +140,8 @@ class ReceivingViewModel(
             activeContainerId = c.fourth,
             pendingSeriesPrompt = d.first,
             completionWarning = d.second,
+            activeToolModal = d.third,
+            toolResultText = d.fourth,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -152,6 +160,8 @@ class ReceivingViewModel(
                     scannedBadge.value = event.rawData.trim()
                     feedback.play(FeedbackType.SCAN_OK)
                     loginError.value = null
+                } else if (activeToolModal.value == "LOOKUP") {
+                    runLookup(event.rawData)
                 } else if (activeDocId.value != null) {
                     val explicitQty = pendingQtyOverride
                     pendingQtyOverride = null
@@ -177,6 +187,71 @@ class ReceivingViewModel(
             isBusy.value = true
             val ok = syncManager.uploadDiagnosticLogs()
             syncStatusText.value = if (ok) "Логи ТСД отправлены на сервер" else "Не удалось отправить логи (нет сети)"
+            isBusy.value = false
+        }
+    }
+
+    fun openToolModal(tool: String?) {
+        activeToolModal.value = tool
+        toolResultText.value = null
+    }
+
+    fun runLookup(code: String) {
+        if (code.isBlank()) return
+        viewModelScope.launch {
+            isBusy.value = true
+            val res = syncManager.lookupCode(code)
+            res.onSuccess { dto ->
+                feedback.play(FeedbackType.SCAN_OK)
+                toolResultText.value = if (dto.type == "CELL") {
+                    val itemsTxt = dto.items.joinToString("\n") {
+                        "• ${it.productName}: ${it.qty} ${it.baseUnit}" + (it.expiryDate?.let { d -> " (до $d)" } ?: "")
+                    }.ifBlank { "Ячейка пуста" }
+                    "Ячейка ${dto.cellCode} (${dto.zone})\n$itemsTxt"
+                } else {
+                    val cellsTxt = dto.stockByCell.joinToString("\n") {
+                        "• ${it.cellCode}: ${it.qty}" + (it.expiryDate?.let { d -> " (FEFO до $d)" } ?: "")
+                    }.ifBlank { "Нет остатков в ячейках" }
+                    "${dto.product?.name} (${dto.product?.article})\nВсего: ${dto.totalQty} ${dto.product?.baseUnit}\n$cellsTxt"
+                }
+            }.onFailure { err ->
+                feedback.play(FeedbackType.SCAN_ERROR)
+                toolResultText.value = "Ошибка поиска: ${err.message}"
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun runTransfer(fromCell: String, toCell: String, rawBarcode: String, qty: Double) {
+        viewModelScope.launch {
+            isBusy.value = true
+            val res = syncManager.transferStock(fromCell, toCell, rawBarcode, qty)
+            res.onSuccess { dto ->
+                feedback.play(FeedbackType.SCAN_OK)
+                toolResultText.value = "Перемещено ${dto.qty}: ${dto.fromCell} → ${dto.toCell} (${dto.movementId})"
+            }.onFailure { err ->
+                feedback.play(FeedbackType.SCAN_ERROR)
+                toolResultText.value = "Ошибка перемещения: ${err.message}"
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun reportShortage(lineId: String) {
+        val docId = activeDocId.value ?: return
+        viewModelScope.launch {
+            isBusy.value = true
+            val ok = syncManager.reportLineShortage(docId, lineId)
+            feedback.play(if (ok) FeedbackType.OVER_RECEIPT_WARNING else FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(
+                barcode = lineId,
+                productName = if (ok) "Недостача в ячейке" else "Ошибка отправки",
+                skuId = null,
+                source = ScanSource.MANUAL_INPUT,
+                statusText = if (ok) "Сигнал «Пустая ячейка» отправлен диспетчеру" else "Нет связи с сервером",
+                isError = !ok,
+                isWarning = ok,
+            )
             isBusy.value = false
         }
     }

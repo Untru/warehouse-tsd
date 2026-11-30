@@ -111,6 +111,10 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onSync = viewModel::syncNow,
                             onSendLogs = viewModel::sendDiagnosticLogs,
+                            onOpenTool = viewModel::openToolModal,
+                            onRunLookup = viewModel::runLookup,
+                            onRunTransfer = viewModel::runTransfer,
+                            onInputFocusChanged = viewModel::setManualInputFocused,
                             onSelectDoc = viewModel::openDocument,
                             onLogout = viewModel::logout,
                         )
@@ -123,6 +127,7 @@ class MainActivity : ComponentActivity() {
                             onInputFocusChanged = viewModel::setManualInputFocused,
                             onConfirmSeries = viewModel::confirmSeriesPrompt,
                             onCancelSeries = viewModel::cancelSeriesPrompt,
+                            onReportShortage = viewModel::reportShortage,
                             onComplete = viewModel::completeActiveDocument,
                             onDismissDiscrepancies = viewModel::dismissDiscrepanciesDialog,
                         )
@@ -278,9 +283,68 @@ private fun DocumentListScreen(
     state: ReceivingUiState,
     onSync: () -> Unit,
     onSendLogs: () -> Unit,
+    onOpenTool: (String?) -> Unit,
+    onRunLookup: (String) -> Unit,
+    onRunTransfer: (from: String, to: String, bc: String, qty: Double) -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
     onSelectDoc: (String) -> Unit,
     onLogout: () -> Unit,
 ) {
+    if (state.activeToolModal == "LOOKUP") {
+        var code by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { onOpenTool(null) },
+            title = { Text("Инфо-экран (Lookup)") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        label = { Text("ШК товара или ячейка") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    if (!state.toolResultText.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(state.toolResultText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = { onRunLookup(code) }) { Text("Найти") } },
+            dismissButton = { TextButton(onClick = { onOpenTool(null) }) { Text("Закрыть") } },
+        )
+    }
+
+    if (state.activeToolModal == "TRANSFER") {
+        var fromCell by remember { mutableStateOf("A-01-02-01") }
+        var toCell by remember { mutableStateOf("B-03-01-04") }
+        var bc by remember { mutableStateOf("4607001234567") }
+        var qty by remember { mutableStateOf("5") }
+        AlertDialog(
+            onDismissRequest = { onOpenTool(null) },
+            title = { Text("Перемещение между ячейками") },
+            text = {
+                Column {
+                    OutlinedTextField(value = fromCell, onValueChange = { fromCell = it }, label = { Text("Откуда") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(value = bc, onValueChange = { bc = it }, label = { Text("ШК / артикул") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(value = toCell, onValueChange = { toCell = it }, label = { Text("Куда") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(value = qty, onValueChange = { qty = it }, label = { Text("Кол-во") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    if (!state.toolResultText.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(state.toolResultText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = { onRunTransfer(fromCell, toCell, bc, qty.toDoubleOrNull() ?: 1.0) }) { Text("Переместить") } },
+            dismissButton = { TextButton(onClick = { onOpenTool(null) }) { Text("Закрыть") } },
+        )
+    }
+
     Scaffold(
         topBar = {
             Column(
@@ -295,20 +359,19 @@ private fun DocumentListScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text("Задания приёмки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Задания склада", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(state.session?.displayName.orEmpty(), style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = onSync, enabled = !state.isBusy) {
-                            Text("Синк (${state.pendingOutboxCount})")
-                        }
-                        OutlinedButton(onClick = onSendLogs, enabled = !state.isBusy) {
-                            Text("Логи")
-                        }
-                        OutlinedButton(onClick = onLogout) {
-                            Text("Выход")
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = onSync, enabled = !state.isBusy) { Text("Синк") }
+                        OutlinedButton(onClick = onLogout) { Text("Выход") }
                     }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { onOpenTool("LOOKUP") }) { Text("Инфо") }
+                    OutlinedButton(onClick = { onOpenTool("TRANSFER") }) { Text("Перемещение") }
+                    OutlinedButton(onClick = onSendLogs, enabled = !state.isBusy) { Text("Логи") }
                 }
                 if (!state.syncStatusText.isNullOrBlank()) {
                     Text(state.syncStatusText, style = MaterialTheme.typography.labelSmall)
@@ -354,7 +417,8 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Приёмка ${doc.docNumber}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val titlePrefix = if (doc.docType == "SHIPPING") "Отгрузка" else "Приёмка"
+                Text("$titlePrefix ${doc.docNumber}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(doc.status, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
             Text("Поставщик: ${doc.counterpartyName ?: "—"}", style = MaterialTheme.typography.bodySmall)
@@ -375,6 +439,7 @@ private fun ReceivingScreen(
     onInputFocusChanged: (Boolean) -> Unit,
     onConfirmSeries: (batch: String?, expiry: String?) -> Unit,
     onCancelSeries: () -> Unit,
+    onReportShortage: (lineId: String) -> Unit,
     onComplete: (acceptDiscrepancies: Boolean, comment: String) -> Unit,
     onDismissDiscrepancies: () -> Unit,
 ) {
@@ -483,7 +548,7 @@ private fun ReceivingScreen(
                 ) {
                     OutlinedButton(onClick = onBack) { Text("← Список") }
                     Text(
-                        "Приёмка ${doc.docNumber}",
+                        "${if (doc.docType == "SHIPPING") "Отгрузка" else "Приёмка"} ${doc.docNumber}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -581,8 +646,10 @@ private fun ReceivingScreen(
                 items(state.lines, key = { it.lineId }) { line ->
                     DocumentLineRow(
                         line = line,
+                        isShipping = doc.docType == "SHIPPING",
                         mediaBaseUrl = state.mdmConfig.apiBaseUrl,
                         onDecrement = { onManualBarcodeSubmit(line.article, -1.0) },
+                        onReportShortage = { onReportShortage(line.lineId) },
                     )
                 }
             }
@@ -643,8 +710,10 @@ private fun ScanResultCard(banner: LastScanBanner, mediaBaseUrl: String) {
 @Composable
 private fun DocumentLineRow(
     line: DocumentLineWithProduct,
+    isShipping: Boolean,
     mediaBaseUrl: String,
     onDecrement: () -> Unit,
+    onReportShortage: () -> Unit,
 ) {
     val progress = if (line.plannedQty > 0.0) {
         (line.actualQty / line.plannedQty).toFloat().coerceIn(0f, 1f)
@@ -665,7 +734,8 @@ private fun DocumentLineRow(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Арт: ${line.article} • Ячейка: ${line.expectedCellCode ?: "—"}",
+                    "Арт: ${line.article} • Яч: ${line.expectedCellCode ?: "—"}" +
+                        (line.expectedExpiryDate?.let { " • FEFO ≤ $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -680,6 +750,9 @@ private fun DocumentLineRow(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                 )
+                if (isShipping && line.actualQty < line.plannedQty) {
+                    TextButton(onClick = onReportShortage) { Text("Нет в ячейке") }
+                }
             }
             if (line.actualQty > 0.0) {
                 OutlinedButton(onClick = onDecrement) { Text("−1") }

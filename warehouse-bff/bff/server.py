@@ -219,6 +219,12 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, self.server.store.get_delta(wh, since))
             return
 
+        if path == "/api/v1/lookup":
+            self._require_auth()
+            code = qs.get("code", [""])[0]
+            self._send_json(200, self.server.store.lookup_code(code))
+            return
+
         if path == "/api/v1/docs":
             device, _ = self._require_auth()
             wh = qs.get("warehouseId", [device["warehouse_id"]])[0]
@@ -507,7 +513,40 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, prod)
                 return
 
-        if path == "/api/v1/admin/receiving/import":
+        if path.startswith("/api/v1/docs/") and path.endswith("/report-shortage"):
+            # POST /api/v1/docs/{docId}/lines/{lineId}/report-shortage
+            parts = path.split("/")
+            if len(parts) == 8 and parts[5] == "lines":
+                _, op = self._require_auth()
+                doc_id = unquote(parts[4])
+                line_id = unquote(parts[6])
+                body = self._read_json()
+                doc = self.server.store.report_line_shortage(
+                    doc_id=doc_id,
+                    line_id=line_id,
+                    operator_id=op["operatorId"],
+                    comment=str(body.get("comment", "Пустая ячейка")),
+                )
+                self.server.broker.publish("document_updated", {"docId": doc_id, "shortageLineId": line_id})
+                self._send_json(200, doc)
+                return
+
+        if path == "/api/v1/ops/transfer":
+            _, op = self._require_auth()
+            body = self._read_json()
+            res = self.server.store.transfer_stock(
+                operator_id=op["operatorId"],
+                raw_barcode=str(body.get("rawBarcode", "")),
+                from_cell=str(body.get("fromCell", "")),
+                to_cell=str(body.get("toCell", "")),
+                qty=float(body.get("qty", 1.0)),
+                batch_number=str(body.get("batchNumber", "")),
+                expiry_date=str(body.get("expiryDate", "")),
+            )
+            self._send_json(200, res)
+            return
+
+        if path == "/api/v1/admin/receiving/import" or path == "/api/v1/admin/documents/import":
             body = self._read_json()
             doc = self.server.store.import_receiving_document(body)
             self.server.broker.publish("document_updated", {"docId": doc["docId"], "version": doc["version"]})

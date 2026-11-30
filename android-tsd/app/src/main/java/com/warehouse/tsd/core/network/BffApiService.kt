@@ -94,6 +94,9 @@ data class DocumentLineDto(
     val characteristicId: String? = null,
     val characteristicName: String? = null,
     val expectedCellId: String? = null,
+    val routeOrder: Int = 0,
+    val expectedExpiryDate: String? = null,
+    val shortageReported: Boolean = false,
     val plannedQty: Double = 0.0,
     val actualQty: Double = 0.0,
     val conflictState: String = "NONE",
@@ -220,6 +223,57 @@ data class DeviceLogPayloadDto(
     val logText: String,
 )
 
+@Serializable
+data class ReportShortageRequestDto(
+    val comment: String = "Товар отсутствует в ячейке",
+)
+
+@Serializable
+data class TransferRequestDto(
+    val fromCell: String,
+    val toCell: String,
+    val rawBarcode: String,
+    val qty: Double,
+)
+
+@Serializable
+data class TransferResponseDto(
+    val movementId: String,
+    val skuId: String,
+    val fromCell: String,
+    val toCell: String,
+    val qty: Double,
+    val fromCellRemaining: Double = 0.0,
+    val toCellQty: Double = 0.0,
+)
+
+@Serializable
+data class LookupCellItemDto(
+    val skuId: String = "",
+    val productName: String = "",
+    val baseUnit: String = "шт",
+    val expiryDate: String? = null,
+    val qty: Double = 0.0,
+)
+
+@Serializable
+data class LookupStockByCellDto(
+    val cellCode: String = "",
+    val expiryDate: String? = null,
+    val qty: Double = 0.0,
+)
+
+@Serializable
+data class LookupResponseDto(
+    val type: String,
+    val cellCode: String? = null,
+    val zone: String? = null,
+    val items: List<LookupCellItemDto> = emptyList(),
+    val product: ProductDto? = null,
+    val totalQty: Double = 0.0,
+    val stockByCell: List<LookupStockByCellDto> = emptyList(),
+)
+
 interface BffApiService {
 
     @POST("auth/badge-login")
@@ -245,6 +299,19 @@ interface BffApiService {
         @Path("docId") docId: String,
         @Body request: CompleteDocumentRequestDto,
     ): CompleteDocumentResponseDto
+
+    @POST("docs/{docId}/lines/{lineId}/report-shortage")
+    suspend fun reportShortage(
+        @Path("docId") docId: String,
+        @Path("lineId") lineId: String,
+        @Body request: ReportShortageRequestDto,
+    ): WarehouseDocumentDto
+
+    @POST("ops/transfer")
+    suspend fun transferStock(@Body request: TransferRequestDto): TransferResponseDto
+
+    @GET("lookup")
+    suspend fun lookupCode(@Query("code") code: String): LookupResponseDto
 
     @POST("diagnostics/logs")
     suspend fun uploadDiagnostics(@Body request: DeviceLogPayloadDto): Unit
