@@ -11,7 +11,19 @@ class Gs1ParserTest {
     fun `parses plain EAN-13 without marking as GS1`() {
         val parsed = Gs1Parser.parse("4607001234567")
         assertFalse(parsed.isGs1)
-        assertEquals(listOf("4607001234567"), parsed.lookupCandidates)
+        assertTrue(parsed.lookupCandidates.contains("4607001234567"))
+        assertTrue(parsed.lookupCandidates.contains("04607001234567"))
+    }
+
+    @Test
+    fun `matches UPC-A 12-digit and EAN-13 with leading zero interchangeably`() {
+        val upc = Gs1Parser.parse("711719825821")
+        assertTrue(upc.lookupCandidates.contains("711719825821"))
+        assertTrue(upc.lookupCandidates.contains("0711719825821"))
+
+        val ean = Gs1Parser.parse("0711719825821")
+        assertTrue(ean.lookupCandidates.contains("0711719825821"))
+        assertTrue(ean.lookupCandidates.contains("711719825821"))
     }
 
     @Test

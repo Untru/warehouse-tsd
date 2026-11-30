@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Entity(
@@ -256,19 +257,21 @@ data class DocumentLineWithProduct(
 @Dao
 interface WarehouseDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // @Upsert (ON CONFLICT DO UPDATE) вместо REPLACE — критично, т.к. REPLACE вызывает DELETE + ON DELETE CASCADE
+    // и стирает штрихкоды/упаковки/характеристики при дельта-обновлении товара (например, при загрузке фото)!
+    @Upsert
     suspend fun upsertProducts(items: List<ProductEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCharacteristics(items: List<CharacteristicEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertPackages(items: List<PackageEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertBarcodes(items: List<BarcodeEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertOperators(items: List<OperatorEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -469,7 +472,7 @@ interface WarehouseDao {
         PendingCompletionEntity::class,
         FreeOperationEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

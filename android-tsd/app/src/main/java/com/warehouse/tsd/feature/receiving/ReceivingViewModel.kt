@@ -930,6 +930,10 @@ class ReceivingViewModel(
         completionWarning.value = null
     }
 
+    fun dismissLastScan() {
+        lastScan.value = null
+    }
+
     fun completeActiveDocument(acceptDiscrepancies: Boolean, comment: String = "") {
         val docId = activeDocId.value ?: return
         viewModelScope.launch {
@@ -983,17 +987,19 @@ class ReceivingViewModel(
             ?: dao.findByArticleOrSku(event.rawData.trim())
 
         if (lookup == null) {
+            RingLogger.log("SCAN-MISS", "raw='${event.rawData}' src=${event.source} candidates=${parsed.lookupCandidates}")
             feedback.play(FeedbackType.SCAN_ERROR)
             lastScan.value = LastScanBanner(
                 barcode = event.rawData,
-                productName = null,
+                productName = "Неизвестный ШК: ${event.rawData}",
                 skuId = null,
                 source = event.source,
-                statusText = "Штрихкод/артикул не найден в локальном каталоге",
+                statusText = "Штрихкод не найден в локальном каталоге (${event.source.name})",
                 isError = true,
             )
             return
         }
+        RingLogger.log("SCAN-MATCH", "raw='${event.rawData}' -> sku=${lookup.skuId} (${lookup.name}) x${lookup.multiplier}")
 
         val docId = activeDocId.value ?: return
         val existingLine = dao.findDocumentLine(docId, lookup.skuId, lookup.characteristicId)

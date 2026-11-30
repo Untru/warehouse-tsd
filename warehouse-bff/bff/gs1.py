@@ -17,12 +17,31 @@ class ParsedBarcode:
     @property
     def lookup_candidates(self) -> list[str]:
         candidates: list[str] = []
+
+        def add(v: str) -> None:
+            if v and v not in candidates:
+                candidates.append(v)
+
         if self.gtin:
-            candidates.append(self.gtin)
+            add(self.gtin)
             if len(self.gtin) == 14 and self.gtin.startswith("0"):
-                candidates.append(self.gtin[1:])
-        if self.raw and self.raw not in candidates:
-            candidates.append(self.raw)
+                add(self.gtin[1:])
+            if len(self.gtin) == 14 and self.gtin.startswith("00"):
+                add(self.gtin[2:])
+        add(self.raw)
+        if self.raw.isdigit():
+            if len(self.raw) == 12:
+                add("0" + self.raw)
+                add("00" + self.raw)
+            elif len(self.raw) == 13:
+                if self.raw.startswith("0"):
+                    add(self.raw[1:])
+                add("0" + self.raw)
+            elif len(self.raw) == 14:
+                if self.raw.startswith("0"):
+                    add(self.raw[1:])
+                if self.raw.startswith("00"):
+                    add(self.raw[2:])
         return candidates
 
 

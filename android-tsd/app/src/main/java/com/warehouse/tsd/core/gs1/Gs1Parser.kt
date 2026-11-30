@@ -9,8 +9,9 @@ data class ParsedBarcode(
     val expiryDateIso: String? = null,
 ) {
     /**
-     * Ключ для поиска в локальной таблице barcodes:
-     * для GS1 — GTIN (14 символов, или без ведущего нуля EAN-13), для обычного ШК — raw.
+     * Ключи для поиска в локальной таблице barcodes:
+     * - для GS1 — GTIN (14 символов, без ведущего 0 -> EAN-13, без двух нулей -> UPC-A)
+     * - для обычных числовых ШК — поддержка UPC-A (12 цифр) <-> EAN-13 (0 + 12 цифр) <-> GTIN-14
      */
     val lookupCandidates: List<String>
         get() = buildList {
@@ -19,8 +20,27 @@ data class ParsedBarcode(
                 if (gtin.length == 14 && gtin.startsWith("0")) {
                     add(gtin.drop(1))
                 }
+                if (gtin.length == 14 && gtin.startsWith("00")) {
+                    add(gtin.drop(2))
+                }
             }
             add(raw)
+            if (raw.all { it.isDigit() }) {
+                when (raw.length) {
+                    12 -> {
+                        add("0$raw")
+                        add("00$raw")
+                    }
+                    13 -> {
+                        if (raw.startsWith("0")) add(raw.drop(1))
+                        add("0$raw")
+                    }
+                    14 -> {
+                        if (raw.startsWith("0")) add(raw.drop(1))
+                        if (raw.startsWith("00")) add(raw.drop(2))
+                    }
+                }
+            }
         }.distinct()
 }
 

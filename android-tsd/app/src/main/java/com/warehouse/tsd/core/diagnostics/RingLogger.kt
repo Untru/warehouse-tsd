@@ -1,11 +1,13 @@
 package com.warehouse.tsd.core.diagnostics
 
+import android.util.Log
 import java.time.Instant
 import java.util.ArrayDeque
 
 /**
  * Кольцевой буфер диагностических логов ТСД (последние 250 событий).
- * Отправляется в Warehouse BFF по кнопке «Логи» для быстрого разбора полевых проблем на складе.
+ * Дублируется в Android Logcat (тег WarehouseTsd), отображается прямо на экране ТСД
+ * и отправляется в Warehouse BFF по кнопке «Логи».
  */
 object RingLogger {
     private const val MAX_LINES = 250
@@ -16,8 +18,14 @@ object RingLogger {
         if (buffer.size >= MAX_LINES) {
             buffer.removeFirst()
         }
-        buffer.addLast("${Instant.now()} [$tag] $message")
+        val ts = Instant.now().toString().substringAfter('T').substringBefore('.')
+        buffer.addLast("$ts [$tag] $message")
+        // runCatching защищает JVM unit-тесты, где android.util.Log не замокан
+        runCatching { Log.i("WarehouseTsd", "[$tag] $message") }
     }
+
+    @Synchronized
+    fun recentLines(limit: Int = 120): List<String> = buffer.toList().takeLast(limit).reversed()
 
     @Synchronized
     fun exportText(): String = buffer.joinToString("\n")

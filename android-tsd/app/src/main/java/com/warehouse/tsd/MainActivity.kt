@@ -84,6 +84,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.DocumentLineWithProduct
+import com.warehouse.tsd.core.diagnostics.RingLogger
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.feature.receiving.CameraScannerOverlay
@@ -148,6 +149,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = WarehouseColorScheme) {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 var showCameraScanner by remember { mutableStateOf(false) }
+                var showLogsDialog by remember { mutableStateOf(false) }
+                var logsRefreshTick by remember { mutableStateOf(0) }
                 val cameraPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission(),
                 ) { granted ->
@@ -165,6 +168,49 @@ class MainActivity : ComponentActivity() {
                     } else {
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     }
+                }
+
+                if (showLogsDialog) {
+                    val lines = remember(logsRefreshTick, state.lastScan, state.syncStatusText) {
+                        RingLogger.recentLines(120)
+                    }
+                    AlertDialog(
+                        onDismissRequest = { showLogsDialog = false },
+                        title = { Text("Логи ТСД (${lines.size})") },
+                        text = {
+                            Column(
+                                modifier = Modifier
+                                    .height(340.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (lines.isEmpty()) {
+                                    Text("Событий пока нет", style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    lines.forEach { entry ->
+                                        val col = when {
+                                            entry.contains("MISS") || entry.contains("ERROR") -> Color(0xFFB91C1C)
+                                            entry.contains("MATCH") || entry.contains("Intent") -> Color(0xFF047857)
+                                            else -> Color(0xFF334155)
+                                        }
+                                        Text(entry, style = MaterialTheme.typography.labelSmall, color = col)
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                viewModel.sendDiagnosticLogs()
+                                showLogsDialog = false
+                            }) { Text("Отправить в BFF") }
+                        },
+                        dismissButton = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { logsRefreshTick++ }) { Text("↻") }
+                                TextButton(onClick = { showLogsDialog = false }) { Text("Закрыть") }
+                            }
+                        },
+                    )
                 }
 
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -205,7 +251,10 @@ class MainActivity : ComponentActivity() {
                         state.activeDocument == null -> DocumentListScreen(
                             state = state,
                             onSync = viewModel::syncNow,
-                            onSendLogs = viewModel::sendDiagnosticLogs,
+                            onOpenLogs = {
+                                logsRefreshTick++
+                                showLogsDialog = true
+                            },
                             onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
                             onInstallOta = viewModel::downloadAndInstallOta,
                             onOpenFreeOps = viewModel::openFreeOps,
@@ -221,6 +270,11 @@ class MainActivity : ComponentActivity() {
                             onBack = viewModel::closeDocumentScreen,
                             onSync = viewModel::syncNow,
                             onOpenCamera = openCamera,
+                            onOpenLogs = {
+                                logsRefreshTick++
+                                showLogsDialog = true
+                            },
+                            onDismissLastScan = viewModel::dismissLastScan,
                             onContainerChanged = viewModel::setActiveContainerId,
                             onManualBarcodeSubmit = viewModel::submitManualBarcode,
                             onInputFocusChanged = viewModel::setManualInputFocused,
@@ -586,7 +640,7 @@ private fun BadgeLoginScreen(
 private fun DocumentListScreen(
     state: ReceivingUiState,
     onSync: () -> Unit,
-    onSendLogs: () -> Unit,
+    onOpenLogs: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
     onOpenFreeOps: () -> Unit,
@@ -723,8 +777,7 @@ private fun DocumentListScreen(
                         Text("Обнов.", color = Color(0xFF86EFAC), style = MaterialTheme.typography.labelMedium)
                     }
                     TextButton(
-                        onClick = onSendLogs,
-                        enabled = !state.isBusy,
+                        onClick = onOpenLogs,
                     ) {
                         Text("Логи", color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelMedium)
                     }
@@ -1159,6 +1212,8 @@ private fun ReceivingScreen(
     onBack: () -> Unit,
     onSync: () -> Unit,
     onOpenCamera: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onDismissLastScan: () -> Unit,
     onContainerChanged: (String) -> Unit,
     onManualBarcodeSubmit: (String, Double?) -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
@@ -1444,12 +1499,17 @@ private fun ReceivingScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    OutlinedButton(
-                        onClick = onOpenCamera,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) {
-                        Text("Камера")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = onOpenLogs) {
+                            Text("Логи", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenCamera,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFF475569)),
+                        ) {
+                            Text("Кам.")
+                        }
                     }
                 }
             }
@@ -1463,6 +1523,65 @@ private fun ReceivingScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Закреплённая всплывалка результата последнего скана (всегда видна на 4" экране!)
+            state.lastScan?.let { banner ->
+                val bg = when {
+                    banner.isError -> Color(0xFFFEF2F2)
+                    banner.isWarning -> Color(0xFFFFFBEB)
+                    else -> Color(0xFFECFDF5)
+                }
+                val borderCol = when {
+                    banner.isError -> Color(0xFFDC2626)
+                    banner.isWarning -> Color(0xFFD97706)
+                    else -> Color(0xFF059669)
+                }
+                val titleCol = when {
+                    banner.isError -> Color(0xFF991B1B)
+                    banner.isWarning -> Color(0xFF92400E)
+                    else -> Color(0xFF065F46)
+                }
+                val prefix = when {
+                    banner.isError -> "✕ "
+                    banner.isWarning -> "⚠ "
+                    else -> "✓ "
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = bg),
+                    border = BorderStroke(1.5.dp, borderCol),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = prefix + (banner.productName ?: "ШК: ${banner.barcode}"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = titleCol,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = banner.statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = titleCol,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(onClick = onDismissLastScan) {
+                            Text("✕", color = titleCol, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             val remainingCount = state.lines.count { !it.plannedQtyHidden && it.actualQty < it.plannedQty }
 
             // Единый LazyColumn гарантирует, что на 4" экране (Urovo DT40) при открытой клавиатуре
@@ -1492,15 +1611,6 @@ private fun ReceivingScreen(
                                 modifier = Modifier.height(52.dp),
                             ) { Text("ZPL") }
                         }
-                    }
-                }
-
-                state.lastScan?.takeIf { it.isError || it.isWarning }?.let { banner ->
-                    item(key = "scan-alert") {
-                        ScanResultCard(
-                            banner = banner,
-                            mediaBaseUrl = state.mdmConfig.apiBaseUrl,
-                        )
                     }
                 }
 
