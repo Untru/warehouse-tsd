@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Warehouse TSD v0.10.0 vs Клеверенс «Склад 15» — Интерактивный план развития</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-elev: #0f172a;
+      --card: #131d33;
+      --card-hover: #182540;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --accent: #10b981;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --blue: #38bdf8;
+      --blue-soft: rgba(56, 189, 248, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1320px; margin: 0 auto; padding: 20px 18px 64px; }
+
+    /* Header */
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #111c33 55%, #0c2320 100%);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 22px 24px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .hero h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+    .hero p { margin: 0; color: var(--muted); font-size: 13.5px; max-width: 740px; }
+    .hero-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+      border: 1px solid var(--border-strong); background: rgba(15, 23, 42, 0.7); color: var(--text);
+    }
+    .badge.green { background: var(--accent-soft); border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+    .badge.amber { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
+    .badge.rose { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.4); color: #fda4af; }
+    .badge.blue { background: var(--blue-soft); border-color: rgba(56, 189, 248, 0.4); color: #7dd3fc; }
+    .badge.purple { background: var(--purple-soft); border-color: rgba(167, 139, 250, 0.4); color: #c4b5fd; }
+
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn {
+      background: var(--card); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: 10px; padding: 9px 14px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: 0.15s;
+    }
+    .btn:hover { background: var(--card-hover); border-color: var(--muted); }
+    .btn.primary { background: var(--accent); color: #052e16; border-color: var(--accent); }
+    .btn.primary:hover { filter: brightness(1.08); }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-val { font-size: 26px; font-weight: 800; margin: 4px 0 2px; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 11.5px; color: var(--dim); }
+    .bar { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+    .bar > span { display: block; height: 100%; border-radius: 99px; transition: width 0.3s; }
+
+    /* Tier coverage strip */
+    .tier-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px; margin-bottom: 18px;
+    }
+    .tier-card {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+    .tier-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+    .tier-name { font-weight: 700; font-size: 13.5px; }
+    .tier-pct { font-weight: 800; font-size: 14px; color: var(--accent); }
+    .tier-note { font-size: 11.5px; color: var(--muted); }
+
+    /* Tabs */
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 6px;
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
+      padding: 5px; margin-bottom: 18px;
+    }
+    .tab {
+      flex: 1; min-width: 170px; text-align: center;
+      padding: 10px 14px; border-radius: 9px; border: none;
+      background: transparent; color: var(--muted); font-size: 13px; font-weight: 700;
+      cursor: pointer; transition: 0.15s;
+    }
+    .tab:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+    .tab.active { background: var(--accent); color: #052e16; }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* Filters bar */
+    .filters-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .search-input {
+      flex: 1; min-width: 240px;
+      background: var(--bg); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: 10px; padding: 9px 12px; font-size: 13px; outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .pill {
+      padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border-strong);
+      background: var(--bg-elev); color: var(--muted); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: 0.12s;
+    }
+    .pill:hover { color: var(--text); border-color: var(--muted); }
+    .pill.active { background: var(--text); color: #0f172a; border-color: var(--text); }
+
+    /* Feature table / cards */
+    .feature-list { display: flex; flex-direction: column; gap: 8px; }
+    .f-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 13px 15px; display: grid; grid-template-columns: 28px 1.25fr 1.25fr 1.15fr 110px;
+      gap: 12px; align-items: start; transition: border-color 0.15s;
+    }
+    .f-card:hover { border-color: var(--border-strong); }
+    .f-card.selected { border-color: var(--accent); background: rgba(16, 185, 129, 0.05); }
+    .f-check { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+    .f-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+    .f-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+    .col-head { font-size: 10.5px; color: var(--dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 3px; }
+    .col-body { font-size: 12.5px; color: #cbd5e1; }
+    .prio-select {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: 8px; padding: 5px 7px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+
+    @media (max-width: 960px) {
+      .f-card { grid-template-columns: 26px 1fr; }
+      .f-card > div:nth-child(n+3) { grid-column: 2; }
+    }
+
+    /* Architecture / Sync comparison */
+    .arch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .arch-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .arch-card.highlight { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(16,185,129,0.25); }
+    .arch-title { font-weight: 800; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .arch-flow {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px; background: var(--bg); border: 1px solid var(--border);
+      padding: 7px 10px; border-radius: 8px; color: #7dd3fc;
+    }
+    .arch-list { margin: 0; padding-left: 17px; font-size: 12.5px; color: #cbd5e1; }
+    .arch-list li { margin-bottom: 3px; }
+
+    /* Interactive advisor */
+    .advisor {
+      background: linear-gradient(135deg, #0f172a, #10202e);
+      border: 1px solid var(--border-strong); border-radius: 14px; padding: 18px; margin-bottom: 18px;
+    }
+    .advisor h3 { margin: 0 0 10px; font-size: 16px; }
+    .advisor-q { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; }
+    .advisor-group { flex: 1; min-width: 210px; }
+    .advisor-group label { display: block; font-size: 11.5px; color: var(--muted); font-weight: 700; margin-bottom: 6px; text-transform: uppercase; }
+    .advisor-result {
+      background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.4);
+      border-radius: 10px; padding: 12px 14px; font-size: 13px;
+    }
+
+    /* Roadmap phases */
+    .roadmap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+    .phase-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .phase-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .phase-title { font-weight: 800; font-size: 16px; }
+    .phase-item {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 9px;
+      padding: 9px 11px; font-size: 12.5px;
+    }
+    .phase-item strong { display: block; color: var(--text); margin-bottom: 2px; }
+    .phase-item span { color: var(--muted); font-size: 11.5px; }
+
+    /* YouTube & NotebookLM */
+    .yt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .yt-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .yt-card a { font-weight: 700; font-size: 13.5px; color: var(--text); }
+    .yt-card a:hover { color: var(--accent); }
+    .yt-tag { font-size: 11px; color: var(--muted); }
+    .nlm-box {
+      background: var(--card); border: 1px solid rgba(167, 139, 250, 0.45);
+      border-radius: 14px; padding: 18px;
+    }
+    .nlm-pre {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+      color: #cbd5e1; white-space: pre-wrap; overflow-x: auto; margin: 10px 0;
+    }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 99;
+      background: var(--accent); color: #052e16; font-weight: 700; font-size: 13px;
+      padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      opacity: 0; pointer-events: none; transition: 0.2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="hero">
+      <div>
+        <h1>Warehouse TSD v0.10.0 vs Клеверенс «Склад 15»</h1>
+        <p>
+          Полный разбор возможностей линейки «Склад 15» (по каналу <a href="https://www.youtube.com/@sklad15" target="_blank">@sklad15</a> и базе знаний Cleverence),
+          сравнение 6 способов обмена с 1С и интерактивный план развития нашего решения.
+        </p>
+        <div class="hero-badges">
+          <span class="badge green">Наша версия: v0.10.0 (R8 · 10.8 МБ · 1.14с старт)</span>
+          <span class="badge blue">Прямой режим 1С Basic Auth + опц. BFF</span>
+          <span class="badge purple">44 функции · 8 доменов · 30 плейлистов @sklad15</span>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <button class="btn" onclick="exportMarkdown()">Экспорт спринта в Markdown</button>
+        <button class="btn primary" onclick="switchTab('roadmap')">План развития (Roadmap)</button>
+      </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <!-- Tier Coverage -->
+    <div class="tier-grid" id="tierGrid"></div>
+
+    <!-- Main Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab active" data-tab="matrix" onclick="switchTab('matrix')">1. Матрица сравнения (44)</button>
+      <button class="tab" data-tab="sync" onclick="switchTab('sync')">2. Обмен с 1С (6 схем)</button>
+      <button class="tab" data-tab="roadmap" onclick="switchTab('roadmap')">3. Roadmap v0.11 → v1.2</button>
+      <button class="tab" data-tab="youtube" onclick="switchTab('youtube')">4. Канал @sklad15 + NotebookLM</button>
+    </div>
+
+    <!-- TAB 1: FEATURE MATRIX -->
+    <section id="tab-matrix" class="panel active">
+      <div class="filters-box">
+        <div class="filter-row">
+          <input id="searchInput" class="search-input" placeholder="Поиск по функции, операции, 1С, маркировке, печати..." oninput="renderMatrix()" />
+          <span id="selectedCounter" class="badge green">В спринте: 0</span>
+          <button class="btn" style="padding:7px 11px;" onclick="selectRecommendedSprint()">Выбрать P0-спринт</button>
+          <button class="btn" style="padding:7px 11px;" onclick="clearSelection()">Сбросить</button>
+        </div>
+        <div class="filter-row" id="catPills"></div>
+        <div class="filter-row" id="statusPills"></div>
+      </div>
+      <div class="feature-list" id="featureList"></div>
+    </section>
+
+    <!-- TAB 2: 1C SYNC ARCHITECTURES -->
+    <section id="tab-sync" class="panel">
+      <div class="advisor">
+        <h3>Интерактивный подборщик схемы обмена с 1С</h3>
+        <div class="advisor-q">
+          <div class="advisor-group">
+            <label>Количество ТСД на складе</label>
+            <div class="filter-row">
+              <button class="pill active" data-adv="fleet" data-val="small" onclick="setAdv('fleet','small')">1–15 ТСД</button>
+              <button class="pill" data-adv="fleet" data-val="large" onclick="setAdv('fleet','large')">15–50+ ТСД</button>
+            </div>
+          </div>
+          <div class="advisor-group">
+            <label>Покрытие Wi-Fi</label>
+            <div class="filter-row">
+              <button class="pill active" data-adv="wifi" data-val="good" onclick="setAdv('wifi','good')">Стабильный Wi-Fi</button>
+              <button class="pill" data-adv="wifi" data-val="dead" onclick="setAdv('wifi','dead')">Есть «мёртвые зоны»</button>
+            </div>
+          </div>
+          <div class="advisor-group">
+            <label>Учётная система</label>
+            <div class="filter-row">
+              <button class="pill active" data-adv="erp" data-val="ut11" onclick="setAdv('erp','ut11')">Типовая 1С:УТ 11</button>
+              <button class="pill" data-adv="erp" data-val="custom" onclick="setAdv('erp','custom')">Нетиповая 1С / др. ERP</button>
+            </div>
+          </div>
+          <div class="advisor-group">
+            <label>Коллективная работа «Омни» (1 док = 5 ТСД)</label>
+            <div class="filter-row">
+              <button class="pill active" data-adv="collab" data-val="no" onclick="setAdv('collab','no')">Не критично</button>
+              <button class="pill" data-adv="collab" data-val="yes" onclick="setAdv('collab','yes')">Нужно в реальном времени</button>
+            </div>
+          </div>
+        </div>
+        <div class="advisor-result" id="advisorResult"></div>
+      </div>
+
+      <div class="arch-grid" id="syncCards"></div>
+    </section>
+
+    <!-- TAB 3: ROADMAP -->
+    <section id="tab-roadmap" class="panel">
+      <div class="roadmap-grid" id="roadmapGrid"></div>
+    </section>
+
+    <!-- TAB 4: YOUTUBE @SKLAD15 + NOTEBOOKLM -->
+    <section id="tab-youtube" class="panel">
+      <div class="nlm-box" style="margin-bottom:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h3 style="margin:0 0 4px;">Как быстро прогнать видео @sklad15 через Google NotebookLM</h3>
+            <p style="margin:0;font-size:13px;color:var(--muted);">
+              NotebookLM умеет напрямую принимать YouTube-ссылки, делать транскрибацию 1-часовых вебинаров и отвечать на вопросы по деталям интерфейса 1С и ТСД.
+            </p>
+          </div>
+          <button class="btn primary" onclick="copyNotebookLmPack()">Скопировать ссылки + промпт для NotebookLM</button>
+        </div>
+        <div class="nlm-pre" id="nlmPack"></div>
+      </div>
+
+      <h3 style="margin:0 0 10px;">Реальные плейлисты канала <a href="https://www.youtube.com/@sklad15/playlists" target="_blank">youtube.com/@sklad15</a> (30 шт., сгруппированы)</h3>
+      <div class="yt-grid" id="ytGrid"></div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast">Скопировано в буфер обмена</div>
+
+<script>
+const FEATURES = [
+  // 1. Базовые складские операции
+  { id: "op_receiving_plan", cat: "Базовые операции", name: "Приёмка товара по заданию (план/факт, расхождения)", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Операция «Приход на склад»: проверка по накладной/ордеру, контроль излишков, недостач и пересорта.",
+    ours: "Реализовано в v0.10.0: компактный экран Вариант 3, фильтры Все/Осталось/Принято, фото, контроль расхождений, оффлайн-завершение.",
+    todo: "Добавить в прямом режиме 1С полную запись фактического кол-ва и расхождений в ТЧ Приходного ордера при /events/batch." },
+  { id: "op_receiving_fact", cat: "Базовые операции", name: "Приёмка «по факту» (создание документа с нуля на ТСД)", tier: "Базовый", status: "partial", prio: "P0",
+    sklad15: "Создание нового документа «Приход на склад» прямо на ТСД без задания из 1С и выгрузка в учётную систему.",
+    ours: "Частично: есть «Свободные операции → Оприходование», но нет создания именно Приходного ордера с выбором поставщика на ТСД.",
+    todo: "Добавить создание документа приёмки с нуля на ТСД (выбор поставщика/склада/организации → сканирование → отправка в 1С)." },
+  { id: "op_shipping", cat: "Базовые операции", name: "Подбор заказа / Отгрузка (с контролем FEFO и недостач)", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Операция «Подбор заказа»: сборка по Заказу клиента или Расходному ордеру, подсказка ячеек и сроков годности.",
+    ours: "Реализовано: тип документа SHIPPING, FEFO-контроль сроков, кнопка «Нет» (сигнал недостачи), выгрузка из УТ 11.",
+    todo: "Добавить режим «Контроль отгрузки / Упаковка» (повторная проверка собранного заказа перед отправкой)." },
+  { id: "op_inventory", cat: "Базовые операции", name: "Инвентаризация (обычная и «слепой» пересчёт)", tier: "Минимум", status: "done", prio: "P0",
+    sklad15: "Пересчёт по документу или по факту, скрытие учётных остатков (слепой режим), контрольный пересчёт.",
+    ours: "Реализовано: тип INVENTORY, blindCount (скрытый план), контрольный пересчёт (Recount), интеграция с ПересчетТоваров УТ 11.",
+    todo: "Добавить инвентаризацию по конкретной зоне/ячейке с автоподстановкой ячейки в каждую строку." },
+  { id: "op_barcode_collect", cat: "Базовые операции", name: "Сбор штрихкодов (быстрый свободный список без задания)", tier: "Минимум", status: "partial", prio: "P0",
+    sklad15: "Базовая операция тарифа «Минимум»: быстрый сбор ШК+кол-во в произвольный документ и выгрузка в любой документ 1С.",
+    ours: "Частично покрыто «Свободными операциями (Пересчёт)», но нет режима «просто собрать ШК и выгрузить в буфер / Excel / любой документ 1С».",
+    todo: "Добавить 5-й тип «Сбор ШК» + экспорт в CSV/JSON прямо с ТСД или отправку в универсальную обработку 1С." },
+  { id: "op_writeoff_stockin", cat: "Базовые операции", name: "Списание, Оприходование, Пересорт (свободные оффлайн-операции)", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Оформление брака/списания, оприходования излишков и пересортицы с выбором причины прямо на ТСД.",
+    ours: "Реализовано в v0.10.0: FreeOpsScreen с липким поиском, пресетами причин, оффлайн-очередью и созданием черновиков в УТ 11.",
+    todo: "Добавить выбор Организации и Склада в шапке черновика, если у сотрудника их больше одного." },
+  { id: "op_returns", cat: "Базовые операции", name: "Возврат от клиента и Возврат поставщику", tier: "Базовый", status: "missing", prio: "P0",
+    sklad15: "Отдельные операции возврата с фиксацией причины брака/некомплекта и созданием «Возврат товаров от клиента / поставщику» в 1С.",
+    ours: "Пока отсутствует как отдельный тип документа и в расширении 1С.",
+    todo: "Добавить docType RETURN_IN / RETURN_OUT в Android + обработку документов ВозвратТоваровОтКлиента и ВозвратТоваровПоставщику в УТ 11." },
+  { id: "op_wh_transfer", cat: "Базовые операции", name: "Перемещение между складами (межскладской ордер)", tier: "Базовый", status: "partial", prio: "P1",
+    sklad15: "Оформление «Перемещения товаров» между разными складами компании (отгрузка со склада А → приёмка на складе Б).",
+    ours: "Есть быстрое перемещение между ячейками (Transfer), но нет многострочного документа перемещения между складами.",
+    todo: "Добавить операцию «Перемещение по складам» (Склад отправитель → Склад получатель) + документ ПеремещениеТоваров в УТ 11." },
+  { id: "op_kitting", cat: "Базовые операции", name: "Сборка / разборка комплектов (Заказ на сборку)", tier: "Расширенный", status: "missing", prio: "P2",
+    sklad15: "Операция «Заказ на сборку»: сканирование комплектующих и фиксация собранного комплекта в 1С.",
+    ours: "Отсутствует.",
+    todo: "Добавить поддержку документа СборкаТоваров (комплектующие → готовый набор)." },
+  { id: "op_internal_use", cat: "Базовые операции", name: "Внутреннее потребление товаров (хознужды / цех)", tier: "Базовый", status: "missing", prio: "P2",
+    sklad15: "Списание ТМЦ на внутренние подразделения и статьи расходов прямо с ТСД.",
+    ours: "Можно провести только через Списание с текстовой причиной.",
+    todo: "Добавить выбор подразделения/статьи расходов и маппинг на документ ВнутреннееПотреблениеТоваров в УТ 11." },
+  { id: "op_production", cat: "Базовые операции", name: "Производство: передача сырья и выпуск готовой продукции", tier: "Расширенный", status: "missing", prio: "P3",
+    sklad15: "Кейсы СОЭМЗ, Веломай, Адмирал Колчак на @sklad15: учёт выпуска ГП, передача материалов в цех, маркировка на линии.",
+    ours: "Отсутствует.",
+    todo: "Отдельный производственный модуль (Этапы производства / Выпуск продукции для ERP 2 / УНФ)." },
+
+  // 2. Адресное хранение (WMS)
+  { id: "wms_cell_ref", cat: "Адресный склад", name: "Справочное адресное хранение (подсказка ячейки товара)", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Отображение основной ячейки хранения в карточке товара при приёмке и подборе.",
+    ours: "Реализовано: отображение ожидаемой ячейки в мини-полосе, списке очереди и карточке товара.",
+    todo: "Поддержать отображение нескольких ячеек хранения для одного товара." },
+  { id: "wms_putaway", cat: "Адресный склад", name: "Размещение в ячейки (по заданию и по факту)", tier: "Базовый", status: "partial", prio: "P0",
+    sklad15: "Сценарий «Сначала ячейка → потом товар» или «Товар → ячейка»: фиксация фактического размещения после приёмки.",
+    ours: "Есть настройка requireCellScan и проверка ячейки, но нет отдельной удобной операции «Размещение (Отбор и размещение товаров)».",
+    todo: "Добавить экран «Размещение»: скан ячейки (фиксируется липким бейджем) → поток сканов товаров в эту ячейку → запись ОтборРазмещениеТоваров в УТ 11." },
+  { id: "wms_cell_transfer", cat: "Адресный склад", name: "Перемещение между ячейками (одиночное и массовое)", tier: "Базовый", status: "partial", prio: "P1",
+    sklad15: "Быстрый перенос товара/палеты из ячейки А в ячейку Б с проверкой остатка в исходной ячейке.",
+    ours: "Есть диалог «Перемещение между ячейками» в меню, но пока на 1 позицию за раз и в прямом 1С-режиме без создания ордера перемещения.",
+    todo: "Перевести на многострочный экран (Ячейка откуда → сканы товаров → Ячейка куда) + документ ОтборРазмещениеТоваров в УТ 11." },
+  { id: "wms_pick_route", cat: "Адресный склад", name: "Оптимальный маршрут обхода ячеек при подборе", tier: "Базовый", status: "done", prio: "P1",
+    sklad15: "Сортировка строк заказа по порядку обхода стеллажей/ячеек (routeOrder).",
+    ours: "Реализовано: поле routeOrder в БД и сортировка очереди в отгрузке.",
+    todo: "В расширении 1С заполнять routeOrder из реквизита «Порядок обхода» справочника СкладскиеЯчейки." },
+  { id: "wms_replenish", cat: "Адресный склад", name: "Подпитка зон отбора (из резервного хранения в «горячие» ячейки)", tier: "Расширенный", status: "missing", prio: "P2",
+    sklad15: "Задание на спуск палет/коробов с верхних ярусов хранения в активную зону комплектации.",
+    ours: "Отсутствует.",
+    todo: "Добавить тип задания REPLENISHMENT (Ячейка-донор → Ячейка-отбора) для ордерных складов УТ 11 / WMS." },
+  { id: "wms_cell_lookup", cat: "Адресный склад", name: "Инфо-экран: просмотр остатков по товару и содержимого ячейки", tier: "Минимум", status: "done", prio: "P0",
+    sklad15: "Сканирование товара или ячейки показывает остатки, цены, сроки годности и ячейки хранения.",
+    ours: "Реализовано в v0.9.1: Инфо-экран с фото товара (122dp), остатками по ячейкам, FEFO и оффлайн-поиском по Room.",
+    todo: "Добавить сканирование штрихкода ячейки прямо в прямом режиме 1С (вывод списка товаров в ячейке)." },
+
+  // 3. Характеристики, серии, упаковки и вес
+  { id: "sku_chars", cat: "Серии / Упаковки / Вес", name: "Характеристики номенклатуры (размер, цвет, модификация)", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Распознавание характеристики по ШК или выбор из списка на ТСД.",
+    ours: "Реализовано: таблица product_characteristics, привязка ШК к характеристике, отображение в очереди и карточке.",
+    todo: "Добавить ручной выбор характеристики при поиске товара без ШК." },
+  { id: "sku_packages", cat: "Серии / Упаковки / Вес", name: "Упаковки с коэффициентами (шт / уп / короб / палета)", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Автоматический пересчёт количества при сканировании ШК короба или переключении упаковки на экране.",
+    ours: "Реализовано: product_packages, циклическое переключение упаковки в мини-полосе и выбор в карточке товара.",
+    todo: "В прямом режиме 1С выгружать справочник УпаковкиЕдиницыИзмерения в /sync/bootstrap." },
+  { id: "sku_series_fefo", cat: "Серии / Упаковки / Вес", name: "Партии, серии, сроки годности (FEFO) и создание новой серии на ТСД", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Учёт по сериям/партиям, контроль сроков годности, ввод новой серии при приёмке.",
+    ours: "Реализовано: парсинг GS1 AI (10)/(17), плановая серия из 1С, автогенерация новой серии SER-YYYYMMDD на ТСД, разбивка по сериям.",
+    todo: "Добавить предупреждение при приёмке товара с остаточным сроком годности ниже порога (например, <30 дней)." },
+  { id: "sku_weight_barcodes", cat: "Серии / Упаковки / Вес", name: "Весовые штрихкоды (EAN-13 префиксы 21–29, GS1 AI 310x) и ввод веса", tier: "Базовый", status: "missing", prio: "P0",
+    sklad15: "Автоизвлечение веса из весовых ШК (22XXXXXWWWWWC) и GS1 (3103), ручной ввод дробного веса, подключение весов.",
+    ours: "В Gs1Parser пока нет разбора внутренних весовых EAN-13 (префиксы 20–29) и AI (3100–3105).",
+    todo: "Добавить в Gs1Parser шаблоны весовых ШК (настраиваемые префиксы 20–29 + код товара + вес в граммах) и AI 310x + диалог ввода дробного веса." },
+  { id: "sku_serial_numbers", cat: "Серии / Упаковки / Вес", name: "Серийные номера (IMEI / S/N поштучного учёта электроники)", tier: "Расширенный", status: "partial", prio: "P1",
+    sklad15: "Обязательный запрос уникального S/N на каждую единицу товара с проверкой дублей.",
+    ours: "В ScanEvent есть поле serialOrCis, но нет отдельного сценария «1 скан товара → запрос S/N (IMEI)» для немаркируемой техники.",
+    todo: "Добавить флаг trackSerialNumber и всплывающее окно ввода/скана уникального S/N с проверкой дублей." },
+
+  // 4. Маркировка, агрегация и RFID
+  { id: "mark_gs1_cis", cat: "Маркировка / SSCC / RFID", name: "Парсинг GS1 DataMatrix (КИЗ) и защита от дублей марки", tier: "Кировка", status: "done", prio: "P0",
+    sklad15: "Считывание DataMatrix (01/21/91/92), контроль повторного сканирования одного КИЗ.",
+    ours: "Реализовано: Gs1Parser (AI 01, 10, 17, 21, 91, 92), UPC-A↔EAN-13↔GTIN-14, статус DUPLICATE_CIS.",
+    todo: "Добавить проверку криптохвоста (AI 91/92) и групповой скан марок с отображением счётчика КИЗ." },
+  { id: "mark_sscc", cat: "Маркировка / SSCC / RFID", name: "Упаковочный лист и иерархическая агрегация (Короб / Палета SSCC)", tier: "Базовый", status: "partial", prio: "P1",
+    sklad15: "Формирование транспортных упаковок (SSCC-18), вложение товаров/коробов в палету, печать SSCC-этикетки, приёмка целой палетой.",
+    ours: "Есть поле containerId (палета) и ZPL-шаблон палеты, но нет полноценного дерева вложений SSCC и операции «Упаковочный лист / Агрегация».",
+    todo: "Сделать операцию «Упаковка / Агрегация»: генерация GS1 SSCC-18, привязка КИЗ/товаров к коробу/палете, выгрузка иерархии в 1С." },
+  { id: "mark_crpt_online", cat: "Маркировка / SSCC / RFID", name: "Онлайн-проверка КМ в «Честном ЗНАКе» / СУЗ / Ввод в оборот", tier: "Кировка", status: "missing", prio: "P2",
+    sklad15: "«Склад 15 с Кировкой»: проверка владельца/статуса КМ, эмиссия КМ через СУЗ, печать дубликатов марок, вывод/ввод в оборот.",
+    ours: "Не реализовано (передаём КИЗ в 1С, где уже работает типовой контур ИС МП УТ 11).",
+    todo: "Добавить прокси-проверку статуса КМ через 1С/True API и печать этикеток с DataMatrix." },
+  { id: "mark_egais", cat: "Маркировка / SSCC / RFID", name: "ЕГАИС (алкоголь, акцизные марки PDF417 / DataMatrix)", tier: "Базовый", status: "missing", prio: "P3",
+    sklad15: "Помарочная приёмка/отгрузка алкоголя, проверка справок А/Б, привязка марок к ТТН ЕГАИС.",
+    ours: "Отсутствует (нужно только для алкогольного бизнеса).",
+    todo: "Опциональный модуль при появлении клиента с ЕГАИС." },
+  { id: "mark_rfid", cat: "Маркировка / SSCC / RFID", name: "Поддержка RFID-меток (UHF групповое чтение и поиск метки)", tier: "RFID", status: "missing", prio: "P3",
+    sklad15: "Лицензия «Склад 15 с RFID»: считывание десятков меток за секунду, поиск вещи «гейгером».",
+    ours: "Отсутствует.",
+    todo: "Опциональный адаптер SDK (Urovo DT50P / Chainway / Zebra RFD40) в будущем." },
+
+  // 5. Обмен с 1С и ERP
+  { id: "sync_direct_1c", cat: "Обмен с 1С и ERP", name: "Прямой обмен ТСД ⇄ 1С по HTTP + Basic Auth (без промежуточного сервера)", tier: "Расширенный", status: "advantage", prio: "P0",
+    sklad15: "Обычно требует установки Windows-сервера Mobile SMARTS (IIS + служба + лицензирование сервера) между ТСД и 1С.",
+    ours: "НАШЕ ПРЕИМУЩЕСТВО (v0.10.0): Android умеет ходить напрямую в HTTP-сервис расширения 1С по Basic Auth + X-Operator-Token без единого промежуточного сервера!",
+    todo: "Довести в BSL прямого режима полноценную запись сканов в регистр/документ УТ 11 и инкрементальную дельту по времени изменения." },
+  { id: "sync_bff_online", cat: "Обмен с 1С и ERP", name: "Опциональный сервер-прослойка (BFF / Mobile SMARTS) для высоких нагрузок", tier: "Расширенный", status: "done", prio: "P1",
+    sklad15: "Сервер Mobile SMARTS: кэш, REST API, веб-панель управления, онлайн-обмен.",
+    ours: "Реализовано: лёгкий Python Warehouse BFF (15 мс ответ, WebP-сжатие, SSE, веб-админка /admin, Docker-ready).",
+    todo: "Опционально — включается только на крупных складах (30+ ТСД) или при нескольких ERP." },
+  { id: "sync_offline_first", cat: "Обмен с 1С и ERP", name: "Полноценный Offline-First режим (работа в мёртвых зонах Wi-Fi)", tier: "Базовый", status: "advantage", prio: "P0",
+    sklad15: "В тарифе «Базовый» оффлайн требует ручной выгрузки/загрузки документов; переход между оффлайн и онлайн не всегда бесшовный.",
+    ours: "НАШЕ ПРЕИМУЩЕСТВО: локальная SQLite Room БД + Outbox + WorkManager работают всегда — сканы, завершение и свободные операции не теряются при обрыве Wi-Fi.",
+    todo: "Добавить кэширование фото товаров в локальный диск при открытии документа (частично уже есть prefetch)." },
+  { id: "sync_ut11_ext", cat: "Обмен с 1С и ERP", name: "Расширение для 1С:УТ 11.4 / 11.5 без снятия с поддержки", tier: "Базовый", status: "done", prio: "P0",
+    sklad15: "Готовая интеграционная обработка .epf + расширение для типовой УТ 11.",
+    ours: "Реализовано: 13 валидных XML-файлов + полный BSL (v0.10.0), ставится как Дополнение без снятия с поддержки.",
+    todo: "Прогнать боевой тест загрузки расширения в живой Конфигуратор УТ 11.5 и выложить готовый .cfe файл в GitHub Releases!" },
+  { id: "sync_other_1c", cat: "Обмен с 1С и ERP", name: "Готовые адаптеры для 1С:УНФ, 1С:Розница, 1С:ERP 2, КА 2, МойСклад", tier: "Базовый", status: "partial", prio: "P2",
+    sklad15: "Отдельные готовые коннекторы под УТ 10.3/11, УНФ, Розницу, ERP 2, КА 2, Бухгалтерию и облачный МойСклад.",
+    ours: "Расширение совместимо с УТ 11 / КА 2 / ERP 2, но для УНФ, Розницы и МойСклад адаптеров пока нет.",
+    todo: "Выпустить отдельные расширения .cfe под 1С:УНФ и 1С:Розница 3.0 (и коннектор МойСклад при спросе)." },
+  { id: "sync_csv_excel", cat: "Обмен с 1С и ERP", name: "Файловый обмен (импорт/экспорт CSV / Excel прямо на ТСД или через папку)", tier: "Минимум", status: "partial", prio: "P1",
+    sklad15: "Работа через Excel/CSV файлы для нетиповых и старых баз без HTTP-сервисов.",
+    ours: "Импорт CSV/JSON есть в BFF, но на самом Android ТСД нет кнопки «Поделиться / Экспортировать документ в CSV/Excel».",
+    todo: "Добавить на ТСД экспорт любого документа/инвентаризации в CSV (отправка в Telegram/почту/папку)." },
+
+  // 6. Печать, медиа и аппаратные функции
+  { id: "hw_scanners", cat: "Печать и железо", name: "Аппаратные 2D-сканеры (Urovo, Zebra, Honeywell, Newland, HID) + Камера", tier: "Минимум", status: "done", prio: "P0",
+    sklad15: "Поддержка промышленных ТСД через встроенные драйверы + сканирование камерой.",
+    ours: "Реализовано: авто-приём всех популярных Broadcast Intent (проверено на Urovo DT40) + Keyboard Wedge HID + ML Kit Camera Offline.",
+    todo: "Добавить настройку громкости/вибрации и выбор звукового сигнала при успехе/ошибке." },
+  { id: "hw_product_photo", cat: "Печать и железо", name: "Отображение фото товара на экране ТСД (в приёмке и Инфо-экране)", tier: "Расширенный", status: "done", prio: "P0",
+    sklad15: "Показ картинок товаров на ТСД (требует отдельной настройки выгрузки медиафайлов).",
+    ours: "Реализовано: фото в мини-полосе (42dp), крупный просмотр по тапу (140dp), фото в Инфо-экране (122dp), кэш Coil + Basic Auth.",
+    todo: "Добавить кэширование миниатюр в локальный диск для 100% работы фото без сети." },
+  { id: "hw_photo_capture", cat: "Печать и железо", name: "Фотофиксация брака / приёмки камерой ТСД с отправкой в 1С", tier: "Расширенный", status: "missing", prio: "P0",
+    sklad15: "Сотрудник фотографирует повреждённый короб/брак прямо из операции на ТСД — фото прикрепляется к документу в 1С (ПрисоединённыеФайлы).",
+    ours: "Камера сейчас используется только для сканирования ШК, съёмки и отправки фото брака нет.",
+    todo: "Добавить кнопку «Фото брака» в меню приёмки/списания → сжатие JPEG на устройстве → отправка в 1С в ПрисоединённыеФайлы документа!" },
+  { id: "hw_bt_print", cat: "Печать и железо", name: "Прямая печать этикеток на Bluetooth / Wi-Fi мобильный принтер с ТСД", tier: "Расширенный", status: "partial", prio: "P0",
+    sklad15: "Прямая печать с ТСД на мобильные принтеры (Zebra, Mertech, АТОЛ, TSC, Urovo) по Bluetooth SPP и Wi-Fi.",
+    ours: "Есть генератор ZPL (ZplLabelBuilder) и предпросмотр ZPL + сетевая печать через BFF, но нет прямой отправки ZPL по Bluetooth SPP / TCP:9100 прямо с Android!",
+    todo: "Добавить BluetoothPrinterManager (SPP UUID 00001101) + прямой TCP-сокет IP:9100 прямо из Android + выбор принтера и кол-ва копий!" },
+  { id: "hw_label_designer", cat: "Печать и железо", name: "Редактор / выбор шаблонов этикеток (58×40, 58×30, 100×150 палета)", tier: "Расширенный", status: "partial", prio: "P2",
+    sklad15: "Настраиваемые шаблоны этикеток на сервере Mobile SMARTS и выбор формата при печати.",
+    ours: "2 зашитых ZPL-шаблона (товар и палета).",
+    todo: "Добавить 4–5 стандартных размеров этикеток (43×25, 58×40, 75×120, 100×150 SSCC) + загрузку кастомного ZPL-шаблона из 1С." },
+
+  // 7. Командная работа, права и администрирование
+  { id: "team_employee_rights", cat: "Права и команда", name: "Права на сотрудника: Организации × Склады × Типы операций", tier: "Расширенный", status: "done", prio: "P0",
+    sklad15: "Разграничение доступа пользователей к документам, складам и операциям в Mobile SMARTS / 1С.",
+    ours: "Реализовано в v0.10.0: регистр 1С ТСД_ПраваПользователей (привязка к сотруднику, а не к ТСД) + оффлайн-проверка на Android + фильтры склада/орг.",
+    todo: "Добавить в 1С кнопку автозаполнения регистра прав по типовым Группам доступа (RLS) УТ 11." },
+  { id: "team_collab_omni", cat: "Права и команда", name: "Коллективная работа нескольких ТСД над 1 документом («Омни»)", tier: "Омни", status: "done", prio: "P1",
+    sklad15: "Главная фишка самого дорогого тарифа «Омни» (~65 000 ₽/ТСД): совместная приёмка/инвентаризация с живым прогрессом.",
+    ours: "Реализовано в режиме BFF (SSE + защита от оффлайн-участников + идемпотентные eventId). В прямом режиме 1С — через дельта-опрос.",
+    todo: "В прямом режиме 1С добавить хранение промежуточных сканов в регистре 1С, чтобы 2+ ТСД видели прогресс друг друга и без BFF." },
+  { id: "team_ota_mdm", cat: "Права и команда", name: "Автообновление APK (OTA) и корпоративный MDM (Headwind / Enterprise)", tier: "Расширенный", status: "advantage", prio: "P1",
+    sklad15: "Обновление клиентов через сервер Mobile SMARTS или ручную установку APK.",
+    ours: "НАШЕ ПРЕИМУЩЕСТВО: встроенный Wi-Fi OTA с SHA-256 + полноценные Android Enterprise Managed Configurations (app_restrictions.xml + App Feedback).",
+    todo: "Добавить опциональную проверку OTA-обновлений напрямую с GitHub Releases (для работы без BFF)." },
+  { id: "team_i18n", cat: "Права и команда", name: "Мультиязычный интерфейс (RU / RO / EN) с мгновенным переключением", tier: "Омни", status: "advantage", prio: "P0",
+    sklad15: "Переключение локали обычно требует отдельной локализации конфигурации.",
+    ours: "НАШЕ ПРЕИМУЩЕСТВО (v0.9.0): мгновенное переключение RU / RO / EN без перезапуска и без потери сканов + настройка через MDM.",
+    todo: "Локализовать также системные сообщения ViewModel (ошибки синка/входа) на RO и EN." },
+  { id: "team_kpi_analytics", cat: "Права и команда", name: "Аналитика и KPI кладовщиков (скорость сканов, ошибки, время сборки)", tier: "Омни", status: "missing", prio: "P3",
+    sklad15: "В новой веб-панели Склад 15 (плейлист @sklad15) есть дашборд аналитики по документам и активности сотрудников.",
+    ours: "Есть базовые логи и Prometheus /metrics в BFF, но нет отчёта по выработке сотрудников в 1С.",
+    todo: "Добавить регистр статистики сканов в 1С + отчёт «Выработка кладовщиков (строк/час, расхождения)»." },
+  { id: "team_nocode_bp", cat: "Права и команда", name: "Конструктор бизнес-процессов (добавление новых операций без кода)", tier: "Расширенный", status: "missing", prio: "P3",
+    sklad15: "Фирменная панель управления Mobile SMARTS позволяет визуально менять алгоритмы экранов ТСД.",
+    ours: "Операции реализованы нативно в Kotlin/Compose (поэтому приложение весит 10.8 МБ и стартует за 1.14 сек).",
+    todo: "Сделать конфигурируемые правила поведения из 1С (JSON-флаги на склад: обязательность ячейки, фото, серии, запрет ручного +1)." },
+
+  // 8. Платформа и TCO
+  { id: "plat_tco", cat: "Платформа и TCO", name: "Стоимость владения и скорость на бюджетных 4\" ТСД (Android 9)", tier: "Омни", status: "advantage", prio: "P0",
+    sklad15: "Лицензия на каждый ТСД (от ~18 000 ₽ Базовый до ~65 000 ₽ Омни + ежегодное продление ИТС/поддержки + Windows-сервер).",
+    ours: "НАШЕ ПРЕИМУЩЕСТВО: 0 ₽ лицензий на ТСД, свой код, APK 10.8 МБ, холодный старт 1.14 сек на Urovo DT40, минималистичный UI под 4\" экран.",
+    todo: "Подготовить пакет для быстрого внедрения: готовый .cfe + APK + короткое видео-демо." },
+];
+
+const SYNC_MODES = [
+  {
+    id: "direct_1c",
+    title: "1. Прямой обмен ТСД ⇄ 1С (HTTP + Basic Auth)",
+    badge: "Есть у нас в v0.10.0",
+    badgeClass: "green",
+    highlight: true,
+    flow: "Android ТСД  ──[Basic Auth + X-Operator-Token]──►  IIS/Apache → 1С:УТ 11 (/hs/tsd/v1)",
+    pros: [
+      "Ноль промежуточных серверов и веб-админок — всё живёт внутри 1С",
+      "Права сотрудников по организациям и складам ведутся прямо в УТ 11",
+      "Фото товаров отдаются напрямую из Хранилища файлов 1С",
+      "Идеально для 1–15 ТСД и быстрого коробочного внедрения"
+    ],
+    cons: [
+      "Запросы занимают сеансы веб-сервера 1С (лечится оффлайн-кэшем и батч-отправкой)",
+      "Нет push-SSE в реальном времени — обновление совместных заданий по таймеру (delta)"
+    ]
+  },
+  {
+    id: "bff_server",
+    title: "2. Через сервер-прослойку (наш BFF / Mobile SMARTS)",
+    badge: "Есть у нас + основа Склад 15",
+    badgeClass: "blue",
+    highlight: false,
+    flow: "Android ТСД  ◄──[JWT / SSE]──►  Warehouse BFF (или Mobile SMARTS)  ◄──[Basic Auth]──►  1С",
+    pros: [
+      "Выдерживает 30–100+ ТСД без нагрузки на 1С (ответ 15 мс)",
+      "Настоящая коллективная работа в реальном времени (SSE «Омни»)",
+      "Сжатие фото в WebP (1.4 КБ), OTA-раздача APK по Wi-Fi, работа с разными ERP"
+    ],
+    cons: [
+      "Нужен отдельный сервер/контейнер (Docker/Python или Windows-сервер для Mobile SMARTS)"
+    ]
+  },
+  {
+    id: "offline_first",
+    title: "3. Оффлайн-режим (локальная БД на ТСД + Outbox)",
+    badge: "Встроено у нас по умолчанию",
+    badgeClass: "green",
+    highlight: false,
+    flow: "Синк каталога/заданий → Автономная работа в Room SQLite → Авто-досылка Outbox при Wi-Fi",
+    pros: [
+      "Бесперебойная работа в холодильниках, подвалах и «мёртвых зонах» Wi-Fi",
+      "Мгновенный отклик сканера (<10 мс), никаких зависаний от сети",
+      "Идемпотентная досылка без дублей (UUID eventId + commitId)"
+    ],
+    cons: [
+      "Актуальные остатки других кладовщиков видны только после выхода в зону Wi-Fi"
+    ]
+  },
+  {
+    id: "file_exchange",
+    title: "4. Файловый обмен (CSV / Excel / JSON)",
+    badge: "Частично (в BFF есть, на ТСД — P1)",
+    badgeClass: "amber",
+    highlight: false,
+    flow: "1С / Excel ──► CSV/XLSX файл ──► ТСД ──► Выгрузка факта CSV/XLSX ──► 1С",
+    pros: [
+      "Работает с любой старой/самописной 1С 7.7/8.2 или вообще без ERP",
+      "Нулевой порог входа для разовых инвентаризаций"
+    ],
+    cons: [
+      "Ручная пересылка файлов, нет онлайн-контроля и коллективной работы"
+    ]
+  },
+  {
+    id: "epf_bpo",
+    title: "5. Интеграционная обработка .epf / БПО 1С (подход Cleverence)",
+    badge: "Специфика Склад 15",
+    badgeClass: "purple",
+    highlight: false,
+    flow: "1С (обработка .epf / драйвер БПО) ◄──► Сервер Mobile SMARTS ◄──► ТСД",
+    pros: [
+      "Не требует правки конфигурации — обработка открывается пользователем в 1С",
+      "Стандартный интерфейс Библиотеки подключаемого оборудования (БПО)"
+    ],
+    cons: [
+      "Для фонового обмена всё равно требует серверную часть или открытый клиент 1С",
+      "Наше расширение (.cfe) чище и надёжнее: работает фоново без открытых окон 1С"
+    ]
+  },
+  {
+    id: "com_connector",
+    title: "6. COM-коннектор (V83.COMConnector)",
+    badge: "Устаревающий (не рекомендуем)",
+    badgeClass: "rose",
+    highlight: false,
+    flow: "Windows-сервер Mobile SMARTS ──[COM DLL]──► Кластер 1С",
+    pros: [
+      "Не требует публикации базы 1С на веб-сервере IIS/Apache"
+    ],
+    cons: [
+      "Только Windows, постоянные конфликты разрядности 32/64-bit и версий платформы 1С",
+      "Сам Клеверенс уже рекомендует переходить на HTTP/Web-сервисы (как сделано у нас!)"
+    ]
+  }
+];
+
+const ROADMAP = [
+  {
+    version: "v0.11 — Полевой прорыв (P0)",
+    tag: "Ближайший спринт · 1–2 недели",
+    tagClass: "rose",
+    goal: "Закрыть 5 самых востребованных полевых функций, без которых клиенты уходят в «Склад 15».",
+    items: [
+      { t: "Прямая печать ZPL по Bluetooth SPP и Wi-Fi (TCP:9100)", d: "Печать этикеток товара и палет прямо с Android на мобильные принтеры (Zebra, Mertech, TSC, Urovo) без сервера." },
+      { t: "Фотофиксация брака и приёмки с привязкой в 1С", d: "Съёмка повреждённой упаковки/товара камерой ТСД → автосжатие JPEG → загрузка в ПрисоединённыеФайлы документа в УТ 11." },
+      { t: "Весовые штрихкоды (EAN-13 20–29, GS1 AI 310x) + дробный вес", d: "Автоматический разбор веса из штрихкода весового товара + удобный ввод дробного количества." },
+      { t: "Размещение в ячейки (Адресный склад) + Возвраты", d: "Отдельный режим «Ячейка → поток товаров» (ОтборРазмещениеТоваров) и документы возвратов от клиента / поставщику." },
+      { t: "Полная фиксация факта в 1С в прямом режиме + готовый .cfe", d: "Накопление сканов в регистре расширения 1С и запись факта прямо в Приходный/Расходный ордер УТ 11 без BFF." }
+    ]
+  },
+  {
+    version: "v0.12 — Упаковки, SSCC и Серийники (P1)",
+    tag: "Спринт 2 · 2 недели",
+    tagClass: "amber",
+    goal: "Выйти на паритет со «Склад 15 Базовый + Расширенный» в логистике и электронике.",
+    items: [
+      { t: "Упаковочный лист и иерархическая агрегация SSCC-18", d: "Сборка коробов и палет с генерацией GS1 SSCC, вложенностью КИЗ/товаров и печатью транспортной этикетки." },
+      { t: "Поштучный учёт серийных номеров (S/N / IMEI)", d: "Обязательный запрос уникального серийного номера для электроники/оборудования с защитой от дублей." },
+      { t: "Приёмка «по факту» (создание документа с нуля) + Сбор ШК", d: "Создание приходного документа прямо на ТСД с выбором поставщика/склада/организации + экспорт CSV с устройства." },
+      { t: "Многострочное перемещение между складами и ячейками", d: "Полноценный экран перемещения (Откуда → список сканов → Куда) с созданием ПеремещениеТоваров в УТ 11." }
+    ]
+  },
+  {
+    version: "v1.0 — Уровень «Омни» и Честный ЗНАК (P2)",
+    tag: "Спринт 3 · 3 недели",
+    tagClass: "blue",
+    goal: "Превзойти «Склад 15 Омни + Кировка» для оптовых и дистрибуционных компаний.",
+    items: [
+      { t: "Полный контур «Честный ЗНАК» (онлайн-проверка КМ / КИТУ)", d: "Проверка статуса и владельца кода маркировки через 1С / True API, проверка криптохвоста, печать дубликатов DataMatrix." },
+      { t: "Подпитка зон отбора и Сборка/Разборка комплектов", d: "Спуск запасов с верхних ярусов в зону комплектации + поддержка документа СборкаТоваров." },
+      { t: "Расширения для 1С:УНФ и 1С:Розница 3.0", d: "Отдельные .cfe пакеты для малого/среднего бизнеса на УНФ и розничных сетей на Рознице." },
+      { t: "Автозаполнение прав сотрудников из RLS / Групп доступа УТ 11", d: "Кнопка в расширении 1С + OTA-обновление напрямую с GitHub Releases (без BFF)." }
+    ]
+  },
+  {
+    version: "v1.2 — Enterprise и Кастомизация (P3)",
+    tag: "Перспектива",
+    tagClass: "purple",
+    goal: "Корпоративный уровень управления складом и производством.",
+    items: [
+      { t: "Аналитика и KPI кладовщиков в 1С", d: "Отчёт по скорости сканирования (строк/час), проценту расхождений и нагрузке по сменам." },
+      { t: "Конфигурируемые правила операций с сервера (JSON-профили)", d: "Управление логикой экранов ТСД из 1С без пересборки APK (запрет ручного ввода, обязательное фото, порог срока годности)." },
+      { t: "Поддержка UHF RFID-считывателей и Производство", d: "Групповая RFID-инвентаризация и выпуск готовой продукции на производственных складах." }
+    ]
+  }
+];
+
+const YT_PLAYLISTS = [
+  { group: "Старт и обучение", title: "Начало работы со Склад 15", id: "PLzVF6SAI7bR7NqYcB8JTUgPOzJGJii119", note: "Базовая установка, первичная настройка ТСД, обзор главного меню и первых операций." },
+  { group: "Интеграция с 1С", title: "1С + Клеверенс", id: "PLzVF6SAI7bR6-yQVtqv28kRmHn7w67nOl", note: "Подключение УТ 11 / ERP / Розницы, обмен документами, онлайн и оффлайн сценарии." },
+  { group: "Демонстрация операций", title: "Демонстрация работы", id: "PLzVF6SAI7bR6WsI0iWa7Vi_Z8VwESZVh1", note: "Живая работа на ТСД: приёмка, подбор, адресное размещение, инвентаризация, печать." },
+  { group: "Технические инструкции", title: "Инструкции", id: "PLzVF6SAI7bR4udPE6HBawArcp54WxexhO", note: "Пошаговые настройки обмена, принтеров этикеток, весовых товаров, коллективной работы." },
+  { group: "Веб-панель и аналитика", title: "Веб-панель «Склада 15»: документы, ТСД, печать, аналитика, обмен", id: "PLBSHW0G7sEvU", channelUrl: "https://www.youtube.com/@sklad15/playlists", note: "Обзор новой веб-панели управления документами, правами, принтерами и KPI." },
+  { group: "Маркировка", title: "Экспресс-курс по работе с Честным ЗНАКом", id: "PLzVF6SAI7bR5tFvAFR1i3p8z7fvT-68Ne", note: "DataMatrix, агрегация в короба/палеты SSCC, проверка КМ, отгрузка и приёмка." },
+  { group: "Маркировка", title: "Маркировка обуви", id: "PLzVF6SAI7bR63NDupyjs8gESgIAIaqEro", note: "Заказ кодов маркировки, перемаркировка, печать этикеток на мобильном принтере." },
+  { group: "Вебинары", title: "Семинары", id: "PLzVF6SAI7bR6llhfKWduilOTQZL77_u-h", note: "Глубокие разборы складской автоматизации, адресного хранения и кейсов внедрения." },
+  { group: "Облачные ERP", title: "Клеверенс + МойСклад / Облачное решение", id: "PLzVF6SAI7bR5LoUFUKoLVwOVSUx3i5w38", note: "Интеграция без 1С напрямую с облачной товароучёткой по REST API." },
+  { group: "Отраслевые кейсы", title: "ДиКом — Автоматизированные системы хранения + Склад 15", id: "PLzVF6SAI7bR7-h7VWOYdgSrobKVdq-As0", note: "Адресное хранение, маршруты обхода, высокая плотность ячеек." },
+  { group: "Отраслевые кейсы", title: "ПИН-авто / ТехноНИКОЛЬ / Шарташская / Агродоктор", id: "PLzVF6SAI7bR7taDlbtoJg3ovODHhLedku", note: "Реальные внедрения: шины, стройматериалы, оптовые базы, серийный и партийный учёт." },
+  { group: "Производство", title: "СОЭМЗ / Веломай / Адмирал Колчак (Производство + склад)", id: "PLzVF6SAI7bR6RgxokLrBoL_4qWd0P8Fjc", note: "Выпуск продукции, маркировка на линии, перемещение сырья и агрегация палет." },
+];
+
+// State persisted in localStorage
+const STORAGE_KEY = "warehouse_tsd_sklad15_planner_v1";
+let savedState = {};
+try { savedState = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch {}
+if (!savedState.selected) savedState.selected = {};
+if (!savedState.prios) savedState.prios = {};
+
+let activeCat = "Все";
+let activeStatus = "Все";
+let advisor = { fleet: "small", wifi: "good", erp: "ut11", collab: "no" };
+
+function persist() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState)); } catch {}
+}
+
+function getPrio(f) { return savedState.prios[f.id] || f.prio; }
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+function switchTab(name) {
+  document.querySelectorAll(".tab").forEach(el => el.classList.toggle("active", el.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach(el => el.classList.toggle("active", el.id === "tab-" + name));
+}
+
+function renderKpis() {
+  const total = FEATURES.length;
+  const done = FEATURES.filter(f => f.status === "done").length;
+  const adv = FEATURES.filter(f => f.status === "advantage").length;
+  const partial = FEATURES.filter(f => f.status === "partial").length;
+  const missing = FEATURES.filter(f => f.status === "missing").length;
+  const score = Math.round(((done + adv + partial * 0.5) / total) * 100);
+
+  document.getElementById("kpiGrid").innerHTML = `
+    <div class="kpi">
+      <div class="kpi-label">Общее покрытие «Склад 15»</div>
+      <div class="kpi-val" style="color:var(--accent)">${score}%</div>
+      <div class="kpi-sub">${done + adv} готово · ${partial} частично · ${missing} в плане</div>
+      <div class="bar"><span style="width:${score}%;background:var(--accent)"></span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Готово в v0.10.0</div>
+      <div class="kpi-val" style="color:#6ee7b7">${done}</div>
+      <div class="kpi-sub">Работает на Urovo DT40 и в УТ 11</div>
+      <div class="bar"><span style="width:${Math.round(done/total*100)}%;background:#10b981"></span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Наше преимущество</div>
+      <div class="kpi-val" style="color:#7dd3fc">${adv}</div>
+      <div class="kpi-sub">Прямой 1С Basic Auth, 0 ₽ лицензий, OTA/MDM, RU/RO/EN</div>
+      <div class="bar"><span style="width:${Math.round(adv/total*100)}%;background:#38bdf8"></span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Частично (нужно дожать)</div>
+      <div class="kpi-val" style="color:#fcd34d">${partial}</div>
+      <div class="kpi-sub">Bluetooth-печать, SSCC, Размещение, Серийники</div>
+      <div class="bar"><span style="width:${Math.round(partial/total*100)}%;background:#f59e0b"></span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Не хватает (новые фичи)</div>
+      <div class="kpi-val" style="color:#fda4af">${missing}</div>
+      <div class="kpi-sub">Фото брака, весовые ШК, возвраты, ЧЗ онлайн, RFID</div>
+      <div class="bar"><span style="width:${Math.round(missing/total*100)}%;background:#f43f5e"></span></div>
+    </div>
+  `;
+
+  const tiers = [
+    { name: "Склад 15 «Минимум»", match: ["Минимум"], note: "Инвентаризация, сбор ШК, инфо-экран" },
+    { name: "Склад 15 «Базовый»", match: ["Минимум", "Базовый"], note: "Приёмка, отгрузка, ячейки, серии, упаковки, возвраты" },
+    { name: "Склад 15 «Расширенный»", match: ["Минимум", "Базовый", "Расширенный"], note: "+ Онлайн-обмен, BT-печать, фотофиксация, серийники" },
+    { name: "Склад 15 «Омни» + Кировка/RFID", match: ["Минимум", "Базовый", "Расширенный", "Омни", "Кировка", "RFID"], note: "+ Коллективная работа, ЧЗ онлайн, KPI, RFID" },
+  ];
+
+  document.getElementById("tierGrid").innerHTML = tiers.map(t => {
+    const subset = FEATURES.filter(f => t.match.includes(f.tier));
+    const pts = subset.reduce((s, f) => s + (f.status === "done" || f.status === "advantage" ? 1 : f.status === "partial" ? 0.5 : 0), 0);
+    const pct = Math.round((pts / subset.length) * 100);
+    return `
+      <div class="tier-card">
+        <div class="tier-top">
+          <span class="tier-name">${t.name}</span>
+          <span class="tier-pct">${pct}%</span>
+        </div>
+        <div class="tier-note">${t.note}</div>
+        <div class="bar"><span style="width:${pct}%;background:${pct >= 75 ? '#10b981' : pct >= 55 ? '#38bdf8' : '#f59e0b'}"></span></div>
+      </div>`;
+  }).join("");
+}
+
+function renderFilters() {
+  const cats = ["Все", ...new Set(FEATURES.map(f => f.cat))];
+  document.getElementById("catPills").innerHTML = cats.map(c => {
+    const cnt = c === "Все" ? FEATURES.length : FEATURES.filter(f => f.cat === c).length;
+    return `<button class="pill ${activeCat === c ? 'active' : ''}" onclick="setCat('${c}')">${c} (${cnt})</button>`;
+  }).join("");
+
+  const statuses = [
+    ["Все", "Все статусы"],
+    ["missing", "Не хватает"],
+    ["partial", "Частично"],
+    ["done", "Готово"],
+    ["advantage", "Наше преимущество"],
+  ];
+  document.getElementById("statusPills").innerHTML = statuses.map(([k, lbl]) => {
+    const cnt = k === "Все" ? FEATURES.length : FEATURES.filter(f => f.status === k).length;
+    return `<button class="pill ${activeStatus === k ? 'active' : ''}" onclick="setStatus('${k}')">${lbl} (${cnt})</button>`;
+  }).join("");
+}
+
+function statusBadge(st) {
+  if (st === "done") return '<span class="badge green">✓ Готово</span>';
+  if (st === "advantage") return '<span class="badge blue">★ Наше преимущество</span>';
+  if (st === "partial") return '<span class="badge amber">◐ Частично</span>';
+  return '<span class="badge rose">✕ Не хватает</span>';
+}
+
+function renderMatrix() {
+  const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+  const list = FEATURES.filter(f => {
+    if (activeCat !== "Все" && f.cat !== activeCat) return false;
+    if (activeStatus !== "Все" && f.status !== activeStatus) return false;
+    if (q) {
+      const hay = `${f.name} ${f.cat} ${f.tier} ${f.sklad15} ${f.ours} ${f.todo}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const selCount = Object.values(savedState.selected).filter(Boolean).length;
+  document.getElementById("selectedCounter").textContent = `В спринте: ${selCount}`;
+
+  document.getElementById("featureList").innerHTML = list.map(f => {
+    const checked = !!savedState.selected[f.id];
+    const pr = getPrio(f);
+    return `
+      <div class="f-card ${checked ? 'selected' : ''}">
+        <input type="checkbox" class="f-check" ${checked ? 'checked' : ''} onchange="toggleSelect('${f.id}', this.checked)" title="Добавить в план ближайшего спринта" />
+        <div>
+          <div class="f-title">${f.name}</div>
+          <div class="f-meta">
+            ${statusBadge(f.status)}
+            <span class="badge purple">Склад 15: ${f.tier}</span>
+            <span class="badge">${f.cat}</span>
+          </div>
+        </div>
+        <div>
+          <div class="col-head">Как в «Склад 15»</div>
+          <div class="col-body">${f.sklad15}</div>
+        </div>
+        <div>
+          <div class="col-head">У нас (v0.10.0) и что доделать</div>
+          <div class="col-body" style="margin-bottom:5px;">${f.ours}</div>
+          <div class="col-body" style="color:#fcd34d;font-size:12px;"><b>План:</b> ${f.todo}</div>
+        </div>
+        <div>
+          <div class="col-head">Приоритет</div>
+          <select class="prio-select" onchange="setPrio('${f.id}', this.value)">
+            ${["P0", "P1", "P2", "P3"].map(p => `<option value="${p}" ${pr === p ? 'selected' : ''}>${p}</option>`).join("")}
+          </select>
+        </div>
+      </div>`;
+  }).join("") || `<div class="kpi" style="text-align:center;color:var(--muted)">Ничего не найдено по текущему фильтру</div>`;
+}
+
+function setCat(c) { activeCat = c; renderFilters(); renderMatrix(); }
+function setStatus(s) { activeStatus = s; renderFilters(); renderMatrix(); }
+function toggleSelect(id, val) { savedState.selected[id] = val; persist(); renderMatrix(); }
+function setPrio(id, val) { savedState.prios[id] = val; persist(); }
+function selectRecommendedSprint() {
+  FEATURES.forEach(f => {
+    savedState.selected[f.id] = (f.status === "missing" || f.status === "partial") && getPrio(f) === "P0";
+  });
+  persist();
+  renderMatrix();
+  showToast("Выбраны все P0-разрывы для ближайшего спринта");
+}
+function clearSelection() {
+  savedState.selected = {};
+  persist();
+  renderMatrix();
+}
+
+function exportMarkdown() {
+  const chosen = FEATURES.filter(f => savedState.selected[f.id]);
+  const target = chosen.length ? chosen : FEATURES.filter(f => (f.status === "missing" || f.status === "partial") && getPrio(f) === "P0");
+  const lines = [
+    "# План развития Warehouse TSD (сформирован из сравнения со Склад 15)",
+    "",
+    ...target.map((f, i) => `${i + 1}. **[${getPrio(f)}] ${f.name}** *(Склад 15: ${f.tier})*\n   - Сейчас: ${f.ours}\n   - Сделать: ${f.todo}`)
+  ];
+  navigator.clipboard.writeText(lines.join("\n")).then(() => {
+    showToast(`Скопирован план (${target.length} задач) в Markdown!`);
+  }).catch(() => {
+    prompt("Скопируйте Markdown-план:", lines.join("\n"));
+  });
+}
+
+function renderSync() {
+  document.getElementById("syncCards").innerHTML = SYNC_MODES.map(m => `
+    <div class="arch-card ${m.highlight ? 'highlight' : ''}">
+      <div class="arch-title">
+        <span>${m.title}</span>
+        <span class="badge ${m.badgeClass}">${m.badge}</span>
+      </div>
+      <div class="arch-flow">${m.flow}</div>
+      <div>
+        <div class="col-head" style="color:#6ee7b7">Плюсы</div>
+        <ul class="arch-list">${m.pros.map(p => `<li>${p}</li>`).join("")}</ul>
+      </div>
+      <div>
+        <div class="col-head" style="color:#fda4af">Ограничения</div>
+        <ul class="arch-list">${m.cons.map(c => `<li>${c}</li>`).join("")}</ul>
+      </div>
+    </div>
+  `).join("");
+  updateAdvisor();
+}
+
+function setAdv(k, v) {
+  advisor[k] = v;
+  document.querySelectorAll(`[data-adv="${k}"]`).forEach(el => el.classList.toggle("active", el.dataset.val === v));
+  updateAdvisor();
+}
+
+function updateAdvisor() {
+  let rec = "";
+  if (advisor.erp === "custom") {
+    rec = `<b>Рекомендуется: Warehouse BFF (REST API) + Файловый обмен CSV/Excel.</b><br>Поскольку учётная система нетиповая, BFF берёт на себя единый контракт для Android ТСД, а к ERP достаточно прикрутить лёгкий адаптер JSON или выгрузку CSV.`;
+  } else if (advisor.fleet === "large" || advisor.collab === "yes") {
+    rec = `<b>Рекомендуется: Режим через Warehouse BFF (аналог «Склад 15 Омни»).</b><br>На 15+ ТСД или при коллективной работе нескольких кладовщиков над одной накладной BFF снимает нагрузку с 1С, обеспечивает живой SSE-обмен за 15 мс, сжимает фото в WebP и раздаёт обновления APK по Wi-Fi.`;
+  } else {
+    rec = `<b>Рекомендуется: Прямой режим ТСД ⇄ 1С по Basic Auth (уже реализовано в v0.10.0!).</b><br>Никаких промежуточных серверов и веб-админок: ставите расширение <code>onec-extension/src</code> в УТ 11, публикуете <code>/hs/tsd/v1</code> на IIS/Apache, вводите URL и Basic Auth на ТСД. Права сотрудников ведутся в регистре <code>ТСД_ПраваПользователей</code>.`;
+  }
+  if (advisor.wifi === "dead") {
+    rec += `<br><br><b>По Wi-Fi:</b> наш встроенный <b>Offline-First движок (Room + Outbox)</b> работает в обоих режимах — кладовщик продолжает сканировать в «мёртвых зонах», а данные автоматически улетят в 1С при возврате сигнала.`;
+  }
+  document.getElementById("advisorResult").innerHTML = rec;
+}
+
+function renderRoadmap() {
+  document.getElementById("roadmapGrid").innerHTML = ROADMAP.map(p => `
+    <div class="phase-card">
+      <div class="phase-head">
+        <div class="phase-title">${p.version}</div>
+        <span class="badge ${p.tagClass}">${p.tag}</span>
+      </div>
+      <div style="font-size:12.5px;color:var(--muted)">${p.goal}</div>
+      ${p.items.map(it => `
+        <div class="phase-item">
+          <strong>${it.t}</strong>
+          <span>${it.d}</span>
+        </div>
+      `).join("")}
+    </div>
+  `).join("");
+}
+
+function renderYoutube() {
+  document.getElementById("ytGrid").innerHTML = YT_PLAYLISTS.map(p => {
+    const url = p.channelUrl || `https://www.youtube.com/playlist?list=${p.id}`;
+    return `
+      <div class="yt-card">
+        <span class="badge purple" style="align-self:flex-start">${p.group}</span>
+        <a href="${url}" target="_blank">${p.title} ↗</a>
+        <div class="yt-tag">${p.note}</div>
+      </div>`;
+  }).join("");
+
+  const nlmText = `1. Откройте https://notebooklm.google.com → Create new notebook
+2. Нажмите «Add sources» → «YouTube» и добавьте ключевые плейлисты/ролики канала @sklad15:
+   - https://www.youtube.com/playlist?list=PLzVF6SAI7bR7NqYcB8JTUgPOzJGJii119  (Начало работы со Склад 15)
+   - https://www.youtube.com/playlist?list=PLzVF6SAI7bR6-yQVtqv28kRmHn7w67nOl  (1С + Клеверенс)
+   - https://www.youtube.com/playlist?list=PLzVF6SAI7bR6WsI0iWa7Vi_Z8VwESZVh1  (Демонстрация работы)
+   - https://www.youtube.com/playlist?list=PLzVF6SAI7bR4udPE6HBawArcp54WxexhO  (Инструкции)
+   - https://www.youtube.com/playlist?list=PLzVF6SAI7bR5tFvAFR1i3p8z7fvT-68Ne  (Экспресс-курс по Честному ЗНАКу)
+3. Промпт для NotebookLM:
+   «Извлеки из видео все конкретные шаги оператора на ТСД, настройки прав пользователей в 1С, правила обработки расхождений, печати этикеток и сценарии адресного хранения. Сформируй чек-лист UX-фич, которые ускоряют работу кладовщика.»`;
+  document.getElementById("nlmPack").textContent = nlmText;
+}
+
+function copyNotebookLmPack() {
+  const txt = document.getElementById("nlmPack").textContent;
+  navigator.clipboard.writeText(txt).then(() => showToast("Набор ссылок и промпт для NotebookLM скопированы!"));
+}
+
+renderKpis();
+renderFilters();
+renderMatrix();
+renderSync();
+renderRoadmap();
+renderYoutube();
+</script>
+</body>
+</html>
