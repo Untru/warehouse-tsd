@@ -14,8 +14,8 @@ android {
         applicationId = "com.warehouse.tsd"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-poc"
+        versionCode = 5
+        versionName = "0.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

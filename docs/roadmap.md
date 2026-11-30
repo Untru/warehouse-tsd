@@ -1,9 +1,12 @@
 # Дорожная карта развития системы складских ТСД
 
-## Отправная точка (что уже готово и проверено)
-* **Warehouse BFF:** API v2 (`openapi-bff.yaml`), авторизация по бейджу+PIN (`scrypt` + JWT), характеристики, упаковки, политики серий (`series_policy`), WebP-фото с `ETag`, защита `DUPLICATE_CIS`, палеты (`containerId`), контроль невышедших на связь участников (`STALE_PARTICIPANTS_WARNING`), 1С-комиты, Веб-админка (`/admin`) и Веб-ТСД (`/tsd`).
-* **Android ТСД (`app-debug.apk`):** собран и проверен на Android 15 эмуляторе — `Broadcast Intent` + `Keyboard Wedge / HID` + ручной ввод + `CameraX/ML Kit`, `Room v3` Outbox + `WorkManager`, GS1 парсер, `Coil 3`, `RestrictionsManager` (MDM), диалог серий и палеты.
-* **QA и стенд:** Python E2E (`5/5`), Postman-коллекция (`33/33` + 3 картинки), Playwright + `ffmpeg` видео-тест (`US-01`), нативный Android Emulator + `ffmpeg` видео-тест (`US-02`).
+## Текущий статус реализации (v0.5.0 — все 5 фаз реализованы в коде)
+* **Фаза 0 (PoC + Ядро v2) — ГОТОВО:** `openapi-bff.yaml`, бейдж+PIN (`scrypt` + JWT + оффлайн), характеристики, упаковки, серии (`series_policy`), WebP-фото + `ETag`, защита `DUPLICATE_CIS`, палеты (`containerId`), `STALE_PARTICIPANTS_WARNING`.
+* **Фаза 1 (Интеграция 1С + Prod-контур + MDM) — ГОТОВО:** модуль 1С `.bsl` (`onec-extension/`), фоновый двусторонний `OneCSyncWorker` с retry-очередью и медиасинком, `mock_onec.py`, `docker-compose.prod.yml` + `Nginx`, гайд Headwind MDM, GitHub Actions CI.
+* **Фаза 2 (Полевой UX-пилот) — ГОТОВО:** live SSE-клиент в Android (`SseEventStream.kt`), prefetch WebP в `Coil 3`, кольцевой буфер логов (`RingLogger.kt`) с выгрузкой в BFF (`/api/v1/diagnostics/logs`).
+* **Фаза 3 (Отгрузка, FEFO, Ячейки) — ГОТОВО:** маршруты обхода ячеек (`routeOrder`), контроль `WRONG_CELL` и `CONFLICT_FEFO`, сигнал недостачи (`report-shortage`), остатки по ячейкам (`cell_stock`), перемещения (`ops/transfer`) и инфо-экран (`lookup`).
+* **Фаза 4 (Инвентаризация + ZPL-печать) — ГОТОВО:** открытая и слепая (`blindCount`) инвентаризация, контрольный пересчёт вторым сотрудником (`request-recount` + `recount` с блокировкой `RECOUNT_SAME_OPERATOR`), генерация и RAW TCP:9100 / Bluetooth ZPL-печать (`zpl.py`, `ZplLabelBuilder.kt`).
+* **Фаза 5 (Hardening & Scale) — ГОТОВО:** Prometheus-метрики (`/metrics`), readiness-проба (`/ready`), `X-Request-Id` и JSON-логи, ролевой контроль RBAC (`PICKER` / `SHIFT_LEAD` / `ADMIN` + `BFF_ADMIN_API_KEY`), мультисклад (`warehouses`), горячий бэкап SQLite (`backup.py`), обновлённая Postman-коллекция (`41` запрос).
 
 ---
 

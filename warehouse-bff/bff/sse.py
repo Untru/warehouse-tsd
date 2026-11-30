@@ -24,6 +24,10 @@ class EventBroker:
             if q in self._subscribers:
                 self._subscribers.remove(q)
 
+    def subscriber_count(self) -> int:
+        with self._lock:
+            return len(self._subscribers)
+
     def publish(self, event_type: str, payload: dict[str, Any]) -> None:
         message = f"event: {event_type}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
         with self._lock:

@@ -19,12 +19,20 @@ services:
       BFF_WAREHOUSE_ID: "${BFF_WAREHOUSE_ID:-MAIN-WH-01}"
       BFF_DEVICE_TOKEN: "${BFF_DEVICE_TOKEN:-DEV-TSD-TOKEN-001}"
       BFF_JWT_SECRET: "${BFF_JWT_SECRET:-change-me-in-production}"
+      BFF_ADMIN_API_KEY: "${BFF_ADMIN_API_KEY:-}"
+      BFF_LOG_FORMAT: "${BFF_LOG_FORMAT:-json}"
       BFF_ONEC_URL: "${BFF_ONEC_URL:-}"
       BFF_ONEC_USER: "${BFF_ONEC_USER:-tsd_service}"
       BFF_ONEC_PASSWORD: "${BFF_ONEC_PASSWORD:-}"
       BFF_ONEC_POLL_SEC: "${BFF_ONEC_POLL_SEC:-30}"
     volumes:
       - bff_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   postgres:

@@ -1343,6 +1343,152 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "07. Phase 3–5: Shipping, Lookup, Transfer, Inventory, ZPL & Observability",
+      "item": [
+        {
+          "name": "Lookup Code (Товар или ячейка)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Device-Token", "value": "{{deviceToken}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/lookup?code=A-01-02-01",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "lookup"],
+              "query": [{ "key": "code", "value": "A-01-02-01" }]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Transfer Stock Between Cells",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Device-Token", "value": "{{deviceToken}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ops/transfer",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ops", "transfer"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromCell\": \"A-01-02-01\",\n  \"toCell\": \"B-03-01-04\",\n  \"rawBarcode\": \"4607001234567\",\n  \"qty\": 5\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Request Inventory Recount (Two-Person Check)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/docs/DOC-INV-0042/request-recount",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "docs", "DOC-INV-0042", "request-recount"]
+            },
+            "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } }
+          },
+          "response": []
+        },
+        {
+          "name": "Submit Line Recount (Operator 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Device-Token", "value": "{{deviceToken}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken2}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/docs/DOC-INV-0042/lines/I-1/recount",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "docs", "DOC-INV-0042", "lines", "I-1", "recount"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"countedQty\": 19\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Print ZPL Label (Product / Pallet)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Device-Token", "value": "{{deviceToken}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/print/label",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "print", "label"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"labelType\": \"PRODUCT\",\n  \"skuId\": \"SKU-001\",\n  \"copies\": 1\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Admin Create Warehouse (Multi-Warehouse)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/warehouses",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "admin", "warehouses"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouseId\": \"WH-SOUTH-02\",\n  \"name\": \"Южный склад\"\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Readiness Probe (/ready)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ready",
+              "host": ["{{baseUrl}}"],
+              "path": ["ready"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Prometheus Metrics (/metrics)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/metrics",
+              "host": ["{{baseUrl}}"],
+              "path": ["metrics"]
+            }
+          },
+          "response": []
+        }
+      ]
     }
   ]
 }

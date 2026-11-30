@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hmac
 import json
 import queue
+import uuid
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +16,7 @@ from .config import BffConfig
 from .database import DomainError, WarehouseStore
 from .importers import parse_receiving_csv
 from .media import MediaStore
+from .metrics import MetricsRegistry
 from .onec_sync import OneCSyncWorker
 from .security import create_jwt, verify_jwt
 from .sse import EventBroker
@@ -35,6 +38,7 @@ class WarehouseBffServer(ThreadingHTTPServer):
         if seed_demo:
             self.store.seed_if_empty(self.media)
         self.broker = EventBroker()
+        self.metrics = MetricsRegistry()
         self.onec_sync = OneCSyncWorker(config, self.store, self.media, self.broker)
         super().__init__((config.host, config.port), BffRequestHandler)
         self.onec_sync.start()
@@ -49,8 +53,15 @@ class BffRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Компактный лог в stdout
-        print(f"[BFF] {self.address_string()} - {format % args}")
+        if self.server.config.log_format == "json":
+            rec = {
+                "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "client": self.address_string(),
+                "msg": format % args,
+            }
+            print(json.dumps(rec, ensure_ascii=False))
+        else:
+            print(f"[BFF] {self.address_string()} - {format % args}")
 
     # --- Helpers ---
 
@@ -78,27 +89,49 @@ class BffRequestHandler(BaseHTTPRequestHandler):
         use_gzip = "gzip" in accept_enc and len(raw) > 1024
         body = gzip.compress(raw) if use_gzip else raw
 
+        self.server.metrics.record_http(self.command, self.path, status)
+        req_id = self.headers.get("X-Request-Id") or uuid.uuid4().hex[:12]
+
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("X-Request-Id", req_id)
         if use_gzip:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token, X-Admin-Key")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
         self.end_headers()
         self.wfile.write(body)
 
     def _send_bytes(self, status: int, data: bytes, content_type: str, extra_headers: dict[str, str] | None = None) -> None:
+        self.server.metrics.record_http(self.command, self.path, status)
+        req_id = self.headers.get("X-Request-Id") or uuid.uuid4().hex[:12]
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Request-Id", req_id)
         self.send_header("Access-Control-Allow-Origin", "*")
         for k, v in (extra_headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
         if data:
             self.wfile.write(data)
+
+    def _require_admin(self) -> None:
+        """Если задан BFF_ADMIN_API_KEY, защищает /api/v1/admin/* ключом X-Admin-Key или JWT роли ADMIN/SHIFT_LEAD."""
+        expected_key = self.server.config.admin_api_key
+        if not expected_key:
+            return
+        provided_key = (self.headers.get("X-Admin-Key") or "").strip()
+        if provided_key and hmac.compare_digest(provided_key, expected_key):
+            return
+        auth_header = self.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            claims = verify_jwt(auth_header[7:].strip(), self.server.config.jwt_secret)
+            if claims and claims.get("type") == "access" and str(claims.get("role", "")).upper() in ("ADMIN", "SHIFT_LEAD"):
+                return
+        raise DomainError(403, "ADMIN_AUTH_REQUIRED", "Требуется заголовок X-Admin-Key или JWT с ролью ADMIN/SHIFT_LEAD")
 
     def _require_device(self) -> dict[str, Any]:
         token = self.headers.get("X-Device-Token")
@@ -133,7 +166,7 @@ class BffRequestHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token, X-Admin-Key")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -183,6 +216,27 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/health":
             self._send_json(200, {"status": "ok", "warehouseId": self.server.config.default_warehouse_id})
+            return
+        if path == "/ready":
+            db_ok = self.server.store.check_ready()
+            media_ok = self.server.config.media_dir.exists()
+            warehouses = self.server.store.list_warehouses() if db_ok else []
+            ready = db_ok and media_ok
+            self._send_json(
+                200 if ready else 503,
+                {
+                    "status": "ready" if ready else "degraded",
+                    "dbOk": db_ok,
+                    "mediaOk": media_ok,
+                    "warehouses": len(warehouses),
+                    "sseSubscribers": self.server.broker.subscriber_count(),
+                },
+            )
+            return
+        if path == "/metrics":
+            stats = self.server.store.get_metrics_snapshot()
+            prom = self.server.metrics.render_prometheus(stats, self.server.broker.subscriber_count())
+            self._send_bytes(200, prom.encode("utf-8"), "text/plain; version=0.0.4; charset=utf-8")
             return
         if path == "/favicon.ico":
             self._send_bytes(204, b"", "image/x-icon")
@@ -246,24 +300,33 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                 return
 
         # Admin API endpoints
+        if path.startswith("/api/v1/admin/"):
+            self._require_admin()
+
         if path == "/api/v1/admin/overview":
+            wh_filter = qs.get("warehouseId", [None])[0]
             self._send_json(
                 200,
                 {
-                    "warehouseId": self.server.config.default_warehouse_id,
+                    "warehouseId": wh_filter or self.server.config.default_warehouse_id,
                     "defaultDeviceToken": self.server.config.default_device_token,
                     "onecConfigured": self.server.onec_sync.enabled,
                     "onecUrl": self.server.config.onec_url,
+                    "warehouses": self.server.store.list_warehouses(),
                     "operators": self.server.store.list_operators(),
                     "devices": self.server.store.list_devices(),
                     "products": self.server.store.list_products(),
-                    "documents": self.server.store.list_documents(),
+                    "documents": self.server.store.list_documents(wh_filter),
                     "recentEvents": self.server.store.list_scan_events(limit=60),
                     "onecCommits": self.server.store.list_onec_commits(limit=20),
                     "deviceLogs": self.server.store.list_device_logs(limit=15),
                     "printJobs": self.server.store.list_print_jobs(limit=20),
                 },
             )
+            return
+
+        if path == "/api/v1/admin/warehouses":
+            self._send_json(200, {"warehouses": self.server.store.list_warehouses()})
             return
 
         if path == "/api/v1/admin/print-jobs":
@@ -287,7 +350,8 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/admin/documents":
-            self._send_json(200, {"documents": self.server.store.list_documents()})
+            wh_filter = qs.get("warehouseId", [None])[0]
+            self._send_json(200, {"documents": self.server.store.list_documents(wh_filter)})
             return
 
         if path == "/api/v1/admin/events":
@@ -394,11 +458,19 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                 _, op = self._require_auth()
                 doc_id = unquote(parts[4])
                 body = self._read_json()
+                accept_disc = bool(body.get("acceptDiscrepancies", False))
+                force_stale = bool(body.get("forceWithStaleParticipants", False))
+                if (accept_disc or force_stale) and str(op.get("role", "")).upper() == "PICKER":
+                    raise DomainError(
+                        403,
+                        "FORBIDDEN_ROLE",
+                        "Роль PICKER не имеет права принудительно закрывать документ с расхождениями (обратитесь к старшему смены)",
+                    )
                 res = self.server.store.complete_document(
                     doc_id=doc_id,
                     operator_id=op["operatorId"],
-                    accept_discrepancies=bool(body.get("acceptDiscrepancies", False)),
-                    force_with_stale_participants=bool(body.get("forceWithStaleParticipants", False)),
+                    accept_discrepancies=accept_disc,
+                    force_with_stale_participants=force_stale,
                     stale_threshold_sec=int(body.get("staleThresholdSec", 120)),
                     comment=str(body.get("comment", "")),
                     has_onec_remote=self.server.onec_sync.enabled,
@@ -421,6 +493,20 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                 log_text=str(body.get("logText", "")),
             )
             self._send_json(201, saved)
+            return
+
+        if path.startswith("/api/v1/admin/"):
+            self._require_admin()
+
+        if path == "/api/v1/admin/warehouses":
+            body = self._read_json()
+            wh = self.server.store.upsert_warehouse(
+                warehouse_id=str(body.get("warehouseId", "")),
+                name=str(body.get("name", "")),
+                code=body.get("code"),
+                active=bool(body.get("active", True)),
+            )
+            self._send_json(201, wh)
             return
 
         if path == "/api/v1/admin/onec/sync-now":
@@ -707,6 +793,8 @@ class BffRequestHandler(BaseHTTPRequestHandler):
     def _route_patch(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        if path.startswith("/api/v1/admin/"):
+            self._require_admin()
         if path.startswith("/api/v1/admin/operators/"):
             parts = path.split("/")
             if len(parts) == 6:

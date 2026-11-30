@@ -940,6 +940,134 @@ class EndToEndReceivingTest(unittest.TestCase):
         self.assertEqual(st_jobs, 200)
         self.assertGreaterEqual(len(jobs["printJobs"]), 2)
 
+    def test_09_rbac_multiwarehouse_metrics_readiness_and_hot_backup(self) -> None:
+        import gzip
+        import sqlite3
+        from http.client import HTTPConnection
+        from backup import run_hot_backup
+
+        # 1. Проверка readiness-пробы /ready и Prometheus /metrics
+        st_ready, ready = self._json("GET", "/ready")
+        self.assertEqual(st_ready, 200)
+        self.assertEqual(ready["status"], "ready")
+        self.assertTrue(ready["dbOk"])
+        self.assertTrue(ready["mediaOk"])
+
+        st_met, met_hdrs, met_bytes = self._req("GET", "/metrics")
+        self.assertEqual(st_met, 200)
+        hdrs_lower = {k.lower(): v for k, v in met_hdrs.items()}
+        self.assertIn("text/plain", hdrs_lower.get("content-type", ""))
+        self.assertTrue(bool(hdrs_lower.get("x-request-id")))
+        met_text = met_bytes.decode("utf-8")
+        self.assertIn("warehouse_http_requests_total", met_text)
+        self.assertIn("warehouse_documents_by_status", met_text)
+        self.assertIn("warehouse_scan_events_total", met_text)
+
+        # 2. Мультисклад: создаём второй склад WH-SOUTH-02 и проверяем изоляцию документов
+        st_wh, wh = self._json(
+            "POST",
+            "/api/v1/admin/warehouses",
+            {"warehouseId": "WH-SOUTH-02", "name": "Южный склад"},
+        )
+        self.assertEqual(st_wh, 201)
+        self.assertEqual(wh["warehouseId"], "WH-SOUTH-02")
+
+        st_d2, doc_south = self._json(
+            "POST",
+            "/api/v1/admin/documents/import",
+            {
+                "docNumber": "ПР-SOUTH-001",
+                "warehouseId": "WH-SOUTH-02",
+                "counterpartyName": "ЮгПоставка",
+                "lines": [{"lineId": "SL-1", "skuId": "SKU-001", "plannedQty": 5.0}],
+            },
+        )
+        self.assertEqual(st_d2, 201)
+
+        _, south_docs = self._json("GET", "/api/v1/admin/documents?warehouseId=WH-SOUTH-02")
+        self.assertEqual([d["docNumber"] for d in south_docs["documents"]], ["ПР-SOUTH-001"])
+        _, main_docs = self._json("GET", "/api/v1/admin/documents?warehouseId=MAIN-WH-01")
+        self.assertTrue(all(d["docNumber"] != "ПР-SOUTH-001" for d in main_docs["documents"]))
+
+        # 3. RBAC: оператор с ролью PICKER не может закрыть документ с расхождениями (403 FORBIDDEN_ROLE)
+        st_pk, _ = self._json(
+            "POST",
+            "/api/v1/admin/operators",
+            {"displayName": "Комплектовщик Тест", "role": "PICKER", "badgeCode": "EMP-PICK-01", "pin": "1234"},
+        )
+        self.assertEqual(st_pk, 201)
+        _, auth_picker = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-PICK-01", "pin": "1234", "deviceId": "TSD-01"})
+        tok_picker = auth_picker["accessToken"]
+
+        st_forb, forb = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_south['docId']}/complete",
+            {"acceptDiscrepancies": True, "comment": "Попытка PICKER закрыть расхождения"},
+            token=tok_picker,
+        )
+        self.assertEqual(st_forb, 403)
+        self.assertEqual(forb["code"], "FORBIDDEN_ROLE")
+
+        # А SHIFT_LEAD (EMP-00001) имеет право подтвердить расхождения -> 200
+        _, auth_lead = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})
+        st_ok, _ = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_south['docId']}/complete",
+            {"acceptDiscrepancies": True, "comment": "Одобрено старшим смены"},
+            token=auth_lead["accessToken"],
+        )
+        self.assertEqual(st_ok, 200)
+
+        # 4. Защита /api/v1/admin/* ключом BFF_ADMIN_API_KEY
+        with tempfile.TemporaryDirectory(prefix="bff_admin_key_") as sec_dir:
+            sec_path = Path(sec_dir)
+            sec_cfg = BffConfig(
+                host="127.0.0.1",
+                port=0,
+                db_path=sec_path / "sec.db",
+                media_dir=sec_path / "media",
+                admin_api_key="SUPER-SECRET-ADMIN-KEY",
+            )
+            sec_srv = WarehouseBffServer(sec_cfg, seed_demo=True)
+            sec_thread = threading.Thread(target=sec_srv.serve_forever, daemon=True)
+            sec_thread.start()
+            sec_port = sec_srv.server_address[1]
+            try:
+                conn_sec = HTTPConnection("127.0.0.1", sec_port, timeout=5)
+                try:
+                    conn_sec.request("GET", "/api/v1/admin/overview")
+                    r_denied = conn_sec.getresponse()
+                    r_denied.read()
+                    self.assertEqual(r_denied.status, 403)
+
+                    conn_sec.request("GET", "/api/v1/admin/overview", headers={"X-Admin-Key": "SUPER-SECRET-ADMIN-KEY"})
+                    r_ok = conn_sec.getresponse()
+                    r_ok.read()
+                    self.assertEqual(r_ok.status, 200)
+                finally:
+                    conn_sec.close()
+            finally:
+                sec_srv.shutdown()
+                sec_srv.server_close()
+                sec_thread.join(timeout=3)
+
+        # 5. Горячий бэкап SQLite (backup.py) + проверка целостности распакованной копии
+        backup_dir = Path(self.tmpdir.name) / "backups"
+        bk_res = run_hot_backup(self.config.db_path, backup_dir, keep=5, compress=True)
+        self.assertTrue(bk_res["integrityOk"])
+        bk_file = Path(bk_res["backupFile"])
+        self.assertTrue(bk_file.exists())
+        restored_db = backup_dir / "restored_check.sqlite"
+        with gzip.open(bk_file, "rb") as f_in, restored_db.open("wb") as f_out:
+            f_out.write(f_in.read())
+        chk_conn = sqlite3.connect(str(restored_db))
+        try:
+            self.assertEqual(chk_conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            wh_rows = chk_conn.execute("SELECT warehouse_id FROM warehouses").fetchall()
+            self.assertTrue(any(r[0] == "WH-SOUTH-02" for r in wh_rows))
+        finally:
+            chk_conn.close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

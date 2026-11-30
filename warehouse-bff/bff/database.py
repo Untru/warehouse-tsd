@@ -295,7 +295,22 @@ class WarehouseStore:
                     zpl_text TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS warehouses (
+                    warehouse_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    code TEXT NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
                 """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO warehouses (warehouse_id, name, code, active, created_at)
+                VALUES (?, ?, ?, 1, ?)
+                """,
+                (self.default_warehouse_id, "Основной склад", self.default_warehouse_id, utc_now_iso()),
             )
             # Безопасная миграция существующих БД v1 -> v4
             self._ensure_column(conn, "products", "series_policy", "TEXT NOT NULL DEFAULT 'NONE'")
@@ -2367,3 +2382,81 @@ class WarehouseStore:
                 }
                 for r in rows
             ]
+
+    # --- Phase 5: Multi-Warehouse, Readiness & Prometheus Metrics ---
+
+    def upsert_warehouse(self, warehouse_id: str, name: str, code: str | None = None, active: bool = True) -> dict[str, Any]:
+        wh_id = warehouse_id.strip().upper()
+        wh_name = name.strip()
+        wh_code = (code or wh_id).strip().upper()
+        if not wh_id or not wh_name:
+            raise DomainError(400, "INVALID_WAREHOUSE", "Укажите warehouseId и название склада")
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO warehouses (warehouse_id, name, code, active, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(warehouse_id) DO UPDATE SET
+                    name = excluded.name,
+                    code = excluded.code,
+                    active = excluded.active
+                """,
+                (wh_id, wh_name, wh_code, int(active), now),
+            )
+            row = conn.execute("SELECT * FROM warehouses WHERE warehouse_id = ?", (wh_id,)).fetchone()
+            return {
+                "warehouseId": row["warehouse_id"],
+                "name": row["name"],
+                "code": row["code"],
+                "active": bool(row["active"]),
+                "createdAt": row["created_at"],
+            }
+
+    def list_warehouses(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM warehouses ORDER BY created_at ASC").fetchall()
+            return [
+                {
+                    "warehouseId": r["warehouse_id"],
+                    "name": r["name"],
+                    "code": r["code"],
+                    "active": bool(r["active"]),
+                    "createdAt": r["created_at"],
+                }
+                for r in rows
+            ]
+
+    def check_ready(self) -> bool:
+        try:
+            with self._lock, self._connect() as conn:
+                val = conn.execute("SELECT 1").fetchone()
+                return bool(val and val[0] == 1)
+        except sqlite3.Error:
+            return False
+
+    def get_metrics_snapshot(self) -> dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            docs_by_status = {
+                r["status"]: int(r["c"])
+                for r in conn.execute("SELECT status, COUNT(*) AS c FROM warehouse_documents GROUP BY status").fetchall()
+            }
+            events_by_state = {
+                r["processing_state"]: int(r["c"])
+                for r in conn.execute("SELECT processing_state, COUNT(*) AS c FROM scan_events GROUP BY processing_state").fetchall()
+            }
+            commits_by_status = {
+                r["delivery_status"]: int(r["c"])
+                for r in conn.execute("SELECT delivery_status, COUNT(*) AS c FROM onec_commits GROUP BY delivery_status").fetchall()
+            }
+            active_ops = conn.execute("SELECT COUNT(*) AS c FROM operators WHERE active = 1").fetchone()["c"]
+            wh_count = conn.execute("SELECT COUNT(*) AS c FROM warehouses WHERE active = 1").fetchone()["c"]
+            print_count = conn.execute("SELECT COUNT(*) AS c FROM print_jobs").fetchone()["c"]
+            return {
+                "documentsByStatus": docs_by_status,
+                "scanEventsByState": events_by_state,
+                "onecCommitsByStatus": commits_by_status,
+                "activeOperators": int(active_ops),
+                "warehouses": int(wh_count),
+                "printJobs": int(print_count),
+            }

@@ -61,6 +61,10 @@
     <div style="font-size:12px;color:#94a3b8" id="hdr-meta">Склад: загрузка...</div>
   </div>
   <div class="hdr-actions">
+    <select id="hdr-warehouse" onchange="loadOverview()" style="width:auto;padding:7px 10px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:8px;font-size:13px">
+      <option value="">Все склады</option>
+    </select>
+    <a class="btn btn-outline btn-sm" href="/metrics" target="_blank">Prometheus</a>
     <a class="btn btn-primary" href="/tsd" target="_blank">Открыть терминал ТСД ↗</a>
     <button class="btn btn-outline" onclick="loadOverview()">Обновить</button>
   </div>
@@ -259,6 +263,19 @@
         <tbody id="print-jobs-tbody"></tbody>
       </table>
     </div>
+
+    <div class="card">
+      <h2>Склады (Multi-Warehouse) и готовность системы</h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="wh-id" placeholder="Код склада (напр. WH-SOUTH-02)" />
+        <input id="wh-name" placeholder="Название (Южный склад)" />
+        <button class="btn btn-primary btn-sm" style="flex:0" onclick="createWarehouse()">+ Склад</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Название</th><th>Код</th><th>Статус</th></tr></thead>
+        <tbody id="warehouses-tbody"></tbody>
+      </table>
+    </div>
   </section>
 </main>
 
@@ -307,9 +324,18 @@ document.querySelectorAll('nav.tabs button').forEach(btn => {
 
 async function loadOverview() {
   try {
-    overview = await api('/api/v1/admin/overview');
+    const whSel = document.getElementById('hdr-warehouse');
+    const selectedWh = whSel ? whSel.value : '';
+    const qs = selectedWh ? `?warehouseId=${encodeURIComponent(selectedWh)}` : '';
+    overview = await api('/api/v1/admin/overview' + qs);
+    if (whSel && (overview.warehouses || []).length) {
+      const prev = whSel.value;
+      whSel.innerHTML = '<option value="">Все склады</option>' +
+        overview.warehouses.map(w => `<option value="${w.warehouseId}">${w.warehouseId} — ${w.name}</option>`).join('');
+      whSel.value = prev;
+    }
     document.getElementById('hdr-meta').textContent =
-      `Склад: ${overview.warehouseId} • Device Token: ${overview.defaultDeviceToken} • Операторов: ${overview.operators.length} • Приёмок: ${overview.documents.length}`;
+      `Склад: ${selectedWh || overview.warehouseId} • Device Token: ${overview.defaultDeviceToken} • Операторов: ${overview.operators.length} • Заданий: ${overview.documents.length}`;
     renderDocs();
     renderUsers();
     renderProducts();
@@ -317,6 +343,7 @@ async function loadOverview() {
     renderEvents();
     renderCommits();
     renderPrintJobs();
+    renderWarehouses();
     if (!document.getElementById('builder-lines').children.length) {
       addBuilderRow();
     }
@@ -510,6 +537,34 @@ async function printPalletZpl(docNumber, counterparty) {
     document.getElementById('zpl-modal-title').textContent = `ZPL палетная этикетка (${docNumber}) — ${res.jobId}`;
     document.getElementById('zpl-modal-code').textContent = res.zpl;
     document.getElementById('zpl-modal').style.display = 'flex';
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+function renderWarehouses() {
+  const tb = document.getElementById('warehouses-tbody');
+  if (!tb) return;
+  const list = overview.warehouses || [];
+  tb.innerHTML = list.map(w => `<tr>
+    <td class="mono"><b>${w.warehouseId}</b></td>
+    <td>${w.name}</td>
+    <td class="mono">${w.code}</td>
+    <td>${w.active ? '<span class="badge b-ok">Активен</span>' : '<span class="badge b-err">Отключён</span>'}</td>
+  </tr>`).join('');
+}
+
+async function createWarehouse() {
+  try {
+    const wh = await api('/api/v1/admin/warehouses', {
+      method: 'POST',
+      body: JSON.stringify({
+        warehouseId: document.getElementById('wh-id').value,
+        name: document.getElementById('wh-name').value,
+      }),
+    });
+    toast(`Склад ${wh.warehouseId} добавлен`);
+    document.getElementById('wh-id').value = '';
+    document.getElementById('wh-name').value = '';
     await loadOverview();
   } catch (e) { toast(e.message, true); }
 }

@@ -21,6 +21,8 @@ class BffConfig:
     onec_user: str = "tsd_service"
     onec_password: str = ""
     onec_poll_sec: int = 30
+    admin_api_key: str | None = None
+    log_format: str = "text"
 
     @classmethod
     def from_env(
@@ -30,9 +32,11 @@ class BffConfig:
         db_path: str | Path | None = None,
         media_dir: str | Path | None = None,
         onec_url: str | None = None,
+        admin_api_key: str | None = None,
     ) -> "BffConfig":
         base = cls()
         eff_onec = onec_url if onec_url is not None else (os.environ.get("BFF_ONEC_URL") or None)
+        eff_admin_key = admin_api_key if admin_api_key is not None else (os.environ.get("BFF_ADMIN_API_KEY") or None)
         return cls(
             host=host or os.environ.get("BFF_HOST", base.host),
             port=int(port or os.environ.get("BFF_PORT", base.port)),
@@ -46,4 +50,6 @@ class BffConfig:
             onec_user=os.environ.get("BFF_ONEC_USER", base.onec_user),
             onec_password=os.environ.get("BFF_ONEC_PASSWORD", base.onec_password),
             onec_poll_sec=int(os.environ.get("BFF_ONEC_POLL_SEC", base.onec_poll_sec)),
+            admin_api_key=eff_admin_key.strip() if eff_admin_key else None,
+            log_format=os.environ.get("BFF_LOG_FORMAT", base.log_format).strip().lower() or "text",
         )
