@@ -944,10 +944,10 @@ class ReceivingViewModel(
                     feedback.play(FeedbackType.DOC_COMPLETED)
                     lastScan.value = LastScanBanner(
                         barcode = docId,
-                        productName = "Приёмка завершена",
+                        productName = "Задание завершено",
                         skuId = null,
                         source = ScanSource.MANUAL_INPUT,
-                        statusText = "Зафиксировано в 1С: ${res.external1cRef}",
+                        statusText = "Подтверждено сервером: ${res.external1cRef}",
                         isError = false,
                     )
                 }

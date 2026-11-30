@@ -46,8 +46,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -55,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import com.warehouse.tsd.core.database.PackageEntity
@@ -636,6 +642,7 @@ private fun BadgeLoginScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentListScreen(
     state: ReceivingUiState,
@@ -651,6 +658,66 @@ private fun DocumentListScreen(
     onSelectDoc: (String) -> Unit,
     onLogout: () -> Unit,
 ) {
+    var showMoreMenu by remember { mutableStateOf(false) }
+
+    if (showMoreMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreMenu = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "Дополнительные функции",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A),
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                BottomMenuRow(
+                    title = "Перемещение между ячейками",
+                    subtitle = "Переложить товар из одной ячейки в другую",
+                    onClick = {
+                        showMoreMenu = false
+                        onOpenTool("TRANSFER")
+                    },
+                )
+                BottomMenuRow(
+                    title = "Проверить обновление (v${BuildConfig.VERSION_NAME})",
+                    subtitle = "Загрузить новую версию приложения по Wi-Fi",
+                    onClick = {
+                        showMoreMenu = false
+                        onCheckOta()
+                    },
+                )
+                BottomMenuRow(
+                    title = "Логи ТСД",
+                    subtitle = "Просмотр сканов, интентов и отправка на сервер",
+                    onClick = {
+                        showMoreMenu = false
+                        onOpenLogs()
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                BottomMenuRow(
+                    title = "Выйти со смены",
+                    subtitle = state.session?.displayName.orEmpty(),
+                    titleColor = Color(0xFFB91C1C),
+                    onClick = {
+                        showMoreMenu = false
+                        onLogout()
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
     if (state.activeToolModal == "LOOKUP") {
         var code by remember { mutableStateOf("") }
         AlertDialog(
@@ -734,53 +801,12 @@ private fun DocumentListScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
-                            onClick = onSync,
-                            enabled = !state.isBusy,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            border = BorderStroke(1.dp, Color(0xFF475569)),
-                        ) { Text("Синк") }
-                        OutlinedButton(
-                            onClick = onLogout,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),
-                            border = BorderStroke(1.dp, Color(0xFF7F1D1D)),
-                        ) { Text("Выход") }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = onOpenFreeOps,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
-                    ) { Text("Свободные") }
                     OutlinedButton(
-                        onClick = { onOpenTool("LOOKUP") },
+                        onClick = onSync,
+                        enabled = !state.isBusy,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) { Text("Инфо") }
-                    OutlinedButton(
-                        onClick = { onOpenTool("TRANSFER") },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) { Text("Перемещение") }
-                    TextButton(
-                        onClick = onCheckOta,
-                        enabled = !state.otaState.isChecking,
-                    ) {
-                        Text("Обнов.", color = Color(0xFF86EFAC), style = MaterialTheme.typography.labelMedium)
-                    }
-                    TextButton(
-                        onClick = onOpenLogs,
-                    ) {
-                        Text("Логи", color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelMedium)
-                    }
+                    ) { Text(if (state.isBusy) "..." else "↻ Синк") }
                 }
                 if (!state.syncStatusText.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
@@ -791,14 +817,41 @@ private fun DocumentListScreen(
                     )
                 }
             }
-        }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                NavigationBarItem(
+                    selected = true,
+                    onClick = { },
+                    icon = { Text("📋", style = MaterialTheme.typography.titleMedium) },
+                    label = { Text("Задания", maxLines = 1) },
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onOpenFreeOps,
+                    icon = { Text("⚡", style = MaterialTheme.typography.titleMedium) },
+                    label = { Text("Свободные", maxLines = 1) },
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = { onOpenTool("LOOKUP") },
+                    icon = { Text("🔍", style = MaterialTheme.typography.titleMedium) },
+                    label = { Text("Инфо", maxLines = 1) },
+                )
+                NavigationBarItem(
+                    selected = showMoreMenu,
+                    onClick = { showMoreMenu = true },
+                    icon = { Text("☰", style = MaterialTheme.typography.titleMedium) },
+                    label = { Text("Меню", maxLines = 1) },
+                )
+            }
+        },
     ) { padding ->
         if (state.documents.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .navigationBarsPadding()
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -824,7 +877,6 @@ private fun DocumentListScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .navigationBarsPadding()
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1206,6 +1258,7 @@ private fun FreeOpsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReceivingScreen(
     state: ReceivingUiState,
@@ -1240,6 +1293,93 @@ private fun ReceivingScreen(
     val activePkg = state.activePackage
     var manualBarcode by remember { mutableStateOf("") }
     var discrepancyComment by remember { mutableStateOf("") }
+    var showDocMenu by remember { mutableStateOf(false) }
+
+    val finishActionLabel = when (doc.docType) {
+        "SHIPPING" -> "Завершить отгрузку"
+        "INVENTORY" -> "Завершить пересчёт"
+        else -> "Завершить приёмку"
+    }
+
+    if (showDocMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showDocMenu = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "Меню • ${doc.docNumber}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                if (doc.status != "COMPLETED") {
+                    BottomMenuRow(
+                        title = finishActionLabel,
+                        subtitle = "Проверить расхождения и закрыть задание (работает и оффлайн)",
+                        titleColor = Color(0xFF1D4ED8),
+                        onClick = {
+                            showDocMenu = false
+                            onComplete(false, "")
+                        },
+                    )
+                }
+                if (activeLine != null) {
+                    BottomMenuRow(
+                        title = "Печать этикетки товара",
+                        subtitle = "${activeLine.productName} (${activeLine.article})",
+                        onClick = {
+                            showDocMenu = false
+                            onPrintProductZpl(activeLine)
+                        },
+                    )
+                }
+                if (doc.usePallets) {
+                    BottomMenuRow(
+                        title = "Печать этикетки палеты",
+                        subtitle = state.activeContainerId.ifBlank { "Текущая палета / тара" },
+                        onClick = {
+                            showDocMenu = false
+                            onPrintPalletZpl()
+                        },
+                    )
+                }
+                BottomMenuRow(
+                    title = "Синхронизировать с сервером",
+                    subtitle = "Обновить строки и отправить Outbox (${state.pendingOutboxCount})",
+                    onClick = {
+                        showDocMenu = false
+                        onSync()
+                    },
+                )
+                BottomMenuRow(
+                    title = "Сканировать камерой",
+                    subtitle = "Резервный сканер штрихкодов через камеру",
+                    onClick = {
+                        showDocMenu = false
+                        onOpenCamera()
+                    },
+                )
+                BottomMenuRow(
+                    title = "Логи ТСД",
+                    subtitle = "Просмотр последних сканов и отправка на сервер",
+                    onClick = {
+                        showDocMenu = false
+                        onOpenLogs()
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
 
     // Диалог выбора плановой или создания новой серии для активной позиции
     if (state.phase4Overlay.showManualSeriesDialog && activeLine != null) {
@@ -1434,7 +1574,7 @@ private fun ReceivingScreen(
                     OutlinedTextField(
                         value = discrepancyComment,
                         onValueChange = { discrepancyComment = it },
-                        label = { Text("Комментарий для 1С") },
+                        label = { Text("Комментарий") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { onInputFocusChanged(it.isFocused) },
@@ -1499,17 +1639,12 @@ private fun ReceivingScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onOpenLogs) {
-                            Text("Логи", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.labelMedium)
-                        }
-                        OutlinedButton(
-                            onClick = onOpenCamera,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            border = BorderStroke(1.dp, Color(0xFF475569)),
-                        ) {
-                            Text("Кам.")
-                        }
+                    OutlinedButton(
+                        onClick = onOpenCamera,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                    ) {
+                        Text("Камера")
                     }
                 }
             }
@@ -1592,25 +1727,15 @@ private fun ReceivingScreen(
             ) {
                 if (doc.usePallets) {
                     item(key = "pallet-strip") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = state.activeContainerId,
-                                onValueChange = onContainerChanged,
-                                label = { Text("Палета / тара (напр. PALLET-01)") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            OutlinedButton(
-                                onClick = onPrintPalletZpl,
-                                modifier = Modifier.height(52.dp),
-                            ) { Text("ZPL") }
-                        }
+                        OutlinedTextField(
+                            value = state.activeContainerId,
+                            onValueChange = onContainerChanged,
+                            label = { Text("Палета / тара (напр. PALLET-01)") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                        )
                     }
                 }
 
@@ -1628,7 +1753,6 @@ private fun ReceivingScreen(
                             onQuickAdjust = onQuickAdjust,
                             onOpenRecount = { onOpenRecount(activeLine) },
                             onReportShortage = { onReportShortage(activeLine.lineId) },
-                            onPrintZpl = { onPrintProductZpl(activeLine) },
                         )
                     } else {
                         Card(
@@ -1713,18 +1837,62 @@ private fun ReceivingScreen(
                 }
             }
 
-            Button(
-                onClick = { onComplete(false, "") },
-                enabled = !state.isBusy && doc.status != "COMPLETED",
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
+            // Нижняя панель действий: Завершить приёмку + выдвижное Меню (печать, синк, логи, камера)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Button(
+                    onClick = { onComplete(false, "") },
+                    enabled = !state.isBusy && doc.status != "COMPLETED",
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                ) {
+                    Text(
+                        if (doc.status == "COMPLETED") "Завершено" else finishActionLabel,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showDocMenu = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("☰ Меню", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomMenuRow(
+    title: String,
+    subtitle: String? = null,
+    titleColor: Color = Color(0xFF0F172A),
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = Color(0xFFF8FAFC),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
+            if (!subtitle.isNullOrBlank()) {
                 Text(
-                    if (doc.status == "COMPLETED") "Завершена (${doc.external1cRef ?: "1С"})"
-                    else "Завершить приёмку и отправить в 1С",
-                    fontWeight = FontWeight.Bold,
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF64748B),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1744,7 +1912,6 @@ private fun HeroActiveLineCard(
     onQuickAdjust: (Double) -> Unit,
     onOpenRecount: () -> Unit,
     onReportShortage: () -> Unit,
-    onPrintZpl: () -> Unit,
 ) {
     val progress = when {
         line.plannedQtyHidden -> if (line.actualQty > 0.0) 1f else 0f
@@ -1948,11 +2115,11 @@ private fun HeroActiveLineCard(
                     .clip(RoundedCornerShape(4.dp)),
             )
 
-            // Быстрые действия для активного товара (+1 упаковка, -1, ZPL, Recount/Недостача)
+            // Быстрые действия для активного товара (-1, +1 упаковка, Recount/Недостача; печать перенесена в нижнее Меню)
             val mult = selectedPackage?.multiplier ?: 1.0
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
@@ -1963,9 +2130,8 @@ private fun HeroActiveLineCard(
                     onClick = { onQuickAdjust(1.0) },
                     modifier = Modifier.weight(1f),
                 ) { Text("+${fmtQty(mult)} ${line.baseUnit}") }
-                OutlinedButton(onClick = onPrintZpl) { Text("ZPL") }
                 if (line.recountRequired) {
-                    OutlinedButton(onClick = onOpenRecount) { Text("Recount") }
+                    OutlinedButton(onClick = onOpenRecount) { Text("Пересчёт") }
                 } else if (isShipping && !line.plannedQtyHidden && line.actualQty < line.plannedQty) {
                     OutlinedButton(onClick = onReportShortage) { Text("Нет") }
                 }
