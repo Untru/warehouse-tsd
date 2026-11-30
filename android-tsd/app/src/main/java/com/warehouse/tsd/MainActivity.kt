@@ -67,6 +67,7 @@ import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.feature.receiving.SeriesOverride
 import java.time.LocalDate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,6 +112,9 @@ import com.warehouse.tsd.ui.components.DockIcon
 import com.warehouse.tsd.ui.components.MinimalVectorIcon
 import com.warehouse.tsd.ui.components.OutlineBorderColor
 import com.warehouse.tsd.ui.components.SheetMenuItem
+import com.warehouse.tsd.ui.i18n.AppLanguage
+import com.warehouse.tsd.ui.i18n.LocalStrings
+import com.warehouse.tsd.ui.i18n.stringsForCode
 import kotlinx.coroutines.launch
 
 private val WarehouseColorScheme = lightColorScheme(
@@ -166,162 +170,223 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = WarehouseColorScheme) {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
-                var showCameraScanner by remember { mutableStateOf(false) }
-                var showLogsDialog by remember { mutableStateOf(false) }
-                var logsRefreshTick by remember { mutableStateOf(0) }
-                val cameraPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission(),
-                ) { granted ->
-                    if (granted) {
-                        showCameraScanner = true
-                    }
+                val strings = remember(state.mdmConfig.appLanguage) {
+                    stringsForCode(state.mdmConfig.appLanguage)
                 }
-                val openCamera: () -> Unit = {
-                    val granted = ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.CAMERA,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (granted) {
-                        showCameraScanner = true
-                    } else {
-                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                CompositionLocalProvider(LocalStrings provides strings) {
+                    val s = LocalStrings.current
+                    var showCameraScanner by remember { mutableStateOf(false) }
+                    var showLogsDialog by remember { mutableStateOf(false) }
+                    var showLanguageDialog by remember { mutableStateOf(false) }
+                    var logsRefreshTick by remember { mutableStateOf(0) }
+                    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.RequestPermission(),
+                    ) { granted ->
+                        if (granted) {
+                            showCameraScanner = true
+                        }
                     }
-                }
+                    val openCamera: () -> Unit = {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.CAMERA,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            showCameraScanner = true
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    }
 
-                if (showLogsDialog) {
-                    val lines = remember(logsRefreshTick, state.lastScan, state.syncStatusText) {
-                        RingLogger.recentLines(120)
-                    }
-                    AlertDialog(
-                        onDismissRequest = { showLogsDialog = false },
-                        title = { Text("Логи ТСД (${lines.size})") },
-                        text = {
-                            Column(
-                                modifier = Modifier
-                                    .height(340.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                if (lines.isEmpty()) {
-                                    Text("Событий пока нет", style = MaterialTheme.typography.bodySmall)
-                                } else {
-                                    lines.forEach { entry ->
-                                        val col = when {
-                                            entry.contains("MISS") || entry.contains("ERROR") -> Color(0xFFB91C1C)
-                                            entry.contains("MATCH") || entry.contains("Intent") -> Color(0xFF047857)
-                                            else -> Color(0xFF334155)
+                    if (showLanguageDialog) {
+                        val currentLang = AppLanguage.fromCode(state.mdmConfig.appLanguage)
+                        AlertDialog(
+                            onDismissRequest = { showLanguageDialog = false },
+                            title = { Text(s.languageDialogTitle, fontWeight = FontWeight.Bold) },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AppLanguage.entries.forEach { lang ->
+                                        val isCurrent = lang == currentLang
+                                        if (isCurrent) {
+                                            DarkPrimaryButton(
+                                                onClick = {
+                                                    viewModel.setAppLanguage(lang.code)
+                                                    showLanguageDialog = false
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(42.dp),
+                                            ) {
+                                                MinimalVectorIcon(
+                                                    icon = DockIcon.CHECK,
+                                                    color = DockAccent,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("${lang.nativeName} (${lang.shortLabel})", fontWeight = FontWeight.SemiBold)
+                                            }
+                                        } else {
+                                            DarkOutlineButton(
+                                                onClick = {
+                                                    viewModel.setAppLanguage(lang.code)
+                                                    showLanguageDialog = false
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(42.dp),
+                                            ) {
+                                                Text("${lang.nativeName} (${lang.shortLabel})", fontWeight = FontWeight.SemiBold)
+                                            }
                                         }
-                                        Text(entry, style = MaterialTheme.typography.labelSmall, color = col)
                                     }
                                 }
-                            }
-                        },
-                        confirmButton = {
-                            DarkPrimaryButton(
-                                onClick = {
-                                    viewModel.sendDiagnosticLogs()
-                                    showLogsDialog = false
-                                },
-                                modifier = Modifier.height(38.dp),
-                            ) { Text("Отправить в BFF") }
-                        },
-                        dismissButton = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { logsRefreshTick++ }) { Text("↻") }
-                                TextButton(onClick = { showLogsDialog = false }) { Text("Закрыть") }
-                            }
-                        },
-                    )
-                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showLanguageDialog = false }) { Text(s.close) }
+                            },
+                        )
+                    }
 
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    if (showCameraScanner) {
-                        CameraScannerOverlay(
-                            onBarcodeScanned = { raw, sym ->
-                                viewModel.submitCameraBarcode(raw, sym)
+                    if (showLogsDialog) {
+                        val lines = remember(logsRefreshTick, state.lastScan, state.syncStatusText) {
+                            RingLogger.recentLines(120)
+                        }
+                        AlertDialog(
+                            onDismissRequest = { showLogsDialog = false },
+                            title = { Text("${s.tsdLogsTitle} (${lines.size})") },
+                            text = {
+                                Column(
+                                    modifier = Modifier
+                                        .height(340.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (lines.isEmpty()) {
+                                        Text(s.logsEmpty, style = MaterialTheme.typography.bodySmall)
+                                    } else {
+                                        lines.forEach { entry ->
+                                            val col = when {
+                                                entry.contains("MISS") || entry.contains("ERROR") -> Color(0xFFB91C1C)
+                                                entry.contains("MATCH") || entry.contains("Intent") -> Color(0xFF047857)
+                                                else -> Color(0xFF334155)
+                                            }
+                                            Text(entry, style = MaterialTheme.typography.labelSmall, color = col)
+                                        }
+                                    }
+                                }
                             },
-                            onClose = { showCameraScanner = false },
-                        )
-                    } else when {
-                        state.session == null -> BadgeLoginScreen(
-                            config = state.mdmConfig,
-                            scannedBadge = state.scannedBadge,
-                            loginError = state.loginError,
-                            isBusy = state.isBusy,
-                            otaState = state.otaState,
-                            onLogin = viewModel::loginByBadge,
-                            onOpenCamera = openCamera,
-                            onSaveSettings = viewModel::updateServerSettings,
-                            onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
-                            onInstallOta = viewModel::downloadAndInstallOta,
-                            onInputFocusChanged = viewModel::setManualInputFocused,
-                        )
-                        state.freeOps.isOpen -> FreeOpsScreen(
-                            state = state.freeOps,
-                            pendingOutboxCount = state.pendingOutboxCount,
-                            onBack = viewModel::closeFreeOps,
-                            onOpenCamera = openCamera,
-                            onSync = viewModel::syncNow,
-                            onOpenLogs = {
-                                logsRefreshTick++
-                                showLogsDialog = true
+                            confirmButton = {
+                                DarkPrimaryButton(
+                                    onClick = {
+                                        viewModel.sendDiagnosticLogs()
+                                        showLogsDialog = false
+                                    },
+                                    modifier = Modifier.height(38.dp),
+                                ) { Text(s.sendToBff) }
                             },
-                            onSelectType = viewModel::setFreeOpType,
-                            onUpdateFields = viewModel::updateFreeOpFields,
-                            onSubmitBarcode = viewModel::addFreeOpBarcode,
-                            onAdjustQty = viewModel::adjustFreeOpItemQty,
-                            onRemoveItem = viewModel::removeFreeOpItem,
-                            onSaveOffline = viewModel::saveFreeOperationOffline,
-                            onInputFocusChanged = viewModel::setManualInputFocused,
-                        )
-                        state.activeDocument == null -> DocumentListScreen(
-                            state = state,
-                            onSync = viewModel::syncNow,
-                            onOpenLogs = {
-                                logsRefreshTick++
-                                showLogsDialog = true
+                            dismissButton = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = { logsRefreshTick++ }) { Text("↻") }
+                                    TextButton(onClick = { showLogsDialog = false }) { Text(s.close) }
+                                }
                             },
-                            onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
-                            onInstallOta = viewModel::downloadAndInstallOta,
-                            onOpenFreeOps = viewModel::openFreeOps,
-                            onOpenTool = viewModel::openToolModal,
-                            onRunLookup = viewModel::runLookup,
-                            onRunTransfer = viewModel::runTransfer,
-                            onInputFocusChanged = viewModel::setManualInputFocused,
-                            onSelectDoc = viewModel::openDocument,
-                            onLogout = viewModel::logout,
                         )
-                        else -> ReceivingScreen(
-                            state = state,
-                            onBack = viewModel::closeDocumentScreen,
-                            onSync = viewModel::syncNow,
-                            onOpenCamera = openCamera,
-                            onOpenLogs = {
-                                logsRefreshTick++
-                                showLogsDialog = true
-                            },
-                            onDismissLastScan = viewModel::dismissLastScan,
-                            onContainerChanged = viewModel::setActiveContainerId,
-                            onManualBarcodeSubmit = viewModel::submitManualBarcode,
-                            onInputFocusChanged = viewModel::setManualInputFocused,
-                            onSelectLine = viewModel::selectLine,
-                            onSelectPackage = viewModel::selectPackage,
-                            onQuickAdjust = viewModel::quickAdjustActiveLine,
-                            onOpenManualSeries = viewModel::openManualSeriesDialog,
-                            onDismissManualSeries = viewModel::dismissManualSeriesDialog,
-                            onApplyManualSeries = viewModel::applyManualSeries,
-                            onConfirmSeries = viewModel::confirmSeriesPrompt,
-                            onCancelSeries = viewModel::cancelSeriesPrompt,
-                            onReportShortage = viewModel::reportShortage,
-                            onOpenRecount = viewModel::openRecountPrompt,
-                            onConfirmRecount = viewModel::confirmRecount,
-                            onDismissRecount = viewModel::dismissRecountPrompt,
-                            onPrintProductZpl = viewModel::printProductZpl,
-                            onPrintPalletZpl = viewModel::printPalletZpl,
-                            onDismissZpl = viewModel::dismissZplPreview,
-                            onComplete = viewModel::completeActiveDocument,
-                            onDismissDiscrepancies = viewModel::dismissDiscrepanciesDialog,
-                        )
+                    }
+
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        if (showCameraScanner) {
+                            CameraScannerOverlay(
+                                onBarcodeScanned = { raw, sym ->
+                                    viewModel.submitCameraBarcode(raw, sym)
+                                },
+                                onClose = { showCameraScanner = false },
+                            )
+                        } else when {
+                            state.session == null -> BadgeLoginScreen(
+                                config = state.mdmConfig,
+                                scannedBadge = state.scannedBadge,
+                                loginError = state.loginError,
+                                isBusy = state.isBusy,
+                                otaState = state.otaState,
+                                onLogin = viewModel::loginByBadge,
+                                onOpenCamera = openCamera,
+                                onSaveSettings = viewModel::updateServerSettings,
+                                onSelectLanguage = viewModel::setAppLanguage,
+                                onOpenLanguageDialog = { showLanguageDialog = true },
+                                onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
+                                onInstallOta = viewModel::downloadAndInstallOta,
+                                onInputFocusChanged = viewModel::setManualInputFocused,
+                            )
+                            state.freeOps.isOpen -> FreeOpsScreen(
+                                state = state.freeOps,
+                                pendingOutboxCount = state.pendingOutboxCount,
+                                onBack = viewModel::closeFreeOps,
+                                onOpenCamera = openCamera,
+                                onSync = viewModel::syncNow,
+                                onOpenLogs = {
+                                    logsRefreshTick++
+                                    showLogsDialog = true
+                                },
+                                onOpenLanguage = { showLanguageDialog = true },
+                                onSelectType = viewModel::setFreeOpType,
+                                onUpdateFields = viewModel::updateFreeOpFields,
+                                onSubmitBarcode = viewModel::addFreeOpBarcode,
+                                onAdjustQty = viewModel::adjustFreeOpItemQty,
+                                onRemoveItem = viewModel::removeFreeOpItem,
+                                onSaveOffline = viewModel::saveFreeOperationOffline,
+                                onInputFocusChanged = viewModel::setManualInputFocused,
+                            )
+                            state.activeDocument == null -> DocumentListScreen(
+                                state = state,
+                                onSync = viewModel::syncNow,
+                                onOpenLogs = {
+                                    logsRefreshTick++
+                                    showLogsDialog = true
+                                },
+                                onOpenLanguage = { showLanguageDialog = true },
+                                onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
+                                onInstallOta = viewModel::downloadAndInstallOta,
+                                onOpenFreeOps = viewModel::openFreeOps,
+                                onOpenTool = viewModel::openToolModal,
+                                onRunLookup = viewModel::runLookup,
+                                onRunTransfer = viewModel::runTransfer,
+                                onInputFocusChanged = viewModel::setManualInputFocused,
+                                onSelectDoc = viewModel::openDocument,
+                                onLogout = viewModel::logout,
+                            )
+                            else -> ReceivingScreen(
+                                state = state,
+                                onBack = viewModel::closeDocumentScreen,
+                                onSync = viewModel::syncNow,
+                                onOpenCamera = openCamera,
+                                onOpenLogs = {
+                                    logsRefreshTick++
+                                    showLogsDialog = true
+                                },
+                                onOpenLanguage = { showLanguageDialog = true },
+                                onDismissLastScan = viewModel::dismissLastScan,
+                                onContainerChanged = viewModel::setActiveContainerId,
+                                onManualBarcodeSubmit = viewModel::submitManualBarcode,
+                                onInputFocusChanged = viewModel::setManualInputFocused,
+                                onSelectLine = viewModel::selectLine,
+                                onSelectPackage = viewModel::selectPackage,
+                                onQuickAdjust = viewModel::quickAdjustActiveLine,
+                                onOpenManualSeries = viewModel::openManualSeriesDialog,
+                                onDismissManualSeries = viewModel::dismissManualSeriesDialog,
+                                onApplyManualSeries = viewModel::applyManualSeries,
+                                onConfirmSeries = viewModel::confirmSeriesPrompt,
+                                onCancelSeries = viewModel::cancelSeriesPrompt,
+                                onReportShortage = viewModel::reportShortage,
+                                onOpenRecount = viewModel::openRecountPrompt,
+                                onConfirmRecount = viewModel::confirmRecount,
+                                onDismissRecount = viewModel::dismissRecountPrompt,
+                                onPrintProductZpl = viewModel::printProductZpl,
+                                onPrintPalletZpl = viewModel::printPalletZpl,
+                                onDismissZpl = viewModel::dismissZplPreview,
+                                onComplete = viewModel::completeActiveDocument,
+                                onDismissDiscrepancies = viewModel::dismissDiscrepanciesDialog,
+                            )
+                        }
                     }
                 }
             }
@@ -367,6 +432,7 @@ private fun OtaUpdateCard(
     otaState: OtaUiState,
     onInstallOta: () -> Unit,
 ) {
+    val s = LocalStrings.current
     val upd = otaState.availableUpdate
     if (upd == null && otaState.statusText.isNullOrBlank()) return
 
@@ -381,7 +447,7 @@ private fun OtaUpdateCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (upd != null) {
                 Text(
-                    "Доступно обновление по сети: v${upd.versionName} (build ${upd.versionCode})",
+                    s.otaAvailableTitle(upd.versionName, upd.versionCode),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF065F46),
@@ -417,7 +483,7 @@ private fun OtaUpdateCard(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (otaState.downloadedApkPath != null) "Установить v${upd.versionName}" else "Скачать и обновить по Wi-Fi",
+                        if (otaState.downloadedApkPath != null) s.otaInstallVersion(upd.versionName) else s.otaDownloadWifi,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -436,10 +502,14 @@ private fun BadgeLoginScreen(
     onLogin: (badge: String, pin: String) -> Unit,
     onOpenCamera: () -> Unit,
     onSaveSettings: (url: String, token: String, mode: ScannerInputMode, intentAction: String, dataExtra: String) -> Unit,
+    onSelectLanguage: (String) -> Unit,
+    onOpenLanguageDialog: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
 ) {
+    val s = LocalStrings.current
+    val curLang = AppLanguage.fromCode(config.appLanguage)
     var badge by remember(scannedBadge) { mutableStateOf(scannedBadge ?: "EMP-00001") }
     var pin by remember { mutableStateOf("1234") }
     var showSettings by remember { mutableStateOf(false) }
@@ -454,27 +524,58 @@ private fun BadgeLoginScreen(
             .fillMaxSize()
             .background(Color(0xFFF8FAFC))
     ) {
-        // Компактная тёмная шапка в едином стиле со всеми экранами приложения
+        // Компактная тёмная шапка в едином стиле со всеми экранами приложения + быстрый переключатель языка
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primaryContainer)
+                .background(DockBg)
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Склад ТСД · Вход",
+                s.loginHeaderTitle,
                 color = Color.White,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Text(
-                "v${BuildConfig.VERSION_NAME}",
-                color = Color(0xFF94A3B8),
-                style = MaterialTheme.typography.labelSmall,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onOpenLanguageDialog,
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFF1E293B),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        MinimalVectorIcon(
+                            icon = DockIcon.GLOBE,
+                            color = DockAccent,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            curLang.shortLabel,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Text(
+                    "v${BuildConfig.VERSION_NAME}",
+                    color = Color(0xFF94A3B8),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
 
         val scrollState = rememberScrollState()
@@ -498,7 +599,7 @@ private fun BadgeLoginScreen(
             OutlinedTextField(
                 value = badge,
                 onValueChange = { badge = it },
-                label = { Text("Код бейджа") },
+                label = { Text(s.badgeCodeLabel) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -508,7 +609,7 @@ private fun BadgeLoginScreen(
             OutlinedTextField(
                 value = pin,
                 onValueChange = { pin = it },
-                label = { Text("PIN-код") },
+                label = { Text(s.pinCodeLabel) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
@@ -530,26 +631,21 @@ private fun BadgeLoginScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                DarkPrimaryButton(
                     onClick = { onLogin(badge, pin) },
                     enabled = !isBusy,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF0F172A),
-                        contentColor = Color.White,
-                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp),
                 ) {
                     MinimalVectorIcon(
                         icon = DockIcon.CHECK,
-                        color = Color(0xFF10B981),
+                        color = DockAccent,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (isBusy) "Подключение..." else "Начать смену",
+                        if (isBusy) s.connecting else s.startShift,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -557,13 +653,13 @@ private fun BadgeLoginScreen(
                     onClick = onOpenCamera,
                     shape = RoundedCornerShape(10.dp),
                     color = Color.White,
-                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                    border = BorderStroke(1.dp, OutlineBorderColor),
                     modifier = Modifier.size(46.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         MinimalVectorIcon(
                             icon = DockIcon.CAMERA,
-                            color = Color(0xFF0F172A),
+                            color = DockBg,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -572,13 +668,30 @@ private fun BadgeLoginScreen(
             Spacer(Modifier.height(8.dp))
             if (!config.isManagedByMdm) {
                 TextButton(onClick = { showSettings = !showSettings }) {
-                    Text(if (showSettings) "Скрыть настройки сервера ▲" else "Настройки сервера / сканера ▼")
+                    Text(if (showSettings) s.hideServerSettings else s.showServerSettings)
                 }
                 if (showSettings) {
+                    Text(s.languageLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            DarkChip(
+                                label = "${lang.nativeName} (${lang.shortLabel})",
+                                selected = lang == curLang,
+                                onClick = { onSelectLanguage(lang.code) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
-                        label = { Text("URL сервера (http://IP:8080/api/v1)") },
+                        label = { Text(s.serverUrlLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -588,14 +701,14 @@ private fun BadgeLoginScreen(
                     OutlinedTextField(
                         value = devToken,
                         onValueChange = { devToken = it },
-                        label = { Text("X-Device-Token") },
+                        label = { Text(s.deviceTokenLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { onInputFocusChanged(it.isFocused) },
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text("Режим сканера:", style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
+                    Text(s.scannerModeLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -611,7 +724,7 @@ private fun BadgeLoginScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Пресет интента ТСД (авто-приём включён для всех):", style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
+                    Text(s.intentPresetLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -659,7 +772,7 @@ private fun BadgeLoginScreen(
                     OutlinedTextField(
                         value = intentAction,
                         onValueChange = { intentAction = it },
-                        label = { Text("Broadcast Intent Action") },
+                        label = { Text(s.broadcastActionLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -669,7 +782,7 @@ private fun BadgeLoginScreen(
                     OutlinedTextField(
                         value = dataExtra,
                         onValueChange = { dataExtra = it },
-                        label = { Text("Extra-ключ штрихкода") },
+                        label = { Text(s.extraKeyLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -678,43 +791,35 @@ private fun BadgeLoginScreen(
                     if (!scannedBadge.isNullOrBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "✓ Последний принятый скан: $scannedBadge",
+                            s.lastAcceptedScan(scannedBadge),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFF047857),
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Button(
+                    DarkPrimaryButton(
                         onClick = {
                             onSaveSettings(serverUrl, devToken, inputMode, intentAction, dataExtra)
                             showSettings = false
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0F172A),
-                            contentColor = Color.White,
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp),
                     ) {
-                        Text("Сохранить настройки", fontWeight = FontWeight.SemiBold)
+                        Text(s.saveSettings, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
+                    DarkOutlineButton(
                         onClick = onCheckOta,
                         enabled = !otaState.isChecking && otaState.downloadProgress == null,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp),
                     ) {
                         Text(
-                            if (otaState.isChecking) "Проверка..."
-                            else "Проверить обновление (v${BuildConfig.VERSION_NAME})",
-                            color = Color(0xFF0F172A),
+                            if (otaState.isChecking) s.checking
+                            else s.checkUpdateVersion(BuildConfig.VERSION_NAME),
                         )
                     }
                 }
@@ -729,6 +834,7 @@ private fun DocumentListScreen(
     state: ReceivingUiState,
     onSync: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenLanguage: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
     onOpenFreeOps: () -> Unit,
@@ -739,39 +845,46 @@ private fun DocumentListScreen(
     onSelectDoc: (String) -> Unit,
     onLogout: () -> Unit,
 ) {
+    val s = LocalStrings.current
     var showMoreMenu by remember { mutableStateOf(false) }
 
     if (showMoreMenu) {
         DarkBottomMenuSheet(
-            title = "Меню склада",
+            title = s.warehouseMenuTitle,
             items = listOf(
                 SheetMenuItem(
                     icon = DockIcon.TRANSFER,
-                    title = "Перемещение между ячейками",
-                    subtitle = "Переложить товар из ячейки в ячейку",
+                    title = s.transferBetweenCells,
+                    subtitle = s.transferBetweenCellsSub,
                     onClick = { onOpenTool("TRANSFER") },
                 ),
                 SheetMenuItem(
                     icon = DockIcon.SYNC,
-                    title = "Синхронизировать с сервером",
-                    subtitle = "Загрузить задания и отправить Outbox (${state.pendingOutboxCount})",
+                    title = s.syncWithServer,
+                    subtitle = s.syncDocumentsSub(state.pendingOutboxCount),
                     onClick = onSync,
                 ),
                 SheetMenuItem(
+                    icon = DockIcon.GLOBE,
+                    title = s.languageMenuTitle,
+                    subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
+                    onClick = onOpenLanguage,
+                ),
+                SheetMenuItem(
                     icon = DockIcon.UPDATE,
-                    title = "Проверить обновление (v${BuildConfig.VERSION_NAME})",
-                    subtitle = "Обновление приложения по Wi-Fi",
+                    title = s.checkUpdateTitle(BuildConfig.VERSION_NAME),
+                    subtitle = s.checkUpdateSub,
                     onClick = onCheckOta,
                 ),
                 SheetMenuItem(
                     icon = DockIcon.LOGS,
-                    title = "Логи ТСД",
-                    subtitle = "Сканы, интенты и диагностика",
+                    title = s.tsdLogsTitle,
+                    subtitle = s.tsdLogsSub,
                     onClick = onOpenLogs,
                 ),
                 SheetMenuItem(
                     icon = DockIcon.LOGOUT,
-                    title = "Выйти со смены",
+                    title = s.logoutTitle,
                     subtitle = state.session?.displayName.orEmpty(),
                     isDanger = true,
                     onClick = onLogout,
@@ -784,13 +897,13 @@ private fun DocumentListScreen(
         var code by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { onOpenTool(null) },
-            title = { Text("Инфо-экран (Lookup)") },
+            title = { Text(s.lookupTitle) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
-                        label = { Text("ШК товара или ячейка") },
+                        label = { Text(s.lookupFieldLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -806,9 +919,9 @@ private fun DocumentListScreen(
                 DarkPrimaryButton(
                     onClick = { onRunLookup(code) },
                     modifier = Modifier.height(38.dp),
-                ) { Text("Найти") }
+                ) { Text(s.find) }
             },
-            dismissButton = { TextButton(onClick = { onOpenTool(null) }) { Text("Закрыть") } },
+            dismissButton = { TextButton(onClick = { onOpenTool(null) }) { Text(s.close) } },
         )
     }
 
@@ -819,16 +932,16 @@ private fun DocumentListScreen(
         var qty by remember { mutableStateOf("5") }
         AlertDialog(
             onDismissRequest = { onOpenTool(null) },
-            title = { Text("Перемещение между ячейками") },
+            title = { Text(s.transferBetweenCells) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = fromCell, onValueChange = { fromCell = it }, label = { Text("Откуда") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    OutlinedTextField(value = fromCell, onValueChange = { fromCell = it }, label = { Text(s.transferFrom) }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
                     Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(value = bc, onValueChange = { bc = it }, label = { Text("ШК / артикул") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    OutlinedTextField(value = bc, onValueChange = { bc = it }, label = { Text(s.transferBarcode) }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
                     Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(value = toCell, onValueChange = { toCell = it }, label = { Text("Куда") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    OutlinedTextField(value = toCell, onValueChange = { toCell = it }, label = { Text(s.transferTo) }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
                     Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(value = qty, onValueChange = { qty = it }, label = { Text("Кол-во") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                    OutlinedTextField(value = qty, onValueChange = { qty = it }, label = { Text(s.transferQty) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
                     if (!state.toolResultText.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text(state.toolResultText, style = MaterialTheme.typography.bodySmall)
@@ -839,9 +952,9 @@ private fun DocumentListScreen(
                 DarkPrimaryButton(
                     onClick = { onRunTransfer(fromCell, toCell, bc, qty.toDoubleOrNull() ?: 1.0) },
                     modifier = Modifier.height(38.dp),
-                ) { Text("Переместить") }
+                ) { Text(s.moveAction) }
             },
-            dismissButton = { TextButton(onClick = { onOpenTool(null) }) { Text("Закрыть") } },
+            dismissButton = { TextButton(onClick = { onOpenTool(null) }) { Text(s.close) } },
         )
     }
 
@@ -852,7 +965,7 @@ private fun DocumentListScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(DockBg)
                     .statusBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
@@ -862,7 +975,7 @@ private fun DocumentListScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Задания склада",
+                        s.warehouseTasksTitle,
                         color = Color.White,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
@@ -903,10 +1016,10 @@ private fun DocumentListScreen(
         bottomBar = {
             DarkIndustrialDock(
                 actions = listOf(
-                    DockAction(icon = DockIcon.TASKS, label = "Задания", selected = true, onClick = { }),
-                    DockAction(icon = DockIcon.PLUS, label = "Операции", onClick = onOpenFreeOps),
-                    DockAction(icon = DockIcon.SEARCH, label = "Инфо", onClick = { onOpenTool("LOOKUP") }),
-                    DockAction(icon = DockIcon.MENU, label = "Меню", selected = showMoreMenu, onClick = { showMoreMenu = true }),
+                    DockAction(icon = DockIcon.TASKS, label = s.dockTasks, selected = true, onClick = { }),
+                    DockAction(icon = DockIcon.PLUS, label = s.dockOps, onClick = onOpenFreeOps),
+                    DockAction(icon = DockIcon.SEARCH, label = s.dockInfo, onClick = { onOpenTool("LOOKUP") }),
+                    DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showMoreMenu, onClick = { showMoreMenu = true }),
                 )
             )
         },
@@ -924,10 +1037,10 @@ private fun DocumentListScreen(
                     OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
                     Spacer(Modifier.height(14.dp))
                 }
-                Text("Нет активных заданий", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(s.noActiveTasks, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Нажмите «Обновить задания», чтобы загрузить накладные с сервера",
+                    s.noActiveTasksHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -937,7 +1050,7 @@ private fun DocumentListScreen(
                     enabled = !state.isBusy,
                     modifier = Modifier.height(44.dp),
                 ) {
-                    Text(if (state.isBusy) "Загрузка..." else "Обновить задания", fontWeight = FontWeight.SemiBold)
+                    Text(if (state.isBusy) s.loading else s.refreshTasks, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else {
@@ -963,6 +1076,7 @@ private fun DocumentListScreen(
 
 @Composable
 private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
+    val s = LocalStrings.current
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -978,14 +1092,14 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val titlePrefix = when (doc.docType) {
-                    "SHIPPING" -> "Отгрузка"
-                    "INVENTORY" -> if (doc.blindCount) "Инвентаризация (BLIND)" else "Инвентаризация"
-                    else -> "Приёмка"
+                    "SHIPPING" -> s.docTypeShipping
+                    "INVENTORY" -> if (doc.blindCount) s.docTypeInventoryBlind else s.docTypeInventory
+                    else -> s.docTypeReceiving
                 }
                 val statusLabel = when (doc.status) {
-                    "COMPLETED_OFFLINE" -> "НА ТСД"
-                    "COMPLETED" -> "ЗАВЕРШЕНО"
-                    "IN_PROGRESS" -> "В РАБОТЕ"
+                    "COMPLETED_OFFLINE" -> s.statusCompletedOffline
+                    "COMPLETED" -> s.statusCompleted
+                    "IN_PROGRESS" -> s.statusInProgress
                     else -> doc.status
                 }
                 val statusColor = when (doc.status) {
@@ -1006,9 +1120,9 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(statusLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = statusColor)
             }
-            Text("Поставщик: ${doc.counterpartyName ?: "—"}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+            Text("${s.supplierPrefix}${doc.counterpartyName ?: "—"}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
             if (doc.activeOperatorsCsv.isNotBlank()) {
-                Text("Участники: ${doc.activeOperatorsCsv}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                Text("${s.participantsPrefix}${doc.activeOperatorsCsv}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
             }
         }
     }
@@ -1022,6 +1136,7 @@ private fun FreeOpsScreen(
     onOpenCamera: () -> Unit,
     onSync: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenLanguage: () -> Unit,
     onSelectType: (String) -> Unit,
     onUpdateFields: (section: String, reason: String, comment: String) -> Unit,
     onSubmitBarcode: (String) -> Unit,
@@ -1030,6 +1145,7 @@ private fun FreeOpsScreen(
     onSaveOffline: () -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
 ) {
+    val s = LocalStrings.current
     var manualQuery by remember { mutableStateOf("") }
     var section by remember(state.sectionCode) { mutableStateOf(state.sectionCode) }
     var reason by remember(state.reason) { mutableStateOf(state.reason) }
@@ -1037,45 +1153,51 @@ private fun FreeOpsScreen(
     var showFreeMenu by remember { mutableStateOf(false) }
 
     val typeLabels = listOf(
-        "WRITE_OFF" to "Списание",
-        "STOCK_IN" to "Оприход.",
-        "MIS_SORT" to "Пересорт",
-        "ADHOC_COUNT" to "Пересчёт",
+        "WRITE_OFF" to s.opWriteOff,
+        "STOCK_IN" to s.opStockIn,
+        "MIS_SORT" to s.opMisSort,
+        "ADHOC_COUNT" to s.opAdhocCount,
     )
     val reasonPresets = when (state.opType) {
-        "WRITE_OFF" -> listOf("Бой / брак", "Просрочка", "Порча упаковки")
-        "STOCK_IN" -> listOf("Излишек на полке", "Возврат в зал")
-        "MIS_SORT" -> listOf("Пересорт по цвету", "Пересорт по артикулу")
-        else -> listOf("Выборочная проверка", "Контроль полки")
+        "WRITE_OFF" -> s.reasonsWriteOff
+        "STOCK_IN" -> s.reasonsStockIn
+        "MIS_SORT" -> s.reasonsMisSort
+        else -> s.reasonsAdhoc
     }
 
     if (showFreeMenu) {
         DarkBottomMenuSheet(
-            title = "Свободные операции",
+            title = s.freeOpsTitle,
             items = listOf(
                 SheetMenuItem(
                     icon = DockIcon.CHECK,
-                    title = "Сохранить черновик (${state.draftItems.size} поз.)",
-                    subtitle = "Записать оффлайн на ТСД и отправить при наличии сети",
+                    title = s.saveDraftTitle(state.draftItems.size),
+                    subtitle = s.saveDraftSub,
                     isPrimary = true,
                     onClick = onSaveOffline,
                 ),
                 SheetMenuItem(
                     icon = DockIcon.SYNC,
-                    title = "Синхронизировать Outbox ($pendingOutboxCount)",
-                    subtitle = "Отправить накопленные черновики в офис",
+                    title = s.syncOutboxTitle(pendingOutboxCount),
+                    subtitle = s.syncOutboxSub,
                     onClick = onSync,
                 ),
                 SheetMenuItem(
                     icon = DockIcon.CAMERA,
-                    title = "Сканировать камерой",
-                    subtitle = "Резервный сканер",
+                    title = s.scanWithCamera,
+                    subtitle = s.fallbackScannerSub,
                     onClick = onOpenCamera,
                 ),
                 SheetMenuItem(
+                    icon = DockIcon.GLOBE,
+                    title = s.languageMenuTitle,
+                    subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
+                    onClick = onOpenLanguage,
+                ),
+                SheetMenuItem(
                     icon = DockIcon.LOGS,
-                    title = "Логи ТСД",
-                    subtitle = "Диагностика сканов",
+                    title = s.tsdLogsTitle,
+                    subtitle = s.scanDiagnosticsSub,
                     onClick = onOpenLogs,
                 ),
             ),
@@ -1090,14 +1212,14 @@ private fun FreeOpsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(DockBg)
                     .statusBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Свободные операции",
+                    s.freeOpsTitle,
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
@@ -1105,7 +1227,7 @@ private fun FreeOpsScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "Оффлайн • Outbox: $pendingOutboxCount",
+                    s.freeOpsOfflineOutbox(pendingOutboxCount),
                     color = if (pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -1114,16 +1236,16 @@ private fun FreeOpsScreen(
         bottomBar = {
             DarkIndustrialDock(
                 actions = listOf(
-                    DockAction(icon = DockIcon.BACK, label = "Список", onClick = onBack),
-                    DockAction(icon = DockIcon.CAMERA, label = "Камера", onClick = onOpenCamera),
+                    DockAction(icon = DockIcon.BACK, label = s.dockBackList, onClick = onBack),
+                    DockAction(icon = DockIcon.CAMERA, label = s.dockCamera, onClick = onOpenCamera),
                     DockAction(
                         icon = DockIcon.CHECK,
-                        label = "Сохранить",
+                        label = s.dockSave,
                         highlighted = state.draftItems.isNotEmpty(),
                         enabled = state.draftItems.isNotEmpty(),
                         onClick = onSaveOffline,
                     ),
-                    DockAction(icon = DockIcon.MENU, label = "Меню", selected = showFreeMenu, onClick = { showFreeMenu = true }),
+                    DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showFreeMenu, onClick = { showFreeMenu = true }),
                 )
             )
         },
@@ -1174,7 +1296,7 @@ private fun FreeOpsScreen(
                                     section = it
                                     onUpdateFields(section, reason, comment)
                                 },
-                                label = { Text("Участок / полка / ячейка (опц.)") },
+                                label = { Text(s.sectionFieldLabel) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1203,7 +1325,7 @@ private fun FreeOpsScreen(
                                     reason = it
                                     onUpdateFields(section, reason, comment)
                                 },
-                                label = { Text("Причина / комментарий") },
+                                label = { Text(s.reasonFieldLabel) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1221,7 +1343,7 @@ private fun FreeOpsScreen(
                         OutlinedTextField(
                             value = manualQuery,
                             onValueChange = { manualQuery = it },
-                            label = { Text("Скан или поиск (ШК / артикул / название)") },
+                            label = { Text(s.scanOrSearchLabel) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
@@ -1245,7 +1367,7 @@ private fun FreeOpsScreen(
                                 }
                             },
                             modifier = Modifier.height(52.dp),
-                        ) { Text("OK", fontWeight = FontWeight.SemiBold) }
+                        ) { Text(s.ok, fontWeight = FontWeight.SemiBold) }
                     }
                 }
 
@@ -1262,7 +1384,7 @@ private fun FreeOpsScreen(
 
                 item(key = "draft-header") {
                     Text(
-                        "ПОЗИЦИИ В ЧЕРНОВИКЕ (${state.draftItems.size})",
+                        s.draftItemsHeader(state.draftItems.size),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF475569),
@@ -1272,7 +1394,7 @@ private fun FreeOpsScreen(
                 if (state.draftItems.isEmpty()) {
                     item(key = "draft-empty") {
                         Text(
-                            "Отсканируйте товар кнопкой сканера или введите ШК/название выше.",
+                            s.draftEmptyHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF64748B),
                         )
@@ -1302,7 +1424,7 @@ private fun FreeOpsScreen(
                                     val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toInt().toString() else "%.2f".format(item.qty)
                                     Text(
                                         "${item.article} • $qtyStr ${item.baseUnit}" +
-                                            (item.batchNumber?.let { " • сер: $it" } ?: ""),
+                                            (item.batchNumber?.let { "${s.seriesShortPrefix}$it" } ?: ""),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color(0xFF475569),
                                     )
@@ -1337,7 +1459,7 @@ private fun FreeOpsScreen(
                     item(key = "history-header") {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "СОХРАНЁННЫЕ ЧЕРНОВИКИ НА ТСД (${state.savedHistory.size})",
+                            s.savedDraftsHeader(state.savedHistory.size),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF475569),
@@ -1346,9 +1468,9 @@ private fun FreeOpsScreen(
                     items(state.savedHistory, key = { it.opId }) { h ->
                         val tName = typeLabels.firstOrNull { it.first == h.opType }?.second ?: h.opType
                         val statusTxt = when (h.syncStatus) {
-                            "SYNCED" -> "✓ Отправлено (${h.serverDraftId ?: "OK"})"
-                            "REJECTED" -> "✕ Отклонено: ${h.lastError ?: ""}"
-                            else -> "⏳ Ждёт сети (в очереди)"
+                            "SYNCED" -> s.draftSynced(h.serverDraftId ?: s.ok)
+                            "REJECTED" -> s.draftRejected(h.lastError ?: "")
+                            else -> s.draftPending
                         }
                         val statusCol = when (h.syncStatus) {
                             "SYNCED" -> Color(0xFF047857)
@@ -1392,6 +1514,7 @@ private fun ReceivingScreen(
     onSync: () -> Unit,
     onOpenCamera: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenLanguage: () -> Unit,
     onDismissLastScan: () -> Unit,
     onContainerChanged: (String) -> Unit,
     onManualBarcodeSubmit: (String, Double?) -> Unit,
@@ -1414,6 +1537,7 @@ private fun ReceivingScreen(
     onComplete: (acceptDiscrepancies: Boolean, comment: String) -> Unit,
     onDismissDiscrepancies: () -> Unit,
 ) {
+    val s = LocalStrings.current
     val doc = state.activeDocument ?: return
     val activeLine = state.activeLine
     val activePkg = state.activePackage
@@ -1425,9 +1549,9 @@ private fun ReceivingScreen(
     var queueFilter by remember(doc.docId) { mutableStateOf("ALL") }
 
     val finishActionLabel = when (doc.docType) {
-        "SHIPPING" -> "Завершить отгрузку"
-        "INVENTORY" -> "Завершить пересчёт"
-        else -> "Завершить приёмку"
+        "SHIPPING" -> s.finishShipping
+        "INVENTORY" -> s.finishInventory
+        else -> s.finishReceiving
     }
 
     if (showDocMenu) {
@@ -1437,7 +1561,7 @@ private fun ReceivingScreen(
                     SheetMenuItem(
                         icon = DockIcon.CHECK,
                         title = finishActionLabel,
-                        subtitle = "Проверить расхождения и закрыть (работает оффлайн)",
+                        subtitle = s.finishSubtitle,
                         isPrimary = true,
                         onClick = { onComplete(false, "") },
                     )
@@ -1447,17 +1571,17 @@ private fun ReceivingScreen(
                 add(
                     SheetMenuItem(
                         icon = DockIcon.TASKS,
-                        title = "Серия / партия товара",
+                        title = s.productSeriesTitle,
                         subtitle = state.activeSelection.seriesOverride?.batchNumber
                             ?: activeLine.plannedBatchNumber
-                            ?: "Задать или создать серию",
+                            ?: s.productSeriesSub,
                         onClick = onOpenManualSeries,
                     )
                 )
                 add(
                     SheetMenuItem(
                         icon = DockIcon.PRINT,
-                        title = "Печать этикетки товара",
+                        title = s.printProductLabel,
                         subtitle = "${activeLine.productName} (${activeLine.article})",
                         onClick = { onPrintProductZpl(activeLine) },
                     )
@@ -1467,8 +1591,8 @@ private fun ReceivingScreen(
                 add(
                     SheetMenuItem(
                         icon = DockIcon.PRINT,
-                        title = "Печать этикетки палеты",
-                        subtitle = state.activeContainerId.ifBlank { "Текущая палета / тара" },
+                        title = s.printPalletLabel,
+                        subtitle = state.activeContainerId.ifBlank { s.currentPalletFallback },
                         onClick = onPrintPalletZpl,
                     )
                 )
@@ -1476,30 +1600,38 @@ private fun ReceivingScreen(
             add(
                 SheetMenuItem(
                     icon = DockIcon.SYNC,
-                    title = "Синхронизировать с сервером",
-                    subtitle = "Обновить строки и отправить Outbox (${state.pendingOutboxCount})",
+                    title = s.syncWithServer,
+                    subtitle = s.syncLinesSub(state.pendingOutboxCount),
                     onClick = onSync,
                 )
             )
             add(
                 SheetMenuItem(
                     icon = DockIcon.CAMERA,
-                    title = "Сканировать камерой",
-                    subtitle = "Резервный сканер штрихкодов",
+                    title = s.scanWithCamera,
+                    subtitle = s.fallbackScannerSub,
                     onClick = onOpenCamera,
                 )
             )
             add(
                 SheetMenuItem(
+                    icon = DockIcon.GLOBE,
+                    title = s.languageMenuTitle,
+                    subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
+                    onClick = onOpenLanguage,
+                )
+            )
+            add(
+                SheetMenuItem(
                     icon = DockIcon.LOGS,
-                    title = "Логи ТСД",
-                    subtitle = "Просмотр сканов и отправка на сервер",
+                    title = s.tsdLogsTitle,
+                    subtitle = s.logsInspectSub,
                     onClick = onOpenLogs,
                 )
             )
         }
         DarkBottomMenuSheet(
-            title = "Меню • ${doc.docNumber}",
+            title = s.menuDocTitle(doc.docNumber),
             items = menuItems,
             onDismiss = { showDocMenu = false },
         )
@@ -1533,7 +1665,7 @@ private fun ReceivingScreen(
         }
         AlertDialog(
             onDismissRequest = onDismissManualSeries,
-            title = { Text("Серия / партия товара") },
+            title = { Text(s.productSeriesTitle) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1551,7 +1683,7 @@ private fun ReceivingScreen(
                                 .height(38.dp),
                         ) {
                             Text(
-                                "Плановая: ${activeLine.plannedBatchNumber ?: "—"} / ${activeLine.plannedExpiryDate ?: "—"}",
+                                s.plannedSeriesBtn(activeLine.plannedBatchNumber ?: "—", activeLine.plannedExpiryDate ?: "—"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontSize = 12.sp,
@@ -1568,12 +1700,12 @@ private fun ReceivingScreen(
                             .fillMaxWidth()
                             .height(38.dp),
                     ) {
-                        Text("+ Новая серия (автономер)", fontSize = 12.sp)
+                        Text(s.createNewSeriesAuto, fontSize = 12.sp)
                     }
                     OutlinedTextField(
                         value = batch,
                         onValueChange = { batch = it },
-                        label = { Text("Номер партии / серии") },
+                        label = { Text(s.batchFieldLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1582,7 +1714,7 @@ private fun ReceivingScreen(
                     OutlinedTextField(
                         value = expiry,
                         onValueChange = { expiry = it },
-                        label = { Text("Срок годности (ГГГГ-ММ-ДД)") },
+                        label = { Text(s.expiryFieldLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1594,10 +1726,10 @@ private fun ReceivingScreen(
                 DarkPrimaryButton(
                     onClick = { onApplyManualSeries(batch, expiry) },
                     modifier = Modifier.height(38.dp),
-                ) { Text("Применить") }
+                ) { Text(s.apply) }
             },
             dismissButton = {
-                TextButton(onClick = onDismissManualSeries) { Text("Отмена") }
+                TextButton(onClick = onDismissManualSeries) { Text(s.cancel) }
             },
         )
     }
@@ -1606,7 +1738,7 @@ private fun ReceivingScreen(
         var recountInput by remember(rp) { mutableStateOf(rp.currentActual.toString()) }
         AlertDialog(
             onDismissRequest = onDismissRecount,
-            title = { Text("Контрольный пересчёт") },
+            title = { Text(s.recountDialogTitle) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(rp.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
@@ -1614,7 +1746,7 @@ private fun ReceivingScreen(
                     OutlinedTextField(
                         value = recountInput,
                         onValueChange = { recountInput = it },
-                        label = { Text("Фактическое количество") },
+                        label = { Text(s.actualQtyLabel) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier
@@ -1627,10 +1759,10 @@ private fun ReceivingScreen(
                 DarkPrimaryButton(
                     onClick = { recountInput.toDoubleOrNull()?.let(onConfirmRecount) },
                     modifier = Modifier.height(38.dp),
-                ) { Text("Сохранить") }
+                ) { Text(s.save) }
             },
             dismissButton = {
-                TextButton(onClick = onDismissRecount) { Text("Отмена") }
+                TextButton(onClick = onDismissRecount) { Text(s.cancel) }
             },
         )
     }
@@ -1638,7 +1770,7 @@ private fun ReceivingScreen(
     state.phase4Overlay.zplPreviewText?.let { zplText ->
         AlertDialog(
             onDismissRequest = onDismissZpl,
-            title = { Text(state.phase4Overlay.zplPreviewTitle ?: "Этикетка ZPL") },
+            title = { Text(state.phase4Overlay.zplPreviewTitle ?: s.zplLabelDefaultTitle) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(zplText, style = MaterialTheme.typography.labelSmall)
@@ -1648,7 +1780,7 @@ private fun ReceivingScreen(
                 DarkPrimaryButton(
                     onClick = onDismissZpl,
                     modifier = Modifier.height(38.dp),
-                ) { Text("Готово") }
+                ) { Text(s.done) }
             },
         )
     }
@@ -1659,7 +1791,7 @@ private fun ReceivingScreen(
         var expiry by remember(prompt) { mutableStateOf(prompt.parsed.expiryDateIso ?: today.plusMonths(12).toString()) }
         AlertDialog(
             onDismissRequest = onCancelSeries,
-            title = { Text("Серия не задана") },
+            title = { Text(s.seriesNotSetTitle) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1675,12 +1807,12 @@ private fun ReceivingScreen(
                             .fillMaxWidth()
                             .height(38.dp),
                     ) {
-                        Text("+ Сгенерировать новую серию", fontSize = 12.sp)
+                        Text(s.generateNewSeries, fontSize = 12.sp)
                     }
                     OutlinedTextField(
                         value = batch,
                         onValueChange = { batch = it },
-                        label = { Text("Номер партии") },
+                        label = { Text(s.batchNumberShortLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1689,7 +1821,7 @@ private fun ReceivingScreen(
                     OutlinedTextField(
                         value = expiry,
                         onValueChange = { expiry = it },
-                        label = { Text("Срок годности (ГГГГ-ММ-ДД)") },
+                        label = { Text(s.expiryFieldLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1701,10 +1833,10 @@ private fun ReceivingScreen(
                 DarkPrimaryButton(
                     onClick = { onConfirmSeries(batch, expiry) },
                     modifier = Modifier.height(38.dp),
-                ) { Text("Принять") }
+                ) { Text(s.acceptAction) }
             },
             dismissButton = {
-                TextButton(onClick = onCancelSeries) { Text("Отмена") }
+                TextButton(onClick = onCancelSeries) { Text(s.cancel) }
             },
         )
     }
@@ -1714,21 +1846,21 @@ private fun ReceivingScreen(
             onDismissRequest = onDismissDiscrepancies,
             title = {
                 Text(
-                    if (warn.staleParticipants.isNotEmpty()) "Участники оффлайн"
-                    else "Расхождения в приёмке"
+                    if (warn.staleParticipants.isNotEmpty()) s.participantsOfflineTitle
+                    else s.discrepanciesTitle
                 )
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     warn.staleParticipants.forEach { p ->
                         Text(
-                            "• ${p.displayName} не был в сети ${p.offlineSeconds} сек",
+                            s.offlineSecondsLine(p.displayName, p.offlineSeconds),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     warn.discrepancies.forEach { d ->
                         Text(
-                            "• ${d.productName}: факт ${fmtQty(d.actualQty)} / план ${fmtQty(d.plannedQty)} (${formatConflictState(d.conflictState)})",
+                            s.discrepancyLine(d.productName, fmtQty(d.actualQty), fmtQty(d.plannedQty), s.formatConflict(d.conflictState)),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -1736,7 +1868,7 @@ private fun ReceivingScreen(
                     OutlinedTextField(
                         value = discrepancyComment,
                         onValueChange = { discrepancyComment = it },
-                        label = { Text("Комментарий") },
+                        label = { Text(s.commentLabel) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { onInputFocusChanged(it.isFocused) },
@@ -1747,10 +1879,10 @@ private fun ReceivingScreen(
                 DarkPrimaryButton(
                     onClick = { onComplete(true, discrepancyComment) },
                     modifier = Modifier.height(38.dp),
-                ) { Text("Подтвердить") }
+                ) { Text(s.confirm) }
             },
             dismissButton = {
-                TextButton(onClick = onDismissDiscrepancies) { Text("Отмена") }
+                TextButton(onClick = onDismissDiscrepancies) { Text(s.cancel) }
             },
         )
     }
@@ -1761,9 +1893,9 @@ private fun ReceivingScreen(
         topBar = {
             // Ультра-компактная 1-строчная шапка: приоритет заголовку накладной, справа компактная плашка Outbox
             val headerPrefix = when (doc.docType) {
-                "SHIPPING" -> "Отгрузка"
-                "INVENTORY" -> "Пересчёт"
-                else -> "Приёмка"
+                "SHIPPING" -> s.docTypeShipping
+                "INVENTORY" -> s.docTypeRecountShort
+                else -> s.docTypeReceiving
             }
             Row(
                 modifier = Modifier
@@ -1801,16 +1933,16 @@ private fun ReceivingScreen(
         bottomBar = {
             DarkIndustrialDock(
                 actions = listOf(
-                    DockAction(icon = DockIcon.BACK, label = "Список", onClick = onBack),
-                    DockAction(icon = DockIcon.CAMERA, label = "Камера", onClick = onOpenCamera),
+                    DockAction(icon = DockIcon.BACK, label = s.dockBackList, onClick = onBack),
+                    DockAction(icon = DockIcon.CAMERA, label = s.dockCamera, onClick = onOpenCamera),
                     DockAction(
                         icon = DockIcon.CHECK,
-                        label = if (doc.status == "COMPLETED") "Готово" else "Завершить",
+                        label = if (doc.status == "COMPLETED") s.dockDone else s.dockFinish,
                         highlighted = doc.status != "COMPLETED",
                         enabled = !state.isBusy && doc.status != "COMPLETED",
                         onClick = { onComplete(false, "") },
                     ),
-                    DockAction(icon = DockIcon.MENU, label = "Меню", selected = showDocMenu, onClick = { showDocMenu = true }),
+                    DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showDocMenu, onClick = { showDocMenu = true }),
                 )
             )
         },
@@ -1891,7 +2023,7 @@ private fun ReceivingScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = prefix + (banner.productName ?: "ШК: ${banner.barcode}"),
+                                text = prefix + (banner.productName ?: "${s.barcodePrefix}${banner.barcode}"),
                                 fontSize = 12.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1948,17 +2080,17 @@ private fun ReceivingScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     DarkChip(
-                        label = "Все (${state.lines.size})",
+                        label = s.filterAll(state.lines.size),
                         selected = queueFilter == "ALL",
                         onClick = { queueFilter = "ALL" },
                     )
                     DarkChip(
-                        label = "Осталось ($remainingCount)",
+                        label = s.filterRemaining(remainingCount),
                         selected = queueFilter == "REMAINING",
                         onClick = { queueFilter = "REMAINING" },
                     )
                     DarkChip(
-                        label = "Принято ($doneCount)",
+                        label = s.filterDone(doneCount),
                         selected = queueFilter == "DONE",
                         onClick = { queueFilter = "DONE" },
                     )
@@ -1999,9 +2131,9 @@ private fun ReceivingScreen(
                         ) {
                             Text(
                                 text = when (queueFilter) {
-                                    "REMAINING" -> "Все плановые позиции приняты"
-                                    "DONE" -> "Пока ничего не отсканировано"
-                                    else -> "В документе пока нет позиций"
+                                    "REMAINING" -> s.emptyRemaining
+                                    "DONE" -> s.emptyDone
+                                    else -> s.emptyDocLines
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF64748B),
@@ -2048,6 +2180,7 @@ private fun StickyActiveLineStrip(
     onReportShortage: () -> Unit,
     onSync: () -> Unit,
 ) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2063,7 +2196,7 @@ private fun StickyActiveLineStrip(
                 OutlinedTextField(
                     value = activeContainerId,
                     onValueChange = onContainerChanged,
-                    placeholder = { Text("Палета / тара (напр. PALLET-01)", fontSize = 12.sp) },
+                    placeholder = { Text(s.palletPlaceholder, fontSize = 12.sp) },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
@@ -2079,7 +2212,7 @@ private fun StickyActiveLineStrip(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "В документе пока нет строк",
+                        s.noLinesYet,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = DockBg,
@@ -2088,7 +2221,7 @@ private fun StickyActiveLineStrip(
                         onClick = onSync,
                         cornerRadius = 8.dp,
                         modifier = Modifier.height(32.dp),
-                    ) { Text("Обновить", fontSize = 12.sp) }
+                    ) { Text(s.refresh, fontSize = 12.sp) }
                 }
             } else {
                 val progress = when {
@@ -2155,7 +2288,7 @@ private fun StickyActiveLineStrip(
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(SpanStyle(color = Color(0xFF64748B))) {
-                                    append("${line.expectedCellCode ?: "Без яч."} · ")
+                                    append("${line.expectedCellCode ?: s.noCellShort} · ")
                                 }
                                 withStyle(SpanStyle(color = progressColor, fontWeight = FontWeight.ExtraBold)) {
                                     append(qtyText)
@@ -2233,7 +2366,7 @@ private fun StickyActiveLineStrip(
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.height(34.dp),
                         ) {
-                            Text("Серия", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(s.seriesChip, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     DarkOutlineButton(
@@ -2273,7 +2406,7 @@ private fun StickyActiveLineStrip(
                             contentColor = Color(0xFFB45309),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.height(34.dp),
-                        ) { Text("Пересчёт", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text(s.recountShort, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                     } else if (isShipping && !line.plannedQtyHidden && line.actualQty < line.plannedQty) {
                         DarkOutlineButton(
                             onClick = onReportShortage,
@@ -2282,7 +2415,7 @@ private fun StickyActiveLineStrip(
                             contentColor = Color(0xFFB45309),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.height(34.dp),
-                        ) { Text("Нет", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text(s.shortageShort, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -2297,7 +2430,7 @@ private fun StickyActiveLineStrip(
                     OutlinedTextField(
                         value = manualBarcode,
                         onValueChange = onManualBarcodeChange,
-                        placeholder = { Text("ШК или артикул...", fontSize = 12.sp) },
+                        placeholder = { Text(s.manualBarcodePlaceholder, fontSize = 12.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -2312,7 +2445,7 @@ private fun StickyActiveLineStrip(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         modifier = Modifier.height(48.dp),
                     ) {
-                        Text("OK", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(s.ok, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }
@@ -2332,6 +2465,7 @@ private fun ProductDetailDialog(
     onOpenManualSeries: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val s = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -2363,7 +2497,7 @@ private fun ProductDetailDialog(
                     )
                 }
                 Text(
-                    "Арт: ${line.article}" + (line.characteristicName?.let { " • $it" } ?: ""),
+                    "${s.artPrefix}${line.article}" + (line.characteristicName?.let { " • $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF475569),
                 )
@@ -2374,7 +2508,7 @@ private fun ProductDetailDialog(
                 ) {
                     Surface(shape = RoundedCornerShape(6.dp), color = DockBg) {
                         Text(
-                            "Ячейка ${line.expectedCellCode ?: "не указана"}",
+                            s.cellLabel(line.expectedCellCode ?: s.cellUnassigned),
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -2406,15 +2540,15 @@ private fun ProductDetailDialog(
                     }
                 }
                 val seriesInfo = when {
-                    seriesOverride != null -> "Выбрана серия: ${seriesOverride.batchNumber ?: "—"} ${seriesOverride.expiryDateIso?.let { "до $it" } ?: ""}"
-                    !line.plannedBatchNumber.isNullOrBlank() -> "Плановая серия: ${line.plannedBatchNumber} ${line.plannedExpiryDate?.let { "до $it" } ?: ""}"
-                    line.seriesPolicy != "NONE" -> "Требуется серия (${line.seriesPolicy})"
-                    else -> "Без учёта серий"
+                    seriesOverride != null -> s.selectedSeriesInfo(seriesOverride.batchNumber ?: "—", seriesOverride.expiryDateIso)
+                    !line.plannedBatchNumber.isNullOrBlank() -> s.plannedSeriesInfo(line.plannedBatchNumber, line.plannedExpiryDate)
+                    line.seriesPolicy != "NONE" -> s.requiredSeriesInfo(line.seriesPolicy)
+                    else -> s.noSeriesTracking
                 }
                 Text(seriesInfo.trim(), style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                 if (line.seriesSummary.isNotBlank()) {
                     Text(
-                        "Принято по сериям: ${line.seriesSummary}",
+                        s.acceptedBySeries(line.seriesSummary),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF047857),
                     )
@@ -2424,14 +2558,14 @@ private fun ProductDetailDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(36.dp),
-                ) { Text("Изменить / создать серию", fontSize = 12.sp) }
+                ) { Text(s.editCreateSeriesBtn, fontSize = 12.sp) }
             }
         },
         confirmButton = {
             DarkPrimaryButton(
                 onClick = onDismiss,
                 modifier = Modifier.height(38.dp),
-            ) { Text("Закрыть") }
+            ) { Text(s.close) }
         },
     )
 }
@@ -2443,6 +2577,7 @@ private fun QueueLineCard(
     mediaBaseUrl: String,
     onClick: () -> Unit,
 ) {
+    val s = LocalStrings.current
     val progress = when {
         line.plannedQtyHidden -> if (line.actualQty > 0.0) 1f else 0f
         line.plannedQty > 0.0 -> (line.actualQty / line.plannedQty).toFloat().coerceIn(0f, 1f)
@@ -2498,7 +2633,7 @@ private fun QueueLineCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        (line.expectedCellCode ?: "Без ячейки") +
+                        (line.expectedCellCode ?: s.noCellFull) +
                             (line.plannedBatchNumber?.let { " · $it" } ?: "") +
                             (line.characteristicName?.let { " · $it" } ?: ""),
                         fontSize = 10.sp,
@@ -2511,7 +2646,7 @@ private fun QueueLineCard(
                     if (line.recountRequired) {
                         Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFFFEF3C7)) {
                             Text(
-                                "Пересчёт",
+                                s.conflictRecount,
                                 color = Color(0xFFB45309),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -2521,7 +2656,7 @@ private fun QueueLineCard(
                     } else if (line.conflictState != "NONE") {
                         Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFFFEF3C7)) {
                             Text(
-                                formatConflictState(line.conflictState),
+                                s.formatConflict(line.conflictState),
                                 color = Color(0xFFB45309),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -2560,16 +2695,6 @@ private fun QueueLineCard(
             }
         }
     }
-}
-
-private fun formatConflictState(raw: String): String = when (raw) {
-    "UNEXPECTED_SKU" -> "Сверх плана"
-    "OVERAGE" -> "Излишек"
-    "SHORTAGE" -> "Недостача"
-    "SERIES_MISMATCH" -> "Другая серия"
-    "CELL_MISMATCH" -> "Другая ячейка"
-    "RECOUNT" -> "Пересчёт"
-    else -> raw
 }
 
 private fun fmtQty(v: Double): String {

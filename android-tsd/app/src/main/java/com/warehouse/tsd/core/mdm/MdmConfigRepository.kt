@@ -38,6 +38,7 @@ data class MdmConfig(
     val hidTerminatorKey: HidTerminatorKey = HidTerminatorKey.ENTER,
     val syncIntervalSec: Int = 30,
     val offlinePinTimeoutMin: Int = 20,
+    val appLanguage: String = "ru",
     val isManagedByMdm: Boolean = false,
 )
 
@@ -118,6 +119,7 @@ object MdmConfigParser {
             hidTerminatorKey = terminator,
             syncIntervalSec = syncInterval,
             offlinePinTimeoutMin = pinTimeout,
+            appLanguage = nonBlankString("app_language", defaults.appLanguage).lowercase(),
             isManagedByMdm = true,
         )
         return MdmParseResult(config = cfg, validationErrors = errors)
@@ -175,17 +177,25 @@ class MdmConfigRepository(private val context: Context) {
             .putString("scanner_input_mode", updated.scannerInputMode.name)
             .putString("scanner_intent_action", updated.scannerIntentAction)
             .putString("scanner_data_extra", updated.scannerDataExtra)
+            .putString("app_language", updated.appLanguage)
             .apply()
         _config.value = updated
     }
 
+    fun updateAppLanguage(languageCode: String) {
+        val normalized = languageCode.trim().lowercase().ifBlank { "ru" }
+        prefs.edit().putString("app_language", normalized).apply()
+        _config.value = _config.value.copy(appLanguage = normalized)
+    }
+
     private fun readAndReportEffectiveConfig(): MdmConfig {
+        val savedLocalLang = prefs.getString("app_language", null)?.takeIf { it.isNotBlank() }
         val manager = context.getSystemService(Context.RESTRICTIONS_SERVICE) as? RestrictionsManager
         val bundle = manager?.applicationRestrictions
         if (bundle != null && !bundle.isEmpty) {
             val parsed = MdmConfigParser.parse(bundleToMap(bundle))
             reportEnterpriseFeedback(parsed)
-            return parsed.config
+            return if (savedLocalLang != null) parsed.config.copy(appLanguage = savedLocalLang) else parsed.config
         }
 
         val defaults = MdmConfig()
@@ -199,6 +209,7 @@ class MdmConfigRepository(private val context: Context) {
                 ?: defaults.scannerIntentAction,
             scannerDataExtra = prefs.getString("scanner_data_extra", defaults.scannerDataExtra)?.takeIf { it.isNotBlank() }
                 ?: defaults.scannerDataExtra,
+            appLanguage = savedLocalLang ?: defaults.appLanguage,
             isManagedByMdm = false,
         )
     }

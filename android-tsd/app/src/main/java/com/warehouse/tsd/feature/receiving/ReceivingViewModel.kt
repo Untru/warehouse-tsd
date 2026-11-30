@@ -548,6 +548,11 @@ class ReceivingViewModel(
         checkForOtaUpdate(manual = false)
     }
 
+    fun setAppLanguage(languageCode: String) {
+        mdmRepo.updateAppLanguage(languageCode)
+        RingLogger.log("I18N", "Language switched to $languageCode")
+    }
+
     fun checkForOtaUpdate(manual: Boolean = true) {
         val manager = otaManager ?: return
         viewModelScope.launch {

@@ -68,6 +68,7 @@ enum class DockIcon {
     UPDATE,
     LOGOUT,
     KEYBOARD,
+    GLOBE,
 }
 
 /**
@@ -478,6 +479,16 @@ fun MinimalVectorIcon(
                 drawLine(color, Offset(w * 0.74f, h * 0.42f), Offset(w * 0.76f, h * 0.42f), sw, StrokeCap.Round)
                 // Пробел снизу
                 drawLine(color, Offset(w * 0.32f, h * 0.60f), Offset(w * 0.68f, h * 0.60f), sw, StrokeCap.Round)
+            }
+            DockIcon.GLOBE -> {
+                drawCircle(color, radius = w * 0.36f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+                drawLine(color, Offset(w * 0.14f, h * 0.50f), Offset(w * 0.86f, h * 0.50f), sw, StrokeCap.Round)
+                drawOval(
+                    color = color,
+                    topLeft = Offset(w * 0.32f, h * 0.14f),
+                    size = Size(w * 0.36f, h * 0.72f),
+                    style = stroke,
+                )
             }
         }
     }

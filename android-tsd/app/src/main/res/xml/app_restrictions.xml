@@ -70,4 +70,10 @@
         android:title="Автоблокировка экрана по простою (мин)"
         android:restrictionType="integer"
         android:defaultValue="20" />
+
+    <restriction
+        android:key="app_language"
+        android:title="Язык интерфейса (ru / ro / en)"
+        android:restrictionType="string"
+        android:defaultValue="ru" />
 </restrictions>

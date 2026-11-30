@@ -7,6 +7,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -44,6 +46,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.warehouse.tsd.core.scanner.CameraBarcodeAnalyzer
+import com.warehouse.tsd.ui.i18n.LocalStrings
 import java.util.concurrent.Executors
 
 /**
@@ -57,6 +60,7 @@ fun CameraScannerOverlay(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val s = LocalStrings.current
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
     var torchEnabled by remember { mutableStateOf(false) }
@@ -128,7 +132,7 @@ fun CameraScannerOverlay(
                                 imageAnalysis,
                             )
                         }.onFailure { err ->
-                            cameraError = "Не удалось запустить камеру: ${err.message}"
+                            cameraError = "${s.cameraErrorPrefix}${err.message}"
                         }
                     },
                     ContextCompat.getMainExecutor(ctx),
@@ -148,20 +152,20 @@ fun CameraScannerOverlay(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Text(
-                "Сканер камеры (ML Kit Offline)",
+                s.cameraTitle,
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                cameraError ?: "Наведите рамку на EAN-13, Code128, GS1 DataMatrix или QR",
+                cameraError ?: s.cameraHint,
                 color = if (cameraError != null) Color(0xFFFCA5A5) else Color(0xFFCBD5E1),
                 style = MaterialTheme.typography.bodySmall,
             )
             lastDetectedCode?.let {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Последний скан: $it",
+                    s.cameraLastScan(it),
                     color = Color(0xFF86EFAC),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -175,7 +179,7 @@ fun CameraScannerOverlay(
                 .align(Alignment.Center)
                 .width(270.dp)
                 .height(170.dp)
-                .border(3.dp, Color(0xFF22C55E), RoundedCornerShape(14.dp))
+                .border(3.dp, Color(0xFF10B981), RoundedCornerShape(14.dp))
         )
 
         // Нижняя панель управления: фонарик, потоковый режим и закрытие
@@ -193,7 +197,8 @@ fun CameraScannerOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Потоковый режим (не закрывать после скана)", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Text(s.cameraContinuousMode, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = continuousMode,
                     onCheckedChange = { continuousMode = it },
@@ -208,15 +213,23 @@ fun CameraScannerOverlay(
                         torchEnabled = !torchEnabled
                         boundCamera?.cameraControl?.enableTorch(torchEnabled)
                     },
-                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF475569)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
                 ) {
-                    Text(if (torchEnabled) "Фонарик: ВКЛ" else "Фонарик: ВЫКЛ", color = Color.White)
+                    Text(if (torchEnabled) s.torchOn else s.torchOff, color = Color.White)
                 }
                 Button(
                     onClick = onClose,
-                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981), contentColor = Color(0xFF0F172A)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
                 ) {
-                    Text("Закрыть")
+                    Text(s.close, fontWeight = FontWeight.Bold)
                 }
             }
         }
