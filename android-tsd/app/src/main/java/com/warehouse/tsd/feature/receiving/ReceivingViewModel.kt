@@ -93,6 +93,8 @@ data class Phase4UiOverlay(
     val zplPreviewTitle: String? = null,
     val zplPreviewText: String? = null,
     val showManualSeriesDialog: Boolean = false,
+    val lookupSkuId: String? = null,
+    val lookupImageHash: String? = null,
 )
 
 data class ActiveItemSelection(
@@ -357,6 +359,7 @@ class ReceivingViewModel(
     fun openToolModal(tool: String?) {
         activeToolModal.value = tool
         toolResultText.value = null
+        phase4Overlay.value = phase4Overlay.value.copy(lookupSkuId = null, lookupImageHash = null)
     }
 
     fun runLookup(code: String) {
@@ -366,6 +369,10 @@ class ReceivingViewModel(
             val res = syncManager.lookupCode(code)
             res.onSuccess { dto ->
                 feedback.play(FeedbackType.SCAN_OK)
+                phase4Overlay.value = phase4Overlay.value.copy(
+                    lookupSkuId = dto.product?.skuId,
+                    lookupImageHash = dto.product?.imageHash,
+                )
                 toolResultText.value = if (dto.type == "CELL") {
                     val itemsTxt = dto.items.joinToString("\n") {
                         "• ${it.productName}: ${it.qty} ${it.baseUnit}" + (it.expiryDate?.let { d -> " (до $d)" } ?: "")
@@ -382,6 +389,7 @@ class ReceivingViewModel(
                 }
             }.onFailure { err ->
                 feedback.play(FeedbackType.SCAN_ERROR)
+                phase4Overlay.value = phase4Overlay.value.copy(lookupSkuId = null, lookupImageHash = null)
                 toolResultText.value = "Ошибка поиска: ${err.message}"
             }
             isBusy.value = false

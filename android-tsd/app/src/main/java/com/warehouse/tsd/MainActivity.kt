@@ -899,19 +899,40 @@ private fun DocumentListScreen(
             onDismissRequest = { onOpenTool(null) },
             title = { Text(s.lookupTitle) },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
                         label = { Text(s.lookupFieldLabel) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { onRunLookup(code) }),
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { onInputFocusChanged(it.isFocused) },
                     )
+                    val lookupSkuId = state.phase4Overlay.lookupSkuId
+                    if (!lookupSkuId.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(132.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFF1F5F9)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AsyncImage(
+                                model = "${state.mdmConfig.apiBaseUrl}/media/$lookupSkuId/thumb.webp?h=${state.phase4Overlay.lookupImageHash ?: "0"}",
+                                contentDescription = lookupSkuId,
+                                modifier = Modifier.size(122.dp),
+                            )
+                        }
+                    }
                     if (!state.toolResultText.isNullOrBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(state.toolResultText, style = MaterialTheme.typography.bodySmall)
+                        Text(state.toolResultText, style = MaterialTheme.typography.bodySmall, color = DockBg)
                     }
                 }
             },
