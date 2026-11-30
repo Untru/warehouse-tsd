@@ -108,6 +108,7 @@ data class DocumentEntity(
     val counterpartyName: String?,
     val allowUnexpectedSku: Boolean = true,
     val allowOverReceipt: Boolean = false,
+    val blindCount: Boolean = false,
     val external1cRef: String? = null,
     val version: Long = 1L,
     val activeOperatorsCsv: String = "",
@@ -135,6 +136,9 @@ data class DocumentLineEntity(
     val routeOrder: Int = 0,
     val expectedExpiryDate: String? = null,
     val shortageReported: Boolean = false,
+    val plannedQtyHidden: Boolean = false,
+    val recountRequired: Boolean = false,
+    val recountBy: String? = null,
     val plannedQty: Double,
     val actualQty: Double,
     val conflictState: String = "NONE",
@@ -199,6 +203,9 @@ data class DocumentLineWithProduct(
     val routeOrder: Int,
     val expectedExpiryDate: String?,
     val shortageReported: Boolean,
+    val plannedQtyHidden: Boolean,
+    val recountRequired: Boolean,
+    val recountBy: String?,
     val plannedQty: Double,
     val actualQty: Double,
     val conflictState: String,
@@ -284,7 +291,8 @@ interface WarehouseDao {
                COALESCE(l.characteristicName, c.name) AS characteristicName,
                p.article, p.name AS productName, p.baseUnit, p.seriesPolicy,
                p.imageHash, l.expectedCellCode, l.routeOrder, l.expectedExpiryDate,
-               l.shortageReported, l.plannedQty, l.actualQty, l.conflictState
+               l.shortageReported, l.plannedQtyHidden, l.recountRequired, l.recountBy,
+               l.plannedQty, l.actualQty, l.conflictState
         FROM document_lines l
         INNER JOIN products p ON p.skuId = l.skuId
         LEFT JOIN product_characteristics c ON c.characteristicId = l.characteristicId
@@ -338,7 +346,7 @@ interface WarehouseDao {
         SyncMetaEntity::class,
         ScanEventEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

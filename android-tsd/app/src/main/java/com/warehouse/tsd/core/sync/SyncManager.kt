@@ -31,7 +31,10 @@ import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
 import com.warehouse.tsd.core.network.DeviceLogPayloadDto
 import com.warehouse.tsd.core.network.DiscrepancyDto
 import com.warehouse.tsd.core.network.LookupResponseDto
+import com.warehouse.tsd.core.network.PrintLabelRequestDto
+import com.warehouse.tsd.core.network.PrintLabelResponseDto
 import com.warehouse.tsd.core.network.PushEventsRequestDto
+import com.warehouse.tsd.core.network.RecountRequestDto
 import com.warehouse.tsd.core.network.ReportShortageRequestDto
 import com.warehouse.tsd.core.network.ScanEventPayloadDto
 import com.warehouse.tsd.core.network.StaleParticipantDto
@@ -283,6 +286,23 @@ class SyncManager(
         true
     }.getOrDefault(false)
 
+    suspend fun submitLineRecount(docId: String, lineId: String, countedQty: Double): Result<WarehouseDocumentDto> =
+        try {
+            val updated = api().submitLineRecount(docId, lineId, RecountRequestDto(countedQty))
+            saveDocumentDto(updated)
+            Result.success(updated)
+        } catch (http: HttpException) {
+            val errBody = http.response()?.errorBody()?.string().orEmpty()
+            val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
+            Result.failure(IllegalStateException(parsed?.message ?: "Ошибка пересчёта (HTTP ${http.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+
+    suspend fun printLabel(request: PrintLabelRequestDto): Result<PrintLabelResponseDto> = runCatching {
+        api().printLabel(request)
+    }
+
     suspend fun lookupCode(code: String): Result<LookupResponseDto> = runCatching {
         api().lookupCode(code.trim())
     }
@@ -345,6 +365,7 @@ class SyncManager(
             counterpartyName = dto.counterpartyName,
             allowUnexpectedSku = dto.allowUnexpectedSku,
             allowOverReceipt = dto.allowOverReceipt,
+            blindCount = dto.blindCount,
             external1cRef = dto.external1cRef,
             version = dto.version,
             activeOperatorsCsv = participants,
@@ -360,7 +381,10 @@ class SyncManager(
                 routeOrder = l.routeOrder,
                 expectedExpiryDate = l.expectedExpiryDate,
                 shortageReported = l.shortageReported,
-                plannedQty = l.plannedQty,
+                plannedQtyHidden = l.plannedQtyHidden,
+                recountRequired = l.recountRequired,
+                recountBy = l.recountBy,
+                plannedQty = l.plannedQty ?: 0.0,
                 actualQty = l.actualQty,
                 conflictState = l.conflictState,
             )

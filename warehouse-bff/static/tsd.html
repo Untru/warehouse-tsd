@@ -105,7 +105,10 @@
   <div class="body hidden" id="view-receiving">
     <div class="row" style="justify-content:space-between">
       <button class="btn btn-sec btn-sm" onclick="backToDocs()">← К списку</button>
-      <div style="font-size:12px;color:#475569;text-align:right" id="rec-participants"></div>
+      <div class="row" style="gap:6px">
+        <button class="btn btn-sec btn-sm" onclick="printPalletFromTsd()">🖨 ZPL палеты</button>
+        <div style="font-size:12px;color:#475569;text-align:right" id="rec-participants"></div>
+      </div>
     </div>
 
     <div id="scan-banner" class="hidden"></div>
@@ -188,6 +191,31 @@
     <div class="row">
       <button class="btn btn-sec" onclick="closeDiscModal()">Отмена</button>
       <button class="btn btn-warn" onclick="tryCompleteDocument(true)">Подтвердить и закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка контрольного пересчёта (Recount) -->
+<div class="modal-bg hidden" id="modal-recount">
+  <div class="modal">
+    <h3 style="margin:0 0 6px">Контрольный пересчёт (Recount)</h3>
+    <div id="recount-sub" style="font-size:12px;color:#475569;margin-bottom:10px"></div>
+    <input type="number" id="in-recount-qty" min="0" step="1" placeholder="Фактическое кол-во" style="margin-bottom:10px" />
+    <div id="recount-err" style="color:var(--err);font-size:12px;margin-bottom:8px"></div>
+    <div class="row">
+      <button class="btn btn-sec" onclick="document.getElementById('modal-recount').classList.add('hidden')">Отмена</button>
+      <button class="btn btn-primary" onclick="submitRecountModal()">Сохранить пересчёт</button>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка ZPL-печати -->
+<div class="modal-bg hidden" id="modal-zpl">
+  <div class="modal">
+    <h3 style="margin:0 0 6px" id="tsd-zpl-title">Печать этикетки ZPL</h3>
+    <pre id="tsd-zpl-code" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;max-height:210px;overflow:auto;font-size:11px"></pre>
+    <div style="margin-top:10px">
+      <button class="btn btn-sec" onclick="document.getElementById('modal-zpl').classList.add('hidden')">Закрыть</button>
     </div>
   </div>
 </div>
@@ -405,18 +433,21 @@ function renderDocsList() {
     return;
   }
   list.innerHTML = docs.map(d => {
-    const plan = d.lines.reduce((s, l) => s + l.plannedQty, 0);
+    const isBlind = d.lines.some(l => l.plannedQtyHidden);
+    const plan = isBlind ? null : d.lines.reduce((s, l) => s + (l.plannedQty || 0), 0);
     const fact = d.lines.reduce((s, l) => s + l.actualQty, 0);
-    const pct = plan > 0 ? Math.min(100, Math.round((fact / plan) * 100)) : 100;
+    const pct = isBlind ? (fact > 0 ? 100 : 0) : (plan > 0 ? Math.min(100, Math.round((fact / plan) * 100)) : 100);
+    const iconLabel = d.docType === 'SHIPPING' ? '🚚 Отгрузка' : (d.docType === 'INVENTORY' ? '📋 Инвентаризация' : '📦 Приёмка');
+    const qtyLabel = isBlind ? `Подсчитано: <b>${fact}</b> (слепой)` : `Принято: <b>${fact} / ${plan}</b>`;
     return `<div class="card" style="cursor:pointer" onclick="openDoc('${d.docId}')">
       <div class="row" style="justify-content:space-between">
-        <b>${d.docType === 'SHIPPING' ? '🚚 Отгрузка' : '📦 Приёмка'} ${d.docNumber}</b>
+        <b>${iconLabel} ${d.docNumber}</b>
         <span class="pill ${d.status === 'COMPLETED' ? 'p-online' : 'p-outbox'}">${d.status}</span>
       </div>
       <div style="font-size:12px;color:#475569;margin-top:4px">${d.counterpartyName || '—'}</div>
       <div class="progress"><div style="width:${pct}%"></div></div>
       <div style="font-size:12px;display:flex;justify-content:space-between">
-        <span>Принято: <b>${fact} / ${plan}</b></span>
+        <span>${qtyLabel}</span>
         <span>Участников: ${(d.activeOperatorNames || []).length}</span>
       </div>
     </div>`;
@@ -446,7 +477,8 @@ function backToDocs() {
 function renderReceiving() {
   const doc = state.documents[activeDocId];
   if (!doc) return;
-  document.getElementById('tb-title').textContent = `Приёмка ${doc.docNumber}`;
+  const titlePrefix = doc.docType === 'SHIPPING' ? 'Отгрузка' : (doc.docType === 'INVENTORY' ? 'Инвентаризация' : 'Приёмка');
+  document.getElementById('tb-title').textContent = `${titlePrefix} ${doc.docNumber}`;
   document.getElementById('rec-participants').textContent =
     'Участники: ' + ((doc.activeOperatorNames || []).join(', ') || state.operator?.displayName || '—');
 
@@ -470,9 +502,10 @@ function renderReceiving() {
 
   const linesBox = document.getElementById('rec-lines');
   linesBox.innerHTML = doc.lines.map(l => {
-    const pct = l.plannedQty > 0 ? Math.min(100, Math.round((l.actualQty / l.plannedQty) * 100)) : 100;
-    const isDone = l.conflictState === 'NONE' && l.plannedQty > 0 && l.actualQty === l.plannedQty;
-    const isConf = l.conflictState !== 'NONE';
+    const isBlind = Boolean(l.plannedQtyHidden || l.plannedQty === null || l.plannedQty === undefined);
+    const pct = isBlind ? (l.actualQty > 0 ? 100 : 0) : (l.plannedQty > 0 ? Math.min(100, Math.round((l.actualQty / l.plannedQty) * 100)) : 100);
+    const isDone = !isBlind && !l.recountRequired && l.conflictState === 'NONE' && l.plannedQty > 0 && l.actualQty === l.plannedQty;
+    const isConf = l.conflictState !== 'NONE' || Boolean(l.recountRequired);
     const cls = isConf ? 'conflict' : (isDone ? 'done' : '');
     const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
     const contribs = Object.entries(l.operatorBreakdownNames || {}).map(([n, q]) => `${n.split(' ')[0]}: ${q}`).join(', ');
@@ -480,8 +513,16 @@ function renderReceiving() {
     const fefoTxt = l.expectedExpiryDate ? `FEFO ≤ ${l.expectedExpiryDate}` : '';
     const seriesTxt = (l.seriesBreakdown || []).map(s => `Партия ${s.batchNumber || '—'} до ${s.expiryDate || '—'} (${s.qty})`).join('; ');
     const palTxt = Object.entries(l.containerBreakdown || {}).map(([c, q]) => `Палета ${c}: ${q}`).join(', ');
+    const qtyHtml = isBlind
+      ? `<b>${l.actualQty}</b> ${l.baseUnit} <span style="color:#64748b">(слепой подсчёт)</span>`
+      : `<b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit}`;
+    const confTxt = l.recountRequired ? '⚠️ ТРЕБУЕТСЯ RECOUNT' : (l.conflictState !== 'NONE' ? '⚠️ ' + l.conflictState : '');
     const shortageBtn = doc.docType === 'SHIPPING' && doc.status !== 'COMPLETED'
       ? `<button class="btn btn-sec btn-sm" style="margin-top:4px" onclick="reportShortage('${l.lineId}')">Нет в ячейке</button>` : '';
+    const safeName = (l.productName || '').replace(/'/g, '');
+    const recountBtn = l.recountRequired && doc.status !== 'COMPLETED'
+      ? `<button class="btn btn-warn btn-sm" style="margin-top:4px" onclick="openRecountModal('${l.lineId}', '${safeName}', ${l.actualQty})">Пересчитать (Recount)</button>` : '';
+    const zplBtn = `<button class="btn btn-sec btn-sm" style="margin-top:4px" onclick="printProductFromTsd('${l.skuId}')">🖨 ZPL</button>`;
     return `<div class="line-card ${cls}">
       <img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" />
       <div style="flex:1;min-width:0">
@@ -491,10 +532,10 @@ function renderReceiving() {
         ${palTxt ? `<div style="font-size:11px;color:#1d4ed8">${palTxt}</div>` : ''}
         <div class="progress"><div style="width:${pct}%"></div></div>
         <div style="font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px">
-          <span><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${isConf ? '⚠️ ' + l.conflictState : ''}</span>
+          <span>${qtyHtml} ${confTxt}</span>
           <span style="font-size:11px;color:#475569">${contribs}</span>
         </div>
-        ${shortageBtn}
+        <div class="row" style="gap:6px;flex-wrap:wrap">${recountBtn}${shortageBtn}${zplBtn}</div>
       </div>
     </div>`;
   }).join('');
@@ -624,9 +665,12 @@ async function handleScan(rawBarcode, source, explicitQty = null, seriesOverride
     doc.lines.push(line);
   }
   line.actualQty = Math.max(0, Number((line.actualQty + qtyDelta).toFixed(3)));
-  if (line.plannedQty === 0) line.conflictState = 'UNEXPECTED_SKU';
-  else if (line.actualQty > line.plannedQty && !doc.allowOverReceipt) line.conflictState = 'OVER_RECEIPT';
-  else line.conflictState = 'NONE';
+  const isBlindLine = Boolean(line.plannedQtyHidden || line.plannedQty === null || line.plannedQty === undefined);
+  if (!isBlindLine) {
+    if (line.plannedQty === 0) line.conflictState = 'UNEXPECTED_SKU';
+    else if (line.actualQty > line.plannedQty && !doc.allowOverReceipt) line.conflictState = 'OVER_RECEIPT';
+    else line.conflictState = 'NONE';
+  }
 
   state.outbox.push(ev);
   saveState();
@@ -634,9 +678,10 @@ async function handleScan(rawBarcode, source, explicitQty = null, seriesOverride
 
   const level = line.conflictState === 'NONE' ? 'OK' : 'WARN';
   beep(level);
+  const progressDesc = isBlindLine ? `факт ${line.actualQty} (слепой подсчёт)` : `факт ${line.actualQty} / план ${line.plannedQty}`;
   showBanner(
     prod.name,
-    `${qtyDelta > 0 ? '+' : ''}${qtyDelta} ${prod.baseUnit} → факт ${line.actualQty} / план ${line.plannedQty}` +
+    `${qtyDelta > 0 ? '+' : ''}${qtyDelta} ${prod.baseUnit} → ${progressDesc}` +
       (state.offlineMode ? ' (сохранено в Outbox оффлайн)' : ''),
     prod.skuId,
     level,
@@ -744,6 +789,72 @@ async function reportShortage(lineId) {
     beep('WARN');
     showBanner('Зафиксирована недостача в ячейке', 'Сигнал отправлен диспетчеру в админку', null, 'WARN', 'SHIPPING');
   } catch (e) { showBanner('Ошибка', e.message, null, 'ERR', 'SYSTEM'); }
+}
+
+let activeRecountLineId = null;
+function openRecountModal(lineId, productName, currentActual) {
+  activeRecountLineId = lineId;
+  document.getElementById('recount-sub').textContent = `${productName} (текущий факт: ${currentActual})`;
+  document.getElementById('in-recount-qty').value = currentActual;
+  document.getElementById('recount-err').textContent = '';
+  document.getElementById('modal-recount').classList.remove('hidden');
+}
+
+async function submitRecountModal() {
+  if (!activeRecountLineId) return;
+  const qty = Number(document.getElementById('in-recount-qty').value);
+  const errEl = document.getElementById('recount-err');
+  errEl.textContent = '';
+  try {
+    const updated = await bffFetch(
+      `/api/v1/docs/${encodeURIComponent(activeDocId)}/lines/${encodeURIComponent(activeRecountLineId)}/recount`,
+      { method: 'POST', body: JSON.stringify({ countedQty: qty }) }
+    );
+    state.documents[activeDocId] = updated;
+    saveState();
+    document.getElementById('modal-recount').classList.add('hidden');
+    renderReceiving();
+    beep('OK');
+    showBanner('Контрольный пересчёт сохранён', `Зафиксировано: ${qty}`, null, 'OK', 'RECOUNT');
+  } catch (e) {
+    errEl.textContent = e.message;
+    beep('ERR');
+  }
+}
+
+async function printProductFromTsd(skuId) {
+  try {
+    const res = await bffFetch('/api/v1/print/label', {
+      method: 'POST',
+      body: JSON.stringify({ labelType: 'PRODUCT', skuId, copies: 1 }),
+    });
+    document.getElementById('tsd-zpl-title').textContent = `ZPL товара (${skuId}) • ${res.mode}`;
+    document.getElementById('tsd-zpl-code').textContent = res.zpl;
+    document.getElementById('modal-zpl').classList.remove('hidden');
+    beep('OK');
+  } catch (e) { showBanner('Ошибка печати ZPL', e.message, null, 'ERR', 'PRINT'); beep('ERR'); }
+}
+
+async function printPalletFromTsd() {
+  const doc = state.documents[activeDocId];
+  if (!doc) return;
+  const pal = (document.getElementById('in-container')?.value || '').trim() || ('PAL-' + doc.docNumber);
+  try {
+    const res = await bffFetch('/api/v1/print/label', {
+      method: 'POST',
+      body: JSON.stringify({
+        labelType: 'PALLET',
+        containerId: pal,
+        docNumber: doc.docNumber,
+        counterparty: doc.counterpartyName || '',
+        copies: 1,
+      }),
+    });
+    document.getElementById('tsd-zpl-title').textContent = `ZPL палеты ${pal} • ${res.mode}`;
+    document.getElementById('tsd-zpl-code').textContent = res.zpl;
+    document.getElementById('modal-zpl').classList.remove('hidden');
+    beep('OK');
+  } catch (e) { showBanner('Ошибка печати ZPL', e.message, null, 'ERR', 'PRINT'); beep('ERR'); }
 }
 
 // Глобальный перехват Keyboard Wedge / Bluetooth HID (без фокуса в текстовых полях!)

@@ -751,6 +751,195 @@ class EndToEndReceivingTest(unittest.TestCase):
         self.assertEqual(lk_cell["type"], "CELL")
         self.assertTrue(any(i["skuId"] == "SKU-001" and i["qty"] == 15.0 for i in lk_cell["items"]))
 
+    def test_08_blind_inventory_recount_and_zpl_network_print(self) -> None:
+        import socket
+
+        # Два разных сотрудника: оператор 1 (Иванов) и оператор 2 (Петров)
+        _, auth1 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})
+        tok1 = auth1["accessToken"]
+        op1_id = auth1["operator"]["operatorId"]
+        _, auth2 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00002", "pin": "1234", "deviceId": "TSD-01"})
+        tok2 = auth2["accessToken"]
+        op2_id = auth2["operator"]["operatorId"]
+
+        # 1. Импортируем слепую инвентаризацию (blindCount=True)
+        st_imp, inv = self._json(
+            "POST",
+            "/api/v1/admin/documents/import",
+            {
+                "docNumber": "ИНВ-E2E-001",
+                "docType": "INVENTORY",
+                "counterpartyName": "Инвентаризация зоны A",
+                "blindCount": True,
+                "lines": [
+                    {"lineId": "INV-L1", "skuId": "SKU-001", "expectedCellId": "A-01-02-01", "plannedQty": 20.0},
+                    {"lineId": "INV-L2", "skuId": "SKU-003", "expectedCellId": "C-02-04-02", "plannedQty": 12.0},
+                ],
+            },
+        )
+        self.assertEqual(st_imp, 201)
+        doc_id = inv["docId"]
+
+        # 2. Админка видит реальный план (20.0), а ТСД получает plannedQty=None и plannedQtyHidden=True
+        _, admin_docs = self._json("GET", "/api/v1/admin/documents")
+        adm_inv = next(d for d in admin_docs["documents"] if d["docId"] == doc_id)
+        self.assertEqual(adm_inv["lines"][0]["plannedQty"], 20.0)
+        self.assertFalse(adm_inv["lines"][0]["plannedQtyHidden"])
+
+        st_tsd_doc, tsd_inv = self._json("GET", f"/api/v1/docs/{doc_id}", token=tok1)
+        self.assertEqual(st_tsd_doc, 200)
+        self.assertTrue(tsd_inv["blindCount"])
+        self.assertIsNone(tsd_inv["lines"][0]["plannedQty"])
+        self.assertTrue(tsd_inv["lines"][0]["plannedQtyHidden"])
+
+        st_delta, delta = self._json("GET", "/api/v1/sync/delta?warehouseId=MAIN-WH-01&sinceCursor=0", token=tok1)
+        self.assertEqual(st_delta, 200)
+        delta_inv = next(d for d in delta["documents"] if d["docId"] == doc_id)
+        self.assertIsNone(delta_inv["lines"][0]["plannedQty"])
+
+        # 3. Оператор 1 считает SKU-001 = 18 (расхождение -2) и SKU-003 = 12 (совпадает)
+        st_ev, ev_res = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {
+                "events": [
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607001234567",
+                        "qtyDelta": 18.0,
+                        "source": "BROADCAST_INTENT",
+                    },
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607005551112",
+                        "qtyDelta": 12.0,
+                        "source": "BROADCAST_INTENT",
+                    },
+                ]
+            },
+            token=tok1,
+        )
+        self.assertEqual(st_ev, 200)
+        self.assertEqual([a["status"] for a in ev_res["acks"]], ["ACCEPTED", "ACCEPTED"])
+
+        # 4. Старший смены назначает контрольный пересчёт (Recount) строк с расхождениями
+        st_req, req_doc = self._json("POST", f"/api/v1/docs/{doc_id}/request-recount", {})
+        self.assertEqual(st_req, 200)
+        self.assertEqual(req_doc["recountMarkedCount"], 1)
+        l1_req = next(l for l in req_doc["lines"] if l["lineId"] == "INV-L1")
+        l2_req = next(l for l in req_doc["lines"] if l["lineId"] == "INV-L2")
+        self.assertTrue(l1_req["recountRequired"])
+        self.assertFalse(l2_req["recountRequired"])
+
+        # 5. Оператор 1 пытается сам пересчитать свою же строку -> 409 RECOUNT_SAME_OPERATOR
+        st_same, same_err = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_id}/lines/INV-L1/recount",
+            {"countedQty": 19.0},
+            token=tok1,
+        )
+        self.assertEqual(st_same, 409)
+        self.assertEqual(same_err["code"], "RECOUNT_SAME_OPERATOR")
+
+        # 6. Оператор 2 выполняет контрольный пересчёт -> фактическое кол-во = 19, флаг снят
+        st_rc2, rc2_doc = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_id}/lines/INV-L1/recount",
+            {"countedQty": 19.0},
+            token=tok2,
+        )
+        self.assertEqual(st_rc2, 200)
+        l1_after = next(l for l in rc2_doc["lines"] if l["lineId"] == "INV-L1")
+        self.assertFalse(l1_after["recountRequired"])
+        self.assertEqual(l1_after["actualQty"], 19.0)
+        self.assertEqual(l1_after["recountBy"], op2_id)
+        self.assertNotEqual(op1_id, op2_id)
+
+        # 7. Завершаем инвентаризацию и проверяем deltaQty (-1.0) и recountBy в комит-пакете 1С
+        st_done, done = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_id}/complete",
+            {"acceptDiscrepancies": True, "comment": "Подтверждённая недостача 1 уп после Recount"},
+            token=tok2,
+        )
+        self.assertEqual(st_done, 200)
+        payload = done["onecCommitPayload"]
+        self.assertEqual(payload["docType"], "INVENTORY")
+        l1_commit = next(l for l in payload["lines"] if l["skuId"] == "SKU-001")
+        self.assertEqual(l1_commit["deltaQty"], -1.0)
+        self.assertEqual(l1_commit["recountBy"], op2_id)
+
+        # 8. Проверка ZPL-печати: локальный TCP-слушатель имитирует сетевой принтер Zebra (RAW TCP 9100)
+        received_chunks: list[bytes] = []
+        srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv_sock.bind(("127.0.0.1", 0))
+        srv_sock.listen(1)
+        printer_port = srv_sock.getsockname()[1]
+
+        def _printer_listener() -> None:
+            try:
+                srv_sock.settimeout(5.0)
+                conn, _ = srv_sock.accept()
+                with conn:
+                    while True:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        received_chunks.append(chunk)
+            finally:
+                srv_sock.close()
+
+        t_printer = threading.Thread(target=_printer_listener, daemon=True)
+        t_printer.start()
+
+        st_prt_tcp, prt_tcp = self._json(
+            "POST",
+            "/api/v1/print/label",
+            {
+                "labelType": "PRODUCT",
+                "skuId": "SKU-001",
+                "batchNumber": "B-2026-11",
+                "expiryDate": "2027-06-01",
+                "copies": 2,
+                "printerHost": "127.0.0.1",
+                "printerPort": printer_port,
+            },
+            token=tok1,
+        )
+        t_printer.join(timeout=3)
+        self.assertEqual(st_prt_tcp, 200)
+        self.assertEqual(prt_tcp["mode"], "SENT_TCP")
+        raw_zpl_received = b"".join(received_chunks).decode("utf-8")
+        self.assertTrue(raw_zpl_received.startswith("^XA"))
+        self.assertIn("^CI28", raw_zpl_received)
+        self.assertIn("^PQ2", raw_zpl_received)
+        self.assertIn("^XZ", raw_zpl_received)
+
+        # 9. Проверка CLIENT_ZPL режима для мобильного Bluetooth-принтера (этикетка палеты)
+        st_prt_bt, prt_bt = self._json(
+            "POST",
+            "/api/v1/print/label",
+            {
+                "labelType": "PALLET",
+                "containerId": "PALLET-99",
+                "docNumber": "ИНВ-E2E-001",
+                "counterparty": "Зона A",
+                "copies": 1,
+            },
+            token=tok1,
+        )
+        self.assertEqual(st_prt_bt, 200)
+        self.assertEqual(prt_bt["mode"], "CLIENT_ZPL")
+        self.assertIn("PALLET-99", prt_bt["zpl"])
+        self.assertIn("^BQN", prt_bt["zpl"])
+
+        # 10. Проверяем, что оба задания печати попали в журнал print-jobs
+        st_jobs, jobs = self._json("GET", "/api/v1/admin/print-jobs")
+        self.assertEqual(st_jobs, 200)
+        self.assertGreaterEqual(len(jobs["printJobs"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

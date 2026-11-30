@@ -128,6 +128,12 @@ class MainActivity : ComponentActivity() {
                             onConfirmSeries = viewModel::confirmSeriesPrompt,
                             onCancelSeries = viewModel::cancelSeriesPrompt,
                             onReportShortage = viewModel::reportShortage,
+                            onOpenRecount = viewModel::openRecountPrompt,
+                            onConfirmRecount = viewModel::confirmRecount,
+                            onDismissRecount = viewModel::dismissRecountPrompt,
+                            onPrintProductZpl = viewModel::printProductZpl,
+                            onPrintPalletZpl = viewModel::printPalletZpl,
+                            onDismissZpl = viewModel::dismissZplPreview,
                             onComplete = viewModel::completeActiveDocument,
                             onDismissDiscrepancies = viewModel::dismissDiscrepanciesDialog,
                         )
@@ -417,7 +423,11 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val titlePrefix = if (doc.docType == "SHIPPING") "Отгрузка" else "Приёмка"
+                val titlePrefix = when (doc.docType) {
+                    "SHIPPING" -> "Отгрузка"
+                    "INVENTORY" -> if (doc.blindCount) "Инвентаризация (BLIND)" else "Инвентаризация"
+                    else -> "Приёмка"
+                }
                 Text("$titlePrefix ${doc.docNumber}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(doc.status, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
@@ -440,6 +450,12 @@ private fun ReceivingScreen(
     onConfirmSeries: (batch: String?, expiry: String?) -> Unit,
     onCancelSeries: () -> Unit,
     onReportShortage: (lineId: String) -> Unit,
+    onOpenRecount: (DocumentLineWithProduct) -> Unit,
+    onConfirmRecount: (Double) -> Unit,
+    onDismissRecount: () -> Unit,
+    onPrintProductZpl: (DocumentLineWithProduct) -> Unit,
+    onPrintPalletZpl: () -> Unit,
+    onDismissZpl: () -> Unit,
     onComplete: (acceptDiscrepancies: Boolean, comment: String) -> Unit,
     onDismissDiscrepancies: () -> Unit,
 ) {
@@ -447,6 +463,51 @@ private fun ReceivingScreen(
     var manualBarcode by remember { mutableStateOf("") }
     var manualQty by remember { mutableStateOf("1") }
     var discrepancyComment by remember { mutableStateOf("") }
+
+    state.phase4Overlay.recountPrompt?.let { rp ->
+        var recountInput by remember(rp) { mutableStateOf(rp.currentActual.toString()) }
+        AlertDialog(
+            onDismissRequest = onDismissRecount,
+            title = { Text("Контрольный пересчёт (Recount)") },
+            text = {
+                Column {
+                    Text(rp.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = recountInput,
+                        onValueChange = { recountInput = it },
+                        label = { Text("Фактическое количество") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { recountInput.toDoubleOrNull()?.let(onConfirmRecount) }) {
+                    Text("Сохранить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRecount) { Text("Отмена") }
+            },
+        )
+    }
+
+    state.phase4Overlay.zplPreviewText?.let { zplText ->
+        AlertDialog(
+            onDismissRequest = onDismissZpl,
+            title = { Text(state.phase4Overlay.zplPreviewTitle ?: "Этикетка ZPL") },
+            text = {
+                Text(zplText, style = MaterialTheme.typography.labelSmall)
+            },
+            confirmButton = {
+                Button(onClick = onDismissZpl) { Text("Готово") }
+            },
+        )
+    }
 
     state.pendingSeriesPrompt?.let { prompt ->
         var batch by remember(prompt) { mutableStateOf(prompt.parsed.batchNumber ?: "B-2026-11") }
@@ -547,8 +608,13 @@ private fun ReceivingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(onClick = onBack) { Text("← Список") }
+                    val headerPrefix = when (doc.docType) {
+                        "SHIPPING" -> "Отгрузка"
+                        "INVENTORY" -> "Инв."
+                        else -> "Приёмка"
+                    }
                     Text(
-                        "${if (doc.docType == "SHIPPING") "Отгрузка" else "Приёмка"} ${doc.docNumber}",
+                        "$headerPrefix ${doc.docNumber}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -577,16 +643,28 @@ private fun ReceivingScreen(
                 Spacer(Modifier.height(10.dp))
             }
 
-            // Палета / тарное место (для раздельной оффлайн-приёмки)
-            OutlinedTextField(
-                value = state.activeContainerId,
-                onValueChange = onContainerChanged,
-                label = { Text("Палета / тара (опционально, напр. PALLET-01)") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { onInputFocusChanged(it.isFocused) },
-            )
+            // Палета / тарное место + печать ZPL этикетки палеты
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = state.activeContainerId,
+                    onValueChange = onContainerChanged,
+                    label = { Text("Палета / тара (напр. PALLET-01)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                )
+                Spacer(Modifier.width(6.dp))
+                OutlinedButton(
+                    onClick = onPrintPalletZpl,
+                    modifier = Modifier.height(54.dp),
+                ) {
+                    Text("ZPL")
+                }
+            }
             Spacer(Modifier.height(6.dp))
 
             // Поле ручного ввода ШК (физическая или экранная клавиатура) + количество + отмена
@@ -650,6 +728,8 @@ private fun ReceivingScreen(
                         mediaBaseUrl = state.mdmConfig.apiBaseUrl,
                         onDecrement = { onManualBarcodeSubmit(line.article, -1.0) },
                         onReportShortage = { onReportShortage(line.lineId) },
+                        onOpenRecount = { onOpenRecount(line) },
+                        onPrintZpl = { onPrintProductZpl(line) },
                     )
                 }
             }
@@ -714,10 +794,14 @@ private fun DocumentLineRow(
     mediaBaseUrl: String,
     onDecrement: () -> Unit,
     onReportShortage: () -> Unit,
+    onOpenRecount: () -> Unit,
+    onPrintZpl: () -> Unit,
 ) {
-    val progress = if (line.plannedQty > 0.0) {
-        (line.actualQty / line.plannedQty).toFloat().coerceIn(0f, 1f)
-    } else 1f
+    val progress = when {
+        line.plannedQtyHidden -> if (line.actualQty > 0.0) 1f else 0f
+        line.plannedQty > 0.0 -> (line.actualQty / line.plannedQty).toFloat().coerceIn(0f, 1f)
+        else -> 1f
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -744,14 +828,29 @@ private fun DocumentLineRow(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
+                val qtyText = if (line.plannedQtyHidden) {
+                    "Факт: ${line.actualQty} ${line.baseUnit} (слепой)"
+                } else {
+                    "Факт: ${line.actualQty} / План: ${line.plannedQty} ${line.baseUnit}"
+                }
+                val suffix = when {
+                    line.recountRequired -> " [RECOUNT]"
+                    line.conflictState != "NONE" -> " [${line.conflictState}]"
+                    else -> ""
+                }
                 Text(
-                    "Факт: ${line.actualQty} / План: ${line.plannedQty} ${line.baseUnit}" +
-                        if (line.conflictState != "NONE") " [${line.conflictState}]" else "",
+                    qtyText + suffix,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                 )
-                if (isShipping && line.actualQty < line.plannedQty) {
-                    TextButton(onClick = onReportShortage) { Text("Нет в ячейке") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (line.recountRequired) {
+                        TextButton(onClick = onOpenRecount) { Text("Пересчитать") }
+                    }
+                    if (isShipping && !line.plannedQtyHidden && line.actualQty < line.plannedQty) {
+                        TextButton(onClick = onReportShortage) { Text("Нет в ячейке") }
+                    }
+                    TextButton(onClick = onPrintZpl) { Text("ZPL") }
                 }
             }
             if (line.actualQty > 0.0) {

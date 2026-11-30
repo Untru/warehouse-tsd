@@ -171,6 +171,7 @@ class WarehouseStore:
                     allow_unexpected_sku INTEGER NOT NULL DEFAULT 1,
                     allow_over_receipt INTEGER NOT NULL DEFAULT 0,
                     require_cell_scan INTEGER NOT NULL DEFAULT 0,
+                    blind_count INTEGER NOT NULL DEFAULT 0,
                     external_1c_ref TEXT,
                     version INTEGER NOT NULL DEFAULT 1,
                     updated_cursor INTEGER NOT NULL,
@@ -197,6 +198,10 @@ class WarehouseStore:
                     route_order INTEGER NOT NULL DEFAULT 0,
                     expected_expiry_date TEXT,
                     shortage_reported INTEGER NOT NULL DEFAULT 0,
+                    recount_required INTEGER NOT NULL DEFAULT 0,
+                    recount_qty REAL,
+                    recount_by TEXT,
+                    first_counted_by TEXT,
                     planned_qty REAL NOT NULL DEFAULT 0.0,
                     actual_qty REAL NOT NULL DEFAULT 0.0,
                     conflict_state TEXT NOT NULL DEFAULT 'NONE'
@@ -279,9 +284,20 @@ class WarehouseStore:
                     log_text TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS print_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    operator_id TEXT,
+                    label_type TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    copies INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL,
+                    zpl_text TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
-            # Безопасная миграция существующих БД v1 -> v2 -> v3
+            # Безопасная миграция существующих БД v1 -> v4
             self._ensure_column(conn, "products", "series_policy", "TEXT NOT NULL DEFAULT 'NONE'")
             self._ensure_column(conn, "barcodes", "characteristic_id", "TEXT")
             self._ensure_column(conn, "barcodes", "package_id", "TEXT")
@@ -292,9 +308,14 @@ class WarehouseStore:
             self._ensure_column(conn, "scan_events", "package_qty", "REAL")
             self._ensure_column(conn, "scan_events", "container_id", "TEXT")
             self._ensure_column(conn, "warehouse_documents", "require_cell_scan", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "warehouse_documents", "blind_count", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "document_lines", "route_order", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "document_lines", "expected_expiry_date", "TEXT")
             self._ensure_column(conn, "document_lines", "shortage_reported", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "document_lines", "recount_required", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "document_lines", "recount_qty", "REAL")
+            self._ensure_column(conn, "document_lines", "recount_by", "TEXT")
+            self._ensure_column(conn, "document_lines", "first_counted_by", "TEXT")
             self._ensure_column(conn, "onec_commits", "delivery_status", "TEXT NOT NULL DEFAULT 'LOCAL_ONLY'")
             self._ensure_column(conn, "onec_commits", "attempts", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "onec_commits", "last_error", "TEXT")
@@ -465,6 +486,24 @@ class WarehouseStore:
                         "expectedExpiryDate": "2027-06-01",
                         "plannedQty": 6.0,
                     },
+                ],
+            }
+        )
+
+        # Демо-документ слепой инвентаризации (Фаза 4: blindCount + two-person recount)
+        self.import_receiving_document(
+            {
+                "docId": "DOC-INV-0042",
+                "docNumber": "ИНВ-0000042",
+                "docType": "INVENTORY",
+                "warehouseId": self.default_warehouse_id,
+                "counterpartyName": "Инвентаризация зоны A/C",
+                "allowUnexpectedSku": True,
+                "allowOverReceipt": True,
+                "blindCount": True,
+                "lines": [
+                    {"lineId": "I-1", "skuId": "SKU-001", "expectedCellId": "A-01-02-01", "routeOrder": 1, "plannedQty": 20.0},
+                    {"lineId": "I-2", "skuId": "SKU-003", "expectedCellId": "C-02-04-02", "routeOrder": 2, "plannedQty": 12.0},
                 ],
             }
         )
@@ -904,8 +943,9 @@ class WarehouseStore:
         doc_type = str(payload.get("docType") or "RECEIVING").strip().upper()
         counterparty = str(payload.get("counterpartyName") or "Поставщик").strip()
         allow_unexpected = bool(payload.get("allowUnexpectedSku", doc_type != "SHIPPING"))
-        allow_over = bool(payload.get("allowOverReceipt", False))
+        allow_over = bool(payload.get("allowOverReceipt", doc_type == "INVENTORY"))
         require_cell_scan = bool(payload.get("requireCellScan", False))
+        blind_count = bool(payload.get("blindCount", False))
 
         for line in lines:
             sku_id = str(line.get("skuId") or "").strip()
@@ -979,8 +1019,8 @@ class WarehouseStore:
                 """
                 INSERT INTO warehouse_documents
                 (doc_id, warehouse_id, doc_number, doc_type, status, counterparty_name,
-                 allow_unexpected_sku, allow_over_receipt, require_cell_scan, version, updated_cursor, created_at)
-                VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?, ?, 1, ?, ?)
+                 allow_unexpected_sku, allow_over_receipt, require_cell_scan, blind_count, version, updated_cursor, created_at)
+                VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?, ?, ?, 1, ?, ?)
                 ON CONFLICT(doc_id) DO UPDATE SET
                     doc_number = excluded.doc_number,
                     doc_type = excluded.doc_type,
@@ -988,6 +1028,7 @@ class WarehouseStore:
                     allow_unexpected_sku = excluded.allow_unexpected_sku,
                     allow_over_receipt = excluded.allow_over_receipt,
                     require_cell_scan = excluded.require_cell_scan,
+                    blind_count = excluded.blind_count,
                     version = warehouse_documents.version + 1,
                     updated_cursor = excluded.updated_cursor
                 """,
@@ -1000,6 +1041,7 @@ class WarehouseStore:
                     int(allow_unexpected),
                     int(allow_over),
                     int(require_cell_scan),
+                    int(blind_count),
                     cursor,
                     utc_now_iso(),
                 ),
@@ -1039,7 +1081,7 @@ class WarehouseStore:
                 )
         return self.get_document_detail(doc_id)
 
-    def list_documents(self, warehouse_id: str | None = None) -> list[dict[str, Any]]:
+    def list_documents(self, warehouse_id: str | None = None, mask_blind: bool = False) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:
             if warehouse_id:
                 rows = conn.execute(
@@ -1048,13 +1090,13 @@ class WarehouseStore:
                 ).fetchall()
             else:
                 rows = conn.execute("SELECT doc_id FROM warehouse_documents ORDER BY created_at DESC").fetchall()
-            return [self._build_document_dto(conn, r["doc_id"]) for r in rows]
+            return [self._build_document_dto(conn, r["doc_id"], mask_blind=mask_blind) for r in rows]
 
-    def get_document_detail(self, doc_id: str) -> dict[str, Any]:
+    def get_document_detail(self, doc_id: str, mask_blind: bool = False) -> dict[str, Any]:
         with self._lock, self._connect() as conn:
-            return self._build_document_dto(conn, doc_id)
+            return self._build_document_dto(conn, doc_id, mask_blind=mask_blind)
 
-    def _build_document_dto(self, conn: sqlite3.Connection, doc_id: str) -> dict[str, Any]:
+    def _build_document_dto(self, conn: sqlite3.Connection, doc_id: str, mask_blind: bool = False) -> dict[str, Any]:
         doc = conn.execute("SELECT * FROM warehouse_documents WHERE doc_id = ?", (doc_id,)).fetchone()
         if not doc:
             raise DomainError(404, "DOC_NOT_FOUND", f"Документ {doc_id} не найден")
@@ -1148,6 +1190,7 @@ class WarehouseStore:
             "allowUnexpectedSku": bool(doc["allow_unexpected_sku"]),
             "allowOverReceipt": bool(doc["allow_over_receipt"]),
             "requireCellScan": bool(doc["require_cell_scan"]),
+            "blindCount": bool(doc["blind_count"]),
             "external1cRef": doc["external_1c_ref"],
             "version": int(doc["version"]),
             "completedBy": doc["completed_by"],
@@ -1166,7 +1209,16 @@ class WarehouseStore:
                 for p in participants
             ],
             "lines": [
-                self._line_dto(l, op_by_dim, op_names_by_dim, series_by_dim, pkg_by_dim, container_by_dim, cis_by_dim)
+                self._line_dto(
+                    l,
+                    op_by_dim,
+                    op_names_by_dim,
+                    series_by_dim,
+                    pkg_by_dim,
+                    container_by_dim,
+                    cis_by_dim,
+                    hide_plan=bool(mask_blind and bool(doc["blind_count"]) and doc["status"] != "COMPLETED"),
+                )
                 for l in lines
             ],
         }
@@ -1180,6 +1232,7 @@ class WarehouseStore:
         pkg_by_dim: dict[tuple[str, str], dict[str, dict[str, Any]]],
         container_by_dim: dict[tuple[str, str], dict[str, float]],
         cis_by_dim: dict[tuple[str, str], dict[str, float]],
+        hide_plan: bool = False,
     ) -> dict[str, Any]:
         dim = (l["sku_id"], l["characteristic_id"] or "")
         return {
@@ -1196,7 +1249,11 @@ class WarehouseStore:
             "routeOrder": int(l["route_order"] or 0),
             "expectedExpiryDate": l["expected_expiry_date"],
             "shortageReported": bool(l["shortage_reported"]),
-            "plannedQty": round(float(l["planned_qty"]), 3),
+            "recountRequired": bool(l["recount_required"]),
+            "recountQty": float(l["recount_qty"]) if l["recount_qty"] is not None else None,
+            "recountBy": l["recount_by"],
+            "plannedQty": None if hide_plan else round(float(l["planned_qty"]), 3),
+            "plannedQtyHidden": hide_plan,
             "actualQty": round(float(l["actual_qty"]), 3),
             "conflictState": l["conflict_state"],
             "operatorBreakdown": {k: v for k, v in op_by_dim.get(dim, {}).items() if v != 0.0},
@@ -1236,7 +1293,7 @@ class WarehouseStore:
                 )
             else:
                 conn.execute("UPDATE warehouse_documents SET updated_cursor = ? WHERE doc_id = ?", (cursor, doc_id))
-            return self._build_document_dto(conn, doc_id)
+            return self._build_document_dto(conn, doc_id, mask_blind=True)
 
     def touch_operator_presence(self, operator_id: str, doc_id: str | None = None, timestamp_iso: str | None = None) -> None:
         ts = timestamp_iso or utc_now_iso()
@@ -1524,8 +1581,13 @@ class WarehouseStore:
                         ack_msg = None
 
                     conn.execute(
-                        "UPDATE document_lines SET actual_qty = ?, conflict_state = ?, shortage_reported = 0 WHERE line_id = ?",
-                        (new_actual, conflict_state, line["line_id"]),
+                        """
+                        UPDATE document_lines
+                        SET actual_qty = ?, conflict_state = ?, shortage_reported = 0,
+                            first_counted_by = COALESCE(first_counted_by, ?)
+                        WHERE line_id = ?
+                        """,
+                        (new_actual, conflict_state, operator_id, line["line_id"]),
                     )
 
                 conn.execute(
@@ -1552,7 +1614,7 @@ class WarehouseStore:
                 acks.append({"eventId": event_id, "status": proc_state, "message": ack_msg})
                 touched_doc_ids.add(doc_id)
 
-            updated_docs = [self._build_document_dto(conn, d_id) for d_id in sorted(touched_doc_ids)]
+            updated_docs = [self._build_document_dto(conn, d_id, mask_blind=True) for d_id in sorted(touched_doc_ids)]
 
         return {"acks": acks, "updatedDocuments": updated_docs}
 
@@ -1612,7 +1674,12 @@ class WarehouseStore:
             for l in doc_before["lines"]:
                 planned = float(l["plannedQty"])
                 actual = float(l["actualQty"])
-                if l["conflictState"] != "NONE" or abs(planned - actual) > 1e-6:
+                if l["recountRequired"] or l["conflictState"] != "NONE" or abs(planned - actual) > 1e-6:
+                    c_state = (
+                        "RECOUNT_REQUIRED"
+                        if l["recountRequired"]
+                        else (l["conflictState"] if l["conflictState"] != "NONE" else "SHORTAGE")
+                    )
                     discrepancies.append(
                         {
                             "skuId": l["skuId"],
@@ -1622,7 +1689,7 @@ class WarehouseStore:
                             "productName": l["productName"],
                             "plannedQty": planned,
                             "actualQty": actual,
-                            "conflictState": l["conflictState"] if l["conflictState"] != "NONE" else "SHORTAGE",
+                            "conflictState": c_state,
                         }
                     )
 
@@ -1687,6 +1754,8 @@ class WarehouseStore:
                         "cellId": l["expectedCellId"],
                         "plannedQty": l["plannedQty"],
                         "actualQty": l["actualQty"],
+                        "deltaQty": round(float(l["actualQty"]) - float(l["plannedQty"]), 3),
+                        "recountBy": l["recountBy"],
                         "conflictState": l["conflictState"],
                         "seriesBreakdown": l["seriesBreakdown"],
                         "packageBreakdown": l["packageBreakdown"],
@@ -1829,7 +1898,7 @@ class WarehouseStore:
                     }
                     for o in operators
                 ],
-                "documents": [self._build_document_dto(conn, d["doc_id"]) for d in doc_rows],
+                "documents": [self._build_document_dto(conn, d["doc_id"], mask_blind=True) for d in doc_rows],
             }
 
     # --- Audit & 1C Commit Logs ---
@@ -2158,3 +2227,143 @@ class WarehouseStore:
                 for r in stock_rows
             ],
         }
+
+    # --- Phase 4: Blind Inventory Recount & ZPL Print Jobs ---
+
+    def request_recount(self, doc_id: str) -> dict[str, Any]:
+        """Помечает все строки с расхождением план/факт для обязательного пересчёта вторым сотрудником."""
+        with self._lock, self._connect() as conn:
+            doc = conn.execute("SELECT * FROM warehouse_documents WHERE doc_id = ?", (doc_id,)).fetchone()
+            if not doc:
+                raise DomainError(404, "DOC_NOT_FOUND", f"Документ {doc_id} не найден")
+            if doc["status"] in ("COMPLETED", "CANCELLED"):
+                raise DomainError(409, "DOC_CLOSED", "Документ уже завершён")
+
+            lines = conn.execute("SELECT * FROM document_lines WHERE doc_id = ?", (doc_id,)).fetchall()
+            marked = 0
+            for l in lines:
+                if abs(float(l["actual_qty"]) - float(l["planned_qty"])) > 1e-6 or l["conflict_state"] != "NONE":
+                    conn.execute(
+                        "UPDATE document_lines SET recount_required = 1 WHERE line_id = ?",
+                        (l["line_id"],),
+                    )
+                    marked += 1
+
+            cursor = self._next_cursor(conn)
+            conn.execute(
+                "UPDATE warehouse_documents SET version = version + 1, updated_cursor = ? WHERE doc_id = ?",
+                (cursor, doc_id),
+            )
+            dto = self._build_document_dto(conn, doc_id, mask_blind=False)
+            dto["recountMarkedCount"] = marked
+            return dto
+
+    def submit_line_recount(
+        self,
+        doc_id: str,
+        line_id: str,
+        operator_id: str,
+        counted_qty: float,
+        allow_same_operator: bool = False,
+    ) -> dict[str, Any]:
+        """Фиксирует контрольный пересчёт строки (Recount) другим оператором."""
+        qty = round(float(counted_qty), 3)
+        if qty < 0:
+            raise DomainError(400, "INVALID_QTY", "Количество пересчёта не может быть отрицательным")
+
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            doc = conn.execute("SELECT * FROM warehouse_documents WHERE doc_id = ?", (doc_id,)).fetchone()
+            if not doc:
+                raise DomainError(404, "DOC_NOT_FOUND", f"Документ {doc_id} не найден")
+            if doc["status"] in ("COMPLETED", "CANCELLED"):
+                raise DomainError(409, "DOC_CLOSED", "Документ уже завершён")
+
+            line = conn.execute(
+                "SELECT * FROM document_lines WHERE doc_id = ? AND line_id = ?",
+                (doc_id, line_id),
+            ).fetchone()
+            if not line:
+                raise DomainError(404, "LINE_NOT_FOUND", f"Строка {line_id} не найдена в документе {doc_id}")
+
+            first_by = line["first_counted_by"]
+            if first_by and first_by == operator_id and not allow_same_operator:
+                raise DomainError(
+                    409,
+                    "RECOUNT_SAME_OPERATOR",
+                    "Пересчёт расхождения (Recount) должен выполнять другой сотрудник",
+                )
+
+            conn.execute(
+                """
+                UPDATE document_lines
+                SET actual_qty = ?, recount_qty = ?, recount_by = ?, recount_required = 0,
+                    conflict_state = 'NONE', shortage_reported = 0
+                WHERE line_id = ?
+                """,
+                (qty, qty, operator_id, line_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO document_participants (doc_id, operator_id, joined_at, last_seen_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(doc_id, operator_id) DO UPDATE SET last_seen_at = excluded.last_seen_at
+                """,
+                (doc_id, operator_id, now, now),
+            )
+            cursor = self._next_cursor(conn)
+            new_status = "IN_PROGRESS" if doc["status"] == "NEW" else doc["status"]
+            conn.execute(
+                "UPDATE warehouse_documents SET status = ?, version = version + 1, updated_cursor = ? WHERE doc_id = ?",
+                (new_status, cursor, doc_id),
+            )
+            return self._build_document_dto(conn, doc_id, mask_blind=True)
+
+    def record_print_job(
+        self,
+        operator_id: str | None,
+        label_type: str,
+        target: str,
+        copies: int,
+        status: str,
+        zpl_text: str,
+    ) -> dict[str, Any]:
+        job_id = f"PRT-{uuid.uuid4().hex[:8].upper()}"
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO print_jobs (job_id, operator_id, label_type, target, copies, status, zpl_text, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (job_id, operator_id, label_type, target, int(copies), status, zpl_text, now),
+            )
+        return {
+            "jobId": job_id,
+            "operatorId": operator_id,
+            "labelType": label_type,
+            "target": target,
+            "copies": int(copies),
+            "status": status,
+            "createdAt": now,
+        }
+
+    def list_print_jobs(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM print_jobs ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [
+                {
+                    "jobId": r["job_id"],
+                    "operatorId": r["operator_id"],
+                    "labelType": r["label_type"],
+                    "target": r["target"],
+                    "copies": int(r["copies"]),
+                    "status": r["status"],
+                    "zplPreview": r["zpl_text"][:240],
+                    "createdAt": r["created_at"],
+                }
+                for r in rows
+            ]

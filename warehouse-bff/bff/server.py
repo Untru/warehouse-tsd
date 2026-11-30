@@ -17,6 +17,12 @@ from .media import MediaStore
 from .onec_sync import OneCSyncWorker
 from .security import create_jwt, verify_jwt
 from .sse import EventBroker
+from .zpl import (
+    build_pallet_label_zpl,
+    build_product_label_zpl,
+    build_shipping_box_label_zpl,
+    send_zpl_tcp,
+)
 
 
 class WarehouseBffServer(ThreadingHTTPServer):
@@ -228,7 +234,7 @@ class BffRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/docs":
             device, _ = self._require_auth()
             wh = qs.get("warehouseId", [device["warehouse_id"]])[0]
-            self._send_json(200, {"documents": self.server.store.list_documents(wh)})
+            self._send_json(200, {"documents": self.server.store.list_documents(wh, mask_blind=True)})
             return
 
         if path.startswith("/api/v1/docs/"):
@@ -236,7 +242,7 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             if len(parts) == 5:
                 self._require_auth()
                 doc_id = unquote(parts[4])
-                self._send_json(200, self.server.store.get_document_detail(doc_id))
+                self._send_json(200, self.server.store.get_document_detail(doc_id, mask_blind=True))
                 return
 
         # Admin API endpoints
@@ -255,8 +261,13 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                     "recentEvents": self.server.store.list_scan_events(limit=60),
                     "onecCommits": self.server.store.list_onec_commits(limit=20),
                     "deviceLogs": self.server.store.list_device_logs(limit=15),
+                    "printJobs": self.server.store.list_print_jobs(limit=20),
                 },
             )
+            return
+
+        if path == "/api/v1/admin/print-jobs":
+            self._send_json(200, {"printJobs": self.server.store.list_print_jobs(limit=50)})
             return
 
         if path == "/api/v1/admin/diagnostics/logs":
@@ -512,6 +523,129 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                 self.server.broker.publish("catalog_updated", {"entity": "image", "skuId": sku_id})
                 self._send_json(200, prod)
                 return
+
+        if path.startswith("/api/v1/docs/") and path.endswith("/request-recount"):
+            # POST /api/v1/docs/{docId}/request-recount
+            parts = path.split("/")
+            if len(parts) == 6:
+                doc_id = unquote(parts[4])
+                doc = self.server.store.request_recount(doc_id)
+                self.server.broker.publish("document_updated", {"docId": doc_id, "version": doc["version"]})
+                self._send_json(200, doc)
+                return
+
+        if path.startswith("/api/v1/docs/") and path.endswith("/recount"):
+            # POST /api/v1/docs/{docId}/lines/{lineId}/recount
+            parts = path.split("/")
+            if len(parts) == 8 and parts[5] == "lines":
+                _, op = self._require_auth()
+                doc_id = unquote(parts[4])
+                line_id = unquote(parts[6])
+                body = self._read_json()
+                if "countedQty" not in body:
+                    raise DomainError(400, "MISSING_COUNTED_QTY", "Укажите фактическое количество пересчёта (countedQty)")
+                doc = self.server.store.submit_line_recount(
+                    doc_id=doc_id,
+                    line_id=line_id,
+                    operator_id=op["operatorId"],
+                    counted_qty=float(body["countedQty"]),
+                    allow_same_operator=bool(body.get("allowSameOperator", False)),
+                )
+                self.server.broker.publish("document_updated", {"docId": doc_id, "version": doc["version"]})
+                self._send_json(200, doc)
+                return
+
+        if path == "/api/v1/print/label":
+            operator_id = "ADMIN"
+            if self.headers.get("Authorization", "").startswith("Bearer "):
+                _, op = self._require_auth()
+                operator_id = op["operatorId"]
+            body = self._read_json()
+            label_type = str(body.get("labelType") or "PRODUCT").strip().upper()
+            copies = max(1, min(50, int(body.get("copies", 1))))
+
+            if label_type == "PRODUCT":
+                name = str(body.get("name") or "").strip()
+                article = str(body.get("article") or "").strip()
+                barcode = str(body.get("barcode") or "").strip()
+                characteristic = body.get("characteristic")
+                sku_id = str(body.get("skuId") or "").strip()
+                if sku_id:
+                    prod = self.server.store.get_product(sku_id)
+                    if not name:
+                        name = prod["name"]
+                    if not article:
+                        article = prod["article"]
+                    if not barcode:
+                        bcs = prod.get("barcodes") or []
+                        barcode = bcs[0]["barcode"] if bcs else prod["article"]
+                if not name and not barcode:
+                    raise DomainError(400, "INVALID_LABEL", "Укажите skuId или name/barcode для этикетки товара")
+                zpl_text = build_product_label_zpl(
+                    name=name or article or barcode,
+                    article=article or sku_id or "-",
+                    barcode=barcode or article or sku_id,
+                    characteristic=characteristic,
+                    batch_number=body.get("batchNumber"),
+                    expiry_date=body.get("expiryDate"),
+                    copies=copies,
+                )
+            elif label_type == "PALLET":
+                container_id = str(body.get("containerId") or "PAL-001").strip()
+                doc_number = str(body.get("docNumber") or "-").strip()
+                zpl_text = build_pallet_label_zpl(
+                    container_id=container_id,
+                    doc_number=doc_number,
+                    counterparty=str(body.get("counterparty") or ""),
+                    items_summary=str(body.get("itemsSummary") or ""),
+                    copies=copies,
+                )
+            elif label_type == "SHIPPING_BOX":
+                doc_number = str(body.get("docNumber") or "-").strip()
+                zpl_text = build_shipping_box_label_zpl(
+                    doc_number=doc_number,
+                    counterparty=str(body.get("counterparty") or ""),
+                    box_index=int(body.get("boxIndex", 1)),
+                    total_boxes=int(body.get("totalBoxes", 1)),
+                    copies=copies,
+                )
+            else:
+                raise DomainError(400, "INVALID_LABEL_TYPE", f"Неподдерживаемый тип этикетки: {label_type}")
+
+            printer_host = str(body.get("printerHost") or "").strip()
+            printer_port = int(body.get("printerPort", 9100))
+            tcp_res = None
+            if printer_host:
+                try:
+                    tcp_res = send_zpl_tcp(zpl_text, printer_host, printer_port)
+                except OSError as exc:
+                    raise DomainError(502, "PRINTER_UNREACHABLE", f"Не удалось отправить ZPL на {printer_host}:{printer_port}: {exc}") from exc
+                status = "SENT_TCP"
+                target = f"{printer_host}:{printer_port}"
+            else:
+                status = "CLIENT_ZPL"
+                target = "MOBILE_BT_OR_PREVIEW"
+
+            job = self.server.store.record_print_job(
+                operator_id=operator_id,
+                label_type=label_type,
+                target=target,
+                copies=copies,
+                status=status,
+                zpl_text=zpl_text,
+            )
+            self._send_json(
+                200,
+                {
+                    "jobId": job["jobId"],
+                    "mode": status,
+                    "labelType": label_type,
+                    "copies": copies,
+                    "zpl": zpl_text,
+                    "tcpResult": tcp_res,
+                },
+            )
+            return
 
         if path.startswith("/api/v1/docs/") and path.endswith("/report-shortage"):
             # POST /api/v1/docs/{docId}/lines/{lineId}/report-shortage

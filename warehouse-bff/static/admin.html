@@ -90,14 +90,16 @@
             <select id="f-doc-type">
               <option value="RECEIVING">Приёмка (RECEIVING)</option>
               <option value="SHIPPING">Отгрузка / Отборка (SHIPPING)</option>
+              <option value="INVENTORY">Инвентаризация (INVENTORY)</option>
             </select>
           </div>
-          <div><label>Номер документа</label><input id="f-doc-num" placeholder="ПР-0001483 / ОТГ-0000316" /></div>
-          <div><label>Контрагент</label><input id="f-doc-cp" value="ООО СкладПоставка" /></div>
+          <div><label>Номер документа</label><input id="f-doc-num" placeholder="ПР-0001483 / ОТГ-0000316 / ИНВ-0000043" /></div>
+          <div><label>Контрагент / Зона</label><input id="f-doc-cp" value="ООО СкладПоставка" /></div>
         </div>
         <div class="row" style="margin-top:8px">
           <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-allow-unexp" checked style="width:auto" /> Разрешить пересорт</label>
           <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-allow-over" style="width:auto" /> Разрешить излишек без конфликта</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-blind-count" style="width:auto" /> Слепой пересчёт (скрыть план на ТСД)</label>
         </div>
         <label style="margin-top:14px">Строки накладной (Товар / План / Ячейка)</label>
         <div id="builder-lines"></div>
@@ -249,8 +251,26 @@
         <tbody id="events-tbody"></tbody>
       </table>
     </div>
+
+    <div class="card">
+      <h2>Журнал печати ZPL-этикеток</h2>
+      <table>
+        <thead><tr><th>Время</th><th>Job ID</th><th>Тип</th><th>Назначение</th><th>Копий</th><th>Статус</th></tr></thead>
+        <tbody id="print-jobs-tbody"></tbody>
+      </table>
+    </div>
   </section>
 </main>
+
+<div id="zpl-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);align-items:center;justify-content:center;padding:16px;z-index:110">
+  <div class="card" style="max-width:560px;width:100%;margin:0">
+    <h2 id="zpl-modal-title">ZPL-этикетка</h2>
+    <pre id="zpl-modal-code" style="max-height:280px;overflow:auto"></pre>
+    <div class="row" style="margin-top:10px">
+      <button class="btn btn-secondary" onclick="document.getElementById('zpl-modal').style.display='none'">Закрыть</button>
+    </div>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -296,6 +316,7 @@ async function loadOverview() {
     renderDevices();
     renderEvents();
     renderCommits();
+    renderPrintJobs();
     if (!document.getElementById('builder-lines').children.length) {
       addBuilderRow();
     }
@@ -326,6 +347,7 @@ function renderDocs() {
     const rowsHtml = doc.lines.map(l => {
       const lp = l.plannedQty > 0 ? Math.min(100, Math.round((l.actualQty / l.plannedQty) * 100)) : 100;
       const conf = l.conflictState !== 'NONE' ? `<span class="badge ${l.conflictState === 'CELL_SHORTAGE' ? 'b-err' : 'b-warn'}">${l.conflictState}</span>` : '';
+      const recountTag = l.recountRequired ? ' <span class="badge b-err">RECOUNT</span>' : (l.recountBy ? ` <span class="badge b-ok">Recount: ${l.recountBy}</span>` : '');
       const charTag = l.characteristicName ? ` <span class="badge b-info">${l.characteristicName}</span>` : '';
       const fefoTag = l.expectedExpiryDate ? ` <span class="badge b-warn">FEFO ≤ ${l.expectedExpiryDate}</span>` : '';
       const seriesTags = (l.seriesBreakdown || []).map(s => `<span class="badge b-ok">Партия ${s.batchNumber || '—'} / ${s.expiryDate || '—'}: ${s.qty}</span>`).join(' ');
@@ -334,7 +356,7 @@ function renderDocs() {
       const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
       return `<tr>
         <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
-        <td><b>${l.productName}</b>${charTag}${fefoTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}${l.routeOrder ? ' (маршрут #' + l.routeOrder + ')' : ''}</div><div>${seriesTags} ${palTags}</div></td>
+        <td><b>${l.productName}</b>${charTag}${fefoTag}${recountTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}${l.routeOrder ? ' (маршрут #' + l.routeOrder + ')' : ''}</div><div>${seriesTags} ${palTags}</div></td>
         <td><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${conf}
           <div class="progress"><div style="width:${lp}%"></div></div>
         </td>
@@ -342,16 +364,21 @@ function renderDocs() {
       </tr>`;
     }).join('');
 
-    const docLabel = doc.docType === 'SHIPPING' ? 'Отгрузка' : 'Приёмка';
+    const docLabel = doc.docType === 'SHIPPING' ? 'Отгрузка' : (doc.docType === 'INVENTORY' ? 'Инвентаризация' : 'Приёмка');
+    const blindBadge = doc.blindCount ? '<span class="badge b-warn">BLIND</span>' : '';
+    const recountBtn = doc.docType === 'INVENTORY' && doc.status !== 'COMPLETED'
+      ? `<button class="btn btn-secondary btn-sm" onclick="requestRecount('${doc.docId}')">Назначить Recount</button> ` : '';
+    const safeCp = (doc.counterpartyName || '').replace(/'/g, '');
     return `<div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:8px">
         <div>
-          <b style="font-size:16px">${docLabel} ${doc.docNumber}</b> <span class="badge b-info">${doc.docType}</span> ${statusBadge(doc.status)} ${ref1c} ${quarantine}
+          <b style="font-size:16px">${docLabel} ${doc.docNumber}</b> <span class="badge b-info">${doc.docType}</span> ${blindBadge} ${statusBadge(doc.status)} ${ref1c} ${quarantine}
           <div style="font-size:13px;color:var(--muted);margin-top:3px">
-            Поставщик: ${doc.counterpartyName || '—'} • Участники: <b>${participants}</b> • Всего принято: <b>${totalFact} / ${totalPlan}</b> (${pct}%)
+            Поставщик/зона: ${doc.counterpartyName || '—'} • Участники: <b>${participants}</b> • Всего принято: <b>${totalFact} / ${totalPlan}</b> (${pct}%)
           </div>
         </div>
         <div style="flex:0;white-space:nowrap">
+          ${recountBtn}<button class="btn btn-secondary btn-sm" onclick="printPalletZpl('${doc.docNumber}', '${safeCp}')">🖨 ZPL</button>
           <a class="btn btn-primary btn-sm" href="/tsd?docId=${encodeURIComponent(doc.docId)}" target="_blank">Принимать в ТСД ↗</a>
         </div>
       </div>
@@ -389,7 +416,10 @@ function renderProducts() {
       <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
       <td><b>${p.name}</b> ${sp}<div class="mono">${p.skuId} • ${p.article} • ${p.baseUnit}</div><div style="margin-top:3px">${chars} ${pkgs}</div></td>
       <td style="font-size:12px">${bcs}</td>
-      <td><input type="file" accept="image/*" style="width:180px;font-size:12px" onchange="uploadProductImage('${p.skuId}', this)" /></td>
+      <td>
+        <input type="file" accept="image/*" style="width:165px;font-size:12px" onchange="uploadProductImage('${p.skuId}', this)" />
+        <button class="btn btn-secondary btn-sm" style="margin-top:4px" onclick="printProductZpl('${p.skuId}')">🖨 ZPL</button>
+      </td>
     </tr>`;
   }).join('');
 }
@@ -430,6 +460,58 @@ function renderCommits() {
       <pre>${JSON.stringify(c.payload, null, 2)}</pre>
     </details>`;
   }).join('');
+}
+
+function renderPrintJobs() {
+  const tb = document.getElementById('print-jobs-tbody');
+  if (!tb) return;
+  const jobs = overview.printJobs || [];
+  if (!jobs.length) {
+    tb.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">Заданий печати пока нет</td></tr>';
+    return;
+  }
+  tb.innerHTML = jobs.map(j => `<tr>
+    <td class="mono">${(j.createdAt || '').replace('T', ' ').slice(0, 19)}</td>
+    <td class="mono">${j.jobId}</td>
+    <td><span class="badge b-info">${j.labelType}</span></td>
+    <td class="mono">${j.target}</td>
+    <td>${j.copies}</td>
+    <td><span class="badge ${j.status === 'SENT_TCP' ? 'b-ok' : 'b-warn'}">${j.status}</span></td>
+  </tr>`).join('');
+}
+
+async function requestRecount(docId) {
+  try {
+    const res = await api(`/api/v1/docs/${encodeURIComponent(docId)}/request-recount`, { method: 'POST', body: '{}' });
+    toast(`Назначен пересчёт (Recount) для ${res.recountMarkedCount ?? 0} строк с расхождениями`);
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function printProductZpl(skuId) {
+  try {
+    const res = await api('/api/v1/print/label', {
+      method: 'POST',
+      body: JSON.stringify({ labelType: 'PRODUCT', skuId, copies: 1 }),
+    });
+    document.getElementById('zpl-modal-title').textContent = `ZPL этикетка товара (${skuId}) — ${res.jobId}`;
+    document.getElementById('zpl-modal-code').textContent = res.zpl;
+    document.getElementById('zpl-modal').style.display = 'flex';
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function printPalletZpl(docNumber, counterparty) {
+  try {
+    const res = await api('/api/v1/print/label', {
+      method: 'POST',
+      body: JSON.stringify({ labelType: 'PALLET', containerId: 'PAL-' + docNumber, docNumber, counterparty, copies: 1 }),
+    });
+    document.getElementById('zpl-modal-title').textContent = `ZPL палетная этикетка (${docNumber}) — ${res.jobId}`;
+    document.getElementById('zpl-modal-code').textContent = res.zpl;
+    document.getElementById('zpl-modal').style.display = 'flex';
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
 }
 
 async function syncOneCNow() {
@@ -551,7 +633,7 @@ async function submitFormReceiving() {
       expectedCellId: r.querySelector('.lb-cell').value || null,
     }));
     const docType = document.getElementById('f-doc-type').value;
-    const prefix = docType === 'SHIPPING' ? 'ОТГ-' : 'ПР-';
+    const prefix = docType === 'SHIPPING' ? 'ОТГ-' : (docType === 'INVENTORY' ? 'ИНВ-' : 'ПР-');
     const docNum = document.getElementById('f-doc-num').value.trim() || (prefix + String(Math.floor(1000 + Math.random() * 8999)));
     const doc = await api('/api/v1/admin/documents/import', {
       method: 'POST',
@@ -561,6 +643,7 @@ async function submitFormReceiving() {
         counterpartyName: document.getElementById('f-doc-cp').value,
         allowUnexpectedSku: document.getElementById('f-allow-unexp').checked,
         allowOverReceipt: document.getElementById('f-allow-over').checked,
+        blindCount: document.getElementById('f-blind-count').checked,
         lines,
       }),
     });

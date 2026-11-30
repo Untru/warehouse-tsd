@@ -97,7 +97,10 @@ data class DocumentLineDto(
     val routeOrder: Int = 0,
     val expectedExpiryDate: String? = null,
     val shortageReported: Boolean = false,
-    val plannedQty: Double = 0.0,
+    val plannedQtyHidden: Boolean = false,
+    val recountRequired: Boolean = false,
+    val recountBy: String? = null,
+    val plannedQty: Double? = null,
     val actualQty: Double = 0.0,
     val conflictState: String = "NONE",
 )
@@ -111,6 +114,7 @@ data class WarehouseDocumentDto(
     val counterpartyName: String? = null,
     val allowUnexpectedSku: Boolean = true,
     val allowOverReceipt: Boolean = false,
+    val blindCount: Boolean = false,
     val external1cRef: String? = null,
     val version: Long = 1L,
     val activeOperators: List<String> = emptyList(),
@@ -274,6 +278,32 @@ data class LookupResponseDto(
     val stockByCell: List<LookupStockByCellDto> = emptyList(),
 )
 
+@Serializable
+data class RecountRequestDto(
+    val countedQty: Double,
+)
+
+@Serializable
+data class PrintLabelRequestDto(
+    val labelType: String = "PRODUCT",
+    val skuId: String? = null,
+    val containerId: String? = null,
+    val docNumber: String? = null,
+    val counterparty: String? = null,
+    val copies: Int = 1,
+    val printerHost: String? = null,
+    val printerPort: Int = 9100,
+)
+
+@Serializable
+data class PrintLabelResponseDto(
+    val jobId: String,
+    val mode: String,
+    val labelType: String,
+    val copies: Int = 1,
+    val zpl: String,
+)
+
 interface BffApiService {
 
     @POST("auth/badge-login")
@@ -306,6 +336,16 @@ interface BffApiService {
         @Path("lineId") lineId: String,
         @Body request: ReportShortageRequestDto,
     ): WarehouseDocumentDto
+
+    @POST("docs/{docId}/lines/{lineId}/recount")
+    suspend fun submitLineRecount(
+        @Path("docId") docId: String,
+        @Path("lineId") lineId: String,
+        @Body request: RecountRequestDto,
+    ): WarehouseDocumentDto
+
+    @POST("print/label")
+    suspend fun printLabel(@Body request: PrintLabelRequestDto): PrintLabelResponseDto
 
     @POST("ops/transfer")
     suspend fun transferStock(@Body request: TransferRequestDto): TransferResponseDto

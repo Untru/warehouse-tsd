@@ -20,8 +20,10 @@ import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.core.network.DiscrepancyDto
+import com.warehouse.tsd.core.network.PrintLabelRequestDto
 import com.warehouse.tsd.core.network.SseEventStream
 import com.warehouse.tsd.core.network.StaleParticipantDto
+import com.warehouse.tsd.core.print.ZplLabelBuilder
 import com.warehouse.tsd.core.scanner.ScanEvent
 import com.warehouse.tsd.core.scanner.ScanInputRouter
 import com.warehouse.tsd.core.scanner.ScanSource
@@ -61,6 +63,18 @@ data class CompletionWarning(
     val message: String = "",
 )
 
+data class RecountPrompt(
+    val lineId: String,
+    val productName: String,
+    val currentActual: Double,
+)
+
+data class Phase4UiOverlay(
+    val recountPrompt: RecountPrompt? = null,
+    val zplPreviewTitle: String? = null,
+    val zplPreviewText: String? = null,
+)
+
 data class ReceivingUiState(
     val session: OperatorSession? = null,
     val documents: List<DocumentEntity> = emptyList(),
@@ -78,6 +92,7 @@ data class ReceivingUiState(
     val completionWarning: CompletionWarning? = null,
     val activeToolModal: String? = null, // "LOOKUP" | "TRANSFER"
     val toolResultText: String? = null,
+    val phase4Overlay: Phase4UiOverlay = Phase4UiOverlay(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -102,6 +117,7 @@ class ReceivingViewModel(
     private val completionWarning = MutableStateFlow<CompletionWarning?>(null)
     private val activeToolModal = MutableStateFlow<String?>(null)
     private val toolResultText = MutableStateFlow<String?>(null)
+    private val phase4Overlay = MutableStateFlow(Phase4UiOverlay())
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
         if (id == null) flowOf(null) else dao.observeDocument(id)
@@ -124,7 +140,8 @@ class ReceivingViewModel(
         combine(pendingSeriesPrompt, completionWarning, activeToolModal, toolResultText) { sp, cw, tool, res ->
             Quad(sp, cw, tool, res)
         },
-    ) { a, b, c, d ->
+        phase4Overlay,
+    ) { a, b, c, d, p4 ->
         ReceivingUiState(
             session = a.first,
             documents = a.second,
@@ -142,6 +159,7 @@ class ReceivingViewModel(
             completionWarning = d.second,
             activeToolModal = d.third,
             toolResultText = d.fourth,
+            phase4Overlay = p4,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -254,6 +272,113 @@ class ReceivingViewModel(
             )
             isBusy.value = false
         }
+    }
+
+    fun openRecountPrompt(line: DocumentLineWithProduct) {
+        phase4Overlay.value = phase4Overlay.value.copy(
+            recountPrompt = RecountPrompt(
+                lineId = line.lineId,
+                productName = line.productName,
+                currentActual = line.actualQty,
+            )
+        )
+    }
+
+    fun dismissRecountPrompt() {
+        phase4Overlay.value = phase4Overlay.value.copy(recountPrompt = null)
+    }
+
+    fun confirmRecount(countedQty: Double) {
+        val docId = activeDocId.value ?: return
+        val prompt = phase4Overlay.value.recountPrompt ?: return
+        viewModelScope.launch {
+            isBusy.value = true
+            val res = syncManager.submitLineRecount(docId, prompt.lineId, countedQty)
+            res.onSuccess {
+                phase4Overlay.value = phase4Overlay.value.copy(recountPrompt = null)
+                feedback.play(FeedbackType.SCAN_OK)
+                lastScan.value = LastScanBanner(
+                    barcode = prompt.lineId,
+                    productName = prompt.productName,
+                    skuId = null,
+                    source = ScanSource.MANUAL_INPUT,
+                    statusText = "Контрольный пересчёт (Recount) сохранён: $countedQty",
+                    isError = false,
+                )
+            }.onFailure { err ->
+                feedback.play(FeedbackType.SCAN_ERROR)
+                lastScan.value = LastScanBanner(
+                    barcode = prompt.lineId,
+                    productName = "Ошибка Recount",
+                    skuId = null,
+                    source = ScanSource.MANUAL_INPUT,
+                    statusText = err.message ?: "Не удалось сохранить пересчёт",
+                    isError = true,
+                )
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun printProductZpl(line: DocumentLineWithProduct) {
+        viewModelScope.launch {
+            isBusy.value = true
+            val serverRes = syncManager.printLabel(
+                PrintLabelRequestDto(labelType = "PRODUCT", skuId = line.skuId, copies = 1)
+            )
+            val (title, zpl) = serverRes.fold(
+                onSuccess = { "ZPL товара (${it.mode})" to it.zpl },
+                onFailure = {
+                    val localZpl = ZplLabelBuilder.buildProductLabel(
+                        name = line.productName,
+                        article = line.article,
+                        barcode = line.article,
+                        characteristic = line.characteristicName,
+                        copies = 1,
+                    )
+                    "ZPL товара (Оффлайн Bluetooth/SPP)" to localZpl
+                },
+            )
+            phase4Overlay.value = phase4Overlay.value.copy(zplPreviewTitle = title, zplPreviewText = zpl)
+            feedback.play(FeedbackType.SCAN_OK)
+            isBusy.value = false
+        }
+    }
+
+    fun printPalletZpl() {
+        val doc = uiState.value.activeDocument ?: return
+        val container = activeContainerId.value.trim().ifEmpty { "PAL-${doc.docNumber}" }
+        viewModelScope.launch {
+            isBusy.value = true
+            val serverRes = syncManager.printLabel(
+                PrintLabelRequestDto(
+                    labelType = "PALLET",
+                    containerId = container,
+                    docNumber = doc.docNumber,
+                    counterparty = doc.counterpartyName,
+                    copies = 1,
+                )
+            )
+            val (title, zpl) = serverRes.fold(
+                onSuccess = { "ZPL палеты $container (${it.mode})" to it.zpl },
+                onFailure = {
+                    val localZpl = ZplLabelBuilder.buildPalletLabel(
+                        containerId = container,
+                        docNumber = doc.docNumber,
+                        counterparty = doc.counterpartyName.orEmpty(),
+                        copies = 1,
+                    )
+                    "ZPL палеты $container (Оффлайн)" to localZpl
+                },
+            )
+            phase4Overlay.value = phase4Overlay.value.copy(zplPreviewTitle = title, zplPreviewText = zpl)
+            feedback.play(FeedbackType.SCAN_OK)
+            isBusy.value = false
+        }
+    }
+
+    fun dismissZplPreview() {
+        phase4Overlay.value = phase4Overlay.value.copy(zplPreviewTitle = null, zplPreviewText = null)
     }
 
     fun updateServerSettings(apiBaseUrl: String, deviceToken: String, mode: ScannerInputMode) {
@@ -439,8 +564,10 @@ class ReceivingViewModel(
         val delta = explicitQty ?: lookup.multiplier
         val existingLine = dao.findDocumentLine(docId, lookup.skuId, lookup.characteristicId)
         val newActual = ((existingLine?.actualQty ?: 0.0) + delta).coerceAtLeast(0.0)
+        val isBlindLine = existingLine?.plannedQtyHidden == true
         val planned = existingLine?.plannedQty ?: 0.0
         val conflict = when {
+            isBlindLine -> "NONE"
             existingLine == null || planned == 0.0 -> "UNEXPECTED_SKU"
             newActual > planned -> "OVER_RECEIPT"
             else -> "NONE"
@@ -490,9 +617,10 @@ class ReceivingViewModel(
             productName = lookup.name,
             skuId = lookup.skuId,
             source = event.source,
-            statusText = when (conflict) {
-                "OVER_RECEIPT" -> "Излишек: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / план $planned)"
-                "UNEXPECTED_SKU" -> "Пересорт: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName}"
+            statusText = when {
+                isBlindLine -> "Подсчитано ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual, слепой)"
+                conflict == "OVER_RECEIPT" -> "Излишек: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / план $planned)"
+                conflict == "UNEXPECTED_SKU" -> "Пересорт: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName}"
                 else -> "Принято ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / $planned)"
             },
             isError = false,
