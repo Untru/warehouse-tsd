@@ -951,8 +951,58 @@ class WarehouseStore:
 
     def list_products(self) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:
-            rows = conn.execute("SELECT sku_id FROM products WHERE deleted = 0 ORDER BY article ASC").fetchall()
-        return [self.get_product(r["sku_id"]) for r in rows]
+            prods = conn.execute("SELECT * FROM products WHERE deleted = 0 ORDER BY article ASC").fetchall()
+            if not prods:
+                return []
+            bcs_by_sku: dict[str, list[dict[str, Any]]] = {}
+            for b in conn.execute(
+                "SELECT sku_id, barcode, characteristic_id, package_id, multiplier, unit_name FROM barcodes WHERE deleted = 0"
+            ).fetchall():
+                bcs_by_sku.setdefault(b["sku_id"], []).append(
+                    {
+                        "barcode": b["barcode"],
+                        "characteristicId": b["characteristic_id"],
+                        "packageId": b["package_id"],
+                        "multiplier": float(b["multiplier"]),
+                        "unitName": b["unit_name"],
+                    }
+                )
+            chars_by_sku: dict[str, list[dict[str, Any]]] = {}
+            for c in conn.execute(
+                "SELECT sku_id, characteristic_id, name, code FROM product_characteristics WHERE deleted = 0 ORDER BY name ASC"
+            ).fetchall():
+                chars_by_sku.setdefault(c["sku_id"], []).append(
+                    {"characteristicId": c["characteristic_id"], "skuId": c["sku_id"], "name": c["name"], "code": c["code"]}
+                )
+            pkgs_by_sku: dict[str, list[dict[str, Any]]] = {}
+            for pk in conn.execute(
+                "SELECT sku_id, package_id, name, multiplier, is_default FROM product_packages WHERE deleted = 0 ORDER BY multiplier ASC"
+            ).fetchall():
+                pkgs_by_sku.setdefault(pk["sku_id"], []).append(
+                    {
+                        "packageId": pk["package_id"],
+                        "skuId": pk["sku_id"],
+                        "name": pk["name"],
+                        "multiplier": float(pk["multiplier"]),
+                        "isDefault": bool(pk["is_default"]),
+                    }
+                )
+            return [
+                {
+                    "skuId": p["sku_id"],
+                    "article": p["article"],
+                    "name": p["name"],
+                    "baseUnit": p["base_unit"],
+                    "trackExpiry": bool(p["track_expiry"]),
+                    "trackMarking": bool(p["track_marking"]),
+                    "seriesPolicy": p["series_policy"],
+                    "imageHash": p["image_hash"],
+                    "characteristics": chars_by_sku.get(p["sku_id"], []),
+                    "packages": pkgs_by_sku.get(p["sku_id"], []),
+                    "barcodes": bcs_by_sku.get(p["sku_id"], []),
+                }
+                for p in prods
+            ]
 
     # --- Receiving Import & Document Lifecycle ---
 

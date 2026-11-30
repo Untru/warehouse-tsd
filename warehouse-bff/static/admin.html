@@ -385,7 +385,7 @@ function renderDocs() {
       const contribs = Object.entries(l.operatorBreakdownNames || {}).map(([n, q]) => `${n}: ${q}`).join(' • ') || '—';
       const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
       return `<tr>
-        <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
+        <td><img class="thumb" loading="lazy" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
         <td><b>${l.productName}</b>${charTag}${planSerTag}${fefoTag}${recountTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}${l.routeOrder ? ' (маршрут #' + l.routeOrder + ')' : ''}</div><div>${seriesTags} ${palTags}</div></td>
         <td><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${conf}
           <div class="progress"><div style="width:${lp}%"></div></div>
@@ -444,7 +444,7 @@ function renderProducts() {
     const sp = p.seriesPolicy && p.seriesPolicy !== 'NONE' ? `<span class="badge b-warn">${p.seriesPolicy}</span>` : '';
     const imgUrl = `/api/v1/media/${encodeURIComponent(p.skuId)}/thumb.webp?h=${p.imageHash || '0'}`;
     return `<tr>
-      <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
+      <td><img class="thumb" loading="lazy" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
       <td><b>${p.name}</b> ${sp}<div class="mono">${p.skuId} • ${p.article} • ${p.baseUnit}</div><div style="margin-top:3px">${chars} ${pkgs}</div></td>
       <td style="font-size:12px">${bcs}</td>
       <td>
