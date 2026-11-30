@@ -30,13 +30,17 @@ import com.warehouse.tsd.core.scanner.ScanSource
 import com.warehouse.tsd.core.sync.CompleteResult
 import com.warehouse.tsd.core.sync.SyncManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -169,10 +173,12 @@ class ReceivingViewModel(
 
     private var pendingQtyOverride: Double? = null
     private val sseStream = SseEventStream()
+    private val lastActivityEpochMs = MutableStateFlow(System.currentTimeMillis())
 
     init {
         viewModelScope.launch {
             scanRouter.events.collect { event ->
+                recordUserActivity()
                 RingLogger.log("SCAN", "${event.source}: ${event.rawData}")
                 if (authRepo.session.value == null) {
                     scannedBadge.value = event.rawData.trim()
@@ -198,6 +204,43 @@ class ReceivingViewModel(
                 syncManager.syncAll()
             }
         }
+
+        // Периодическая фоновая синхронизация по интервалу из MDM (sync_interval_sec)
+        viewModelScope.launch {
+            combine(authRepo.session, mdmRepo.config) { s, cfg ->
+                (s != null && !s.accessToken.isNullOrBlank()) to cfg.syncIntervalSec.coerceAtLeast(10)
+            }.distinctUntilChanged().collectLatest { (canSync, intervalSec) ->
+                if (!canSync) return@collectLatest
+                while (isActive) {
+                    delay(intervalSec * 1_000L)
+                    RingLogger.log("MDM-SYNC", "Periodic sync every ${intervalSec}s")
+                    syncManager.syncAll()
+                }
+            }
+        }
+
+        // Автоблокировка смены по простою согласно политике MDM (offline_pin_timeout_min)
+        viewModelScope.launch {
+            combine(authRepo.session, mdmRepo.config, lastActivityEpochMs) { s, cfg, ts ->
+                Triple(s != null, cfg.offlinePinTimeoutMin.coerceAtLeast(1), ts)
+            }.collectLatest { (isLoggedIn, timeoutMin, _) ->
+                if (!isLoggedIn) return@collectLatest
+                delay(timeoutMin * 60_000L)
+                RingLogger.log("MDM-LOCK", "Idle timeout reached (${timeoutMin}m) -> locking session")
+                logoutWithNotice("Сессия заблокирована по простою ($timeoutMin мин). Отсканируйте бейдж.")
+            }
+        }
+    }
+
+    fun recordUserActivity() {
+        lastActivityEpochMs.value = System.currentTimeMillis()
+    }
+
+    private fun logoutWithNotice(notice: String) {
+        authRepo.logout()
+        activeDocId.value = null
+        lastScan.value = null
+        loginError.value = notice
     }
 
     fun sendDiagnosticLogs() {
@@ -396,6 +439,7 @@ class ReceivingViewModel(
     }
 
     fun loginByBadge(badgeCode: String, pin: String) {
+        recordUserActivity()
         viewModelScope.launch {
             isBusy.value = true
             loginError.value = null

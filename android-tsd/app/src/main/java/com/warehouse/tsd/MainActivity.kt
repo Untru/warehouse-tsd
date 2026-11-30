@@ -156,6 +156,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Сбрасывает таймер автоблокировки MDM (offline_pin_timeout_min) при любом касании или клавише.
+     */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (::viewModel.isInitialized) {
+            viewModel.recordUserActivity()
+        }
+    }
+
+    /**
      * Глобальный перехват Keyboard Wedge / Bluetooth HID-сканеров без фокуса в TextField.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

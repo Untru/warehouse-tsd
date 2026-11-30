@@ -15,6 +15,7 @@ okhttp = "4.12.0"
 retrofit = "2.11.0"
 serialization = "1.7.3"
 coroutines = "1.9.0"
+enterpriseFeedback = "1.1.0"
 junit = "4.13.2"
 
 [libraries]
@@ -51,6 +52,7 @@ retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = 
 retrofit-kotlinx-serialization = { group = "com.squareup.retrofit2", name = "converter-kotlinx-serialization", version.ref = "retrofit" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+androidx-enterprise-feedback = { group = "androidx.enterprise", name = "enterprise-feedback", version.ref = "enterpriseFeedback" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

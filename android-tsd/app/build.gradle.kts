@@ -64,8 +64,9 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // Background sync
+    // Background sync & Android Enterprise MDM Feedback
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.enterprise.feedback)
 
     // Camera fallback (offline bundled ML Kit, no GMS required)
     implementation(libs.androidx.camera.core)
