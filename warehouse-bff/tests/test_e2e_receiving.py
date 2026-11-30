@@ -30,6 +30,7 @@ class EndToEndReceivingTest(unittest.TestCase):
             port=0,
             db_path=root / "test_warehouse.db",
             media_dir=root / "media",
+            releases_dir=root / "releases",
             static_dir=Path(__file__).resolve().parent.parent / "static",
             default_device_token="TEST-DEV-TOKEN",
             default_warehouse_id="MAIN-WH-01",
@@ -1067,6 +1068,46 @@ class EndToEndReceivingTest(unittest.TestCase):
             self.assertTrue(any(r[0] == "WH-SOUTH-02" for r in wh_rows))
         finally:
             chk_conn.close()
+
+    def test_ota_apk_publish_check_and_download(self) -> None:
+        from http.client import HTTPConnection
+
+        st0, meta0 = self._json("GET", "/api/v1/app/update")
+        self.assertEqual(st0, 200)
+        self.assertFalse(meta0["available"])
+
+        # Загружаем тестовый APK-архив (ZIP signature PK\x03\x04)
+        fake_apk = b"PK\x03\x04" + b"FAKE-WAREHOUSE-TSD-APK-PAYLOAD" * 64
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request(
+                "POST",
+                "/api/v1/admin/app/upload?versionCode=6&versionName=0.6.0&releaseNotes=Urovo+OTA",
+                body=fake_apk,
+                headers={"Content-Type": "application/vnd.android.package-archive"},
+            )
+            resp = conn.getresponse()
+            up_data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 201)
+            self.assertTrue(up_data["available"])
+            self.assertEqual(up_data["versionCode"], 6)
+            self.assertEqual(up_data["versionName"], "0.6.0")
+            self.assertEqual(up_data["sizeBytes"], len(fake_apk))
+
+            # Проверяем GET /api/v1/app/update
+            st1, meta1 = self._json("GET", "/api/v1/app/update")
+            self.assertEqual(st1, 200)
+            self.assertEqual(meta1["sha256"], up_data["sha256"])
+
+            # Скачиваем APK и сверяем байты + X-Apk-Sha256
+            conn.request("GET", "/api/v1/app/download")
+            dl = conn.getresponse()
+            dl_bytes = dl.read()
+            self.assertEqual(dl.status, 200)
+            self.assertEqual(dl_bytes, fake_apk)
+            self.assertEqual(dl.getheader("X-Apk-Sha256"), up_data["sha256"])
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

@@ -87,6 +87,7 @@ import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.feature.receiving.CameraScannerOverlay
 import com.warehouse.tsd.feature.receiving.LastScanBanner
+import com.warehouse.tsd.feature.receiving.OtaUiState
 import com.warehouse.tsd.feature.receiving.ReceivingUiState
 import com.warehouse.tsd.feature.receiving.ReceivingViewModel
 import kotlinx.coroutines.launch
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
                     authRepo = app.authRepository,
                     syncManager = app.syncManager,
                     feedback = app.feedbackManager,
+                    otaManager = app.otaUpdateManager,
                 ) as T
             }
         }
@@ -177,15 +179,20 @@ class MainActivity : ComponentActivity() {
                             scannedBadge = state.scannedBadge,
                             loginError = state.loginError,
                             isBusy = state.isBusy,
+                            otaState = state.otaState,
                             onLogin = viewModel::loginByBadge,
                             onOpenCamera = openCamera,
                             onSaveSettings = viewModel::updateServerSettings,
+                            onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
+                            onInstallOta = viewModel::downloadAndInstallOta,
                             onInputFocusChanged = viewModel::setManualInputFocused,
                         )
                         state.activeDocument == null -> DocumentListScreen(
                             state = state,
                             onSync = viewModel::syncNow,
                             onSendLogs = viewModel::sendDiagnosticLogs,
+                            onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
+                            onInstallOta = viewModel::downloadAndInstallOta,
                             onOpenTool = viewModel::openToolModal,
                             onRunLookup = viewModel::runLookup,
                             onRunTransfer = viewModel::runTransfer,
@@ -260,14 +267,71 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun OtaUpdateCard(
+    otaState: OtaUiState,
+    onInstallOta: () -> Unit,
+) {
+    val upd = otaState.availableUpdate
+    if (upd == null && otaState.statusText.isNullOrBlank()) return
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (upd != null) Color(0xFFECFDF5) else Color(0xFFF1F5F9),
+        ),
+        border = BorderStroke(1.dp, if (upd != null) Color(0xFF10B981) else Color(0xFFCBD5E1)),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (upd != null) {
+                Text(
+                    "Доступно обновление по сети: v${upd.versionName} (build ${upd.versionCode})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF065F46),
+                )
+                if (upd.releaseNotes.isNotBlank()) {
+                    Text(upd.releaseNotes, style = MaterialTheme.typography.bodySmall, color = Color(0xFF047857))
+                }
+            }
+            if (!otaState.statusText.isNullOrBlank()) {
+                Text(
+                    otaState.statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF334155),
+                )
+            }
+            if (otaState.downloadProgress != null) {
+                LinearProgressIndicator(
+                    progress = { (otaState.downloadProgress / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (upd != null && otaState.downloadProgress == null) {
+                Button(
+                    onClick = onInstallOta,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                ) {
+                    Text(if (otaState.downloadedApkPath != null) "Установить v${upd.versionName}" else "Скачать и обновить по Wi-Fi")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BadgeLoginScreen(
     config: MdmConfig,
     scannedBadge: String?,
     loginError: String?,
     isBusy: Boolean,
+    otaState: OtaUiState,
     onLogin: (badge: String, pin: String) -> Unit,
     onOpenCamera: () -> Unit,
-    onSaveSettings: (url: String, token: String, mode: ScannerInputMode) -> Unit,
+    onSaveSettings: (url: String, token: String, mode: ScannerInputMode, intentAction: String, dataExtra: String) -> Unit,
+    onCheckOta: () -> Unit,
+    onInstallOta: () -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
 ) {
     var badge by remember(scannedBadge) { mutableStateOf(scannedBadge ?: "EMP-00001") }
@@ -276,6 +340,8 @@ private fun BadgeLoginScreen(
     var serverUrl by remember(config.apiBaseUrl) { mutableStateOf(config.apiBaseUrl) }
     var devToken by remember(config.deviceToken) { mutableStateOf(config.deviceToken) }
     var inputMode by remember(config.scannerInputMode) { mutableStateOf(config.scannerInputMode) }
+    var intentAction by remember(config.scannerIntentAction) { mutableStateOf(config.scannerIntentAction) }
+    var dataExtra by remember(config.scannerDataExtra) { mutableStateOf(config.scannerDataExtra) }
 
     Column(
         modifier = Modifier
@@ -291,13 +357,13 @@ private fun BadgeLoginScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Text(
-                "Склад ТСД — Вход на смену",
+                "Склад ТСД v${BuildConfig.VERSION_NAME} — Вход",
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                "Отсканируйте бейдж или введите код вручную",
+                "Отсканируйте бейдж (Urovo/Zebra/HID) или введите вручную",
                 color = Color(0xFFCBD5E1),
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -317,6 +383,10 @@ private fun BadgeLoginScreen(
                 .verticalScroll(scrollState)
                 .padding(16.dp),
         ) {
+            if (otaState.availableUpdate != null || !otaState.statusText.isNullOrBlank()) {
+                OtaUpdateCard(otaState = otaState, onInstallOta = onInstallOta)
+                Spacer(Modifier.height(10.dp))
+            }
             OutlinedTextField(
                 value = badge,
                 onValueChange = { badge = it },
@@ -393,6 +463,7 @@ private fun BadgeLoginScreen(
                             .onFocusChanged { onInputFocusChanged(it.isFocused) },
                     )
                     Spacer(Modifier.height(8.dp))
+                    Text("Режим сканера:", style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -406,9 +477,67 @@ private fun BadgeLoginScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    Text("Пресет интента ТСД (авто-приём включён для всех):", style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedButton(onClick = {
+                            intentAction = "android.intent.ACTION_DECODE_DATA"
+                            dataExtra = "barcode_string"
+                            inputMode = ScannerInputMode.BROADCAST
+                        }) { Text("Urovo") }
+                        OutlinedButton(onClick = {
+                            intentAction = "com.symbol.datawedge.api.RESULT_ACTION"
+                            dataExtra = "com.symbol.datawedge.data_string"
+                            inputMode = ScannerInputMode.BROADCAST
+                        }) { Text("Zebra") }
+                        OutlinedButton(onClick = {
+                            intentAction = "com.honeywell.decode.intent.action.EDIT_DATA"
+                            dataExtra = "data"
+                            inputMode = ScannerInputMode.BROADCAST
+                        }) { Text("Honeywell") }
+                        OutlinedButton(onClick = {
+                            intentAction = "nlscan.action.SCANNER_RESULT"
+                            dataExtra = "SCAN_BARCODE1"
+                            inputMode = ScannerInputMode.BROADCAST
+                        }) { Text("Newland") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = intentAction,
+                        onValueChange = { intentAction = it },
+                        label = { Text("Broadcast Intent Action") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = dataExtra,
+                        onValueChange = { dataExtra = it },
+                        label = { Text("Extra-ключ штрихкода") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    if (!scannedBadge.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "✓ Последний принятый скан: $scannedBadge",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF047857),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = {
-                            onSaveSettings(serverUrl, devToken, inputMode)
+                            onSaveSettings(serverUrl, devToken, inputMode, intentAction, dataExtra)
                             showSettings = false
                         },
                         modifier = Modifier
@@ -416,6 +545,19 @@ private fun BadgeLoginScreen(
                             .height(48.dp),
                     ) {
                         Text("Сохранить настройки")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onCheckOta,
+                        enabled = !otaState.isChecking && otaState.downloadProgress == null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                    ) {
+                        Text(
+                            if (otaState.isChecking) "Проверка..."
+                            else "Проверить обновление (v${BuildConfig.VERSION_NAME})"
+                        )
                     }
                 }
             }
@@ -429,6 +571,8 @@ private fun DocumentListScreen(
     state: ReceivingUiState,
     onSync: () -> Unit,
     onSendLogs: () -> Unit,
+    onCheckOta: () -> Unit,
+    onInstallOta: () -> Unit,
     onOpenTool: (String?) -> Unit,
     onRunLookup: (String) -> Unit,
     onRunTransfer: (from: String, to: String, bc: String, qty: Double) -> Unit,
@@ -550,6 +694,12 @@ private fun DocumentListScreen(
                     ) { Text("Перемещение") }
                     Spacer(Modifier.weight(1f))
                     TextButton(
+                        onClick = onCheckOta,
+                        enabled = !state.otaState.isChecking,
+                    ) {
+                        Text("Обнов.", color = Color(0xFF86EFAC), style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(
                         onClick = onSendLogs,
                         enabled = !state.isBusy,
                     ) {
@@ -577,6 +727,10 @@ private fun DocumentListScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (state.otaState.availableUpdate != null || !state.otaState.statusText.isNullOrBlank()) {
+                    OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
+                    Spacer(Modifier.height(14.dp))
+                }
                 Text("Нет активных заданий", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -598,6 +752,11 @@ private fun DocumentListScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (state.otaState.availableUpdate != null || !state.otaState.statusText.isNullOrBlank()) {
+                    item(key = "ota-banner") {
+                        OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
+                    }
+                }
                 items(state.documents, key = { it.docId }) { doc ->
                     DocumentSummaryCard(doc = doc, onClick = { onSelectDoc(doc.docId) })
                 }

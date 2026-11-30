@@ -30,6 +30,10 @@ import com.warehouse.tsd.core.scanner.ScanInputRouter
 import com.warehouse.tsd.core.scanner.ScanSource
 import com.warehouse.tsd.core.sync.CompleteResult
 import com.warehouse.tsd.core.sync.SyncManager
+import com.warehouse.tsd.core.update.AppUpdateInfoDto
+import com.warehouse.tsd.core.update.InstallLaunchResult
+import com.warehouse.tsd.core.update.OtaUpdateManager
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +98,14 @@ data class ActiveItemSelection(
     val seriesOverride: SeriesOverride? = null,
 )
 
+data class OtaUiState(
+    val availableUpdate: AppUpdateInfoDto? = null,
+    val isChecking: Boolean = false,
+    val downloadProgress: Int? = null,
+    val statusText: String? = null,
+    val downloadedApkPath: String? = null,
+)
+
 data class ReceivingUiState(
     val session: OperatorSession? = null,
     val documents: List<DocumentEntity> = emptyList(),
@@ -113,6 +125,7 @@ data class ReceivingUiState(
     val toolResultText: String? = null,
     val phase4Overlay: Phase4UiOverlay = Phase4UiOverlay(),
     val activeSelection: ActiveItemSelection = ActiveItemSelection(),
+    val otaState: OtaUiState = OtaUiState(),
 ) {
     val activeLine: DocumentLineWithProduct?
         get() = lines.firstOrNull { it.lineId == activeSelection.selectedLineId }
@@ -133,6 +146,7 @@ class ReceivingViewModel(
     private val authRepo: AuthRepository,
     private val syncManager: SyncManager,
     private val feedback: WarehouseFeedbackManager,
+    private val otaManager: OtaUpdateManager? = null,
     private val deviceId: String = "ANDROID-TSD-01",
 ) : ViewModel() {
 
@@ -151,6 +165,7 @@ class ReceivingViewModel(
     private val selectedLineId = MutableStateFlow<String?>(null)
     private val selectedPackageId = MutableStateFlow<String?>(null)
     private val activeSeriesOverride = MutableStateFlow<SeriesOverride?>(null)
+    private val otaState = MutableStateFlow(OtaUiState())
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
         if (id == null) flowOf(null) else dao.observeDocument(id)
@@ -196,8 +211,8 @@ class ReceivingViewModel(
         combine(pendingSeriesPrompt, completionWarning, activeToolModal, toolResultText) { sp, cw, tool, res ->
             Quad(sp, cw, tool, res)
         },
-        combine(phase4Overlay, activeSelectionFlow) { p4, sel -> p4 to sel },
-    ) { a, b, c, d, p4Sel ->
+        combine(phase4Overlay, activeSelectionFlow, otaState) { p4, sel, ota -> Triple(p4, sel, ota) },
+    ) { a, b, c, d, p4SelOta ->
         ReceivingUiState(
             session = a.first,
             documents = a.second,
@@ -215,8 +230,9 @@ class ReceivingViewModel(
             completionWarning = d.second,
             activeToolModal = d.third,
             toolResultText = d.fourth,
-            phase4Overlay = p4Sel.first,
-            activeSelection = p4Sel.second,
+            phase4Overlay = p4SelOta.first,
+            activeSelection = p4SelOta.second,
+            otaState = p4SelOta.third,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -254,9 +270,16 @@ class ReceivingViewModel(
                 else sseStream.observeEvents { mdmRepo.config.value.apiBaseUrl }
             }.collect { eventName ->
                 RingLogger.log("SSE", "Event received: $eventName -> syncing")
-                syncManager.syncAll()
+                if (eventName == "app_update_available") {
+                    checkForOtaUpdate(manual = false)
+                } else {
+                    syncManager.syncAll()
+                }
             }
         }
+
+        // Тихая проверка OTA-обновления APK при запуске приложения
+        checkForOtaUpdate(manual = false)
 
         // Периодическая фоновая синхронизация по интервалу из MDM (sync_interval_sec)
         viewModelScope.launch {
@@ -477,13 +500,107 @@ class ReceivingViewModel(
         phase4Overlay.value = phase4Overlay.value.copy(zplPreviewTitle = null, zplPreviewText = null)
     }
 
-    fun updateServerSettings(apiBaseUrl: String, deviceToken: String, mode: ScannerInputMode) {
+    fun updateServerSettings(
+        apiBaseUrl: String,
+        deviceToken: String,
+        mode: ScannerInputMode,
+        intentAction: String,
+        dataExtra: String,
+    ) {
         mdmRepo.updateLocalOverride {
             it.copy(
                 apiBaseUrl = apiBaseUrl.trim(),
                 deviceToken = deviceToken.trim(),
                 scannerInputMode = mode,
+                scannerIntentAction = intentAction.trim().ifBlank { it.scannerIntentAction },
+                scannerDataExtra = dataExtra.trim().ifBlank { it.scannerDataExtra },
             )
+        }
+        checkForOtaUpdate(manual = false)
+    }
+
+    fun checkForOtaUpdate(manual: Boolean = true) {
+        val manager = otaManager ?: return
+        viewModelScope.launch {
+            if (manual) {
+                otaState.value = otaState.value.copy(isChecking = true, statusText = "Проверка обновлений...")
+            }
+            val cfg = mdmRepo.config.value
+            runCatching {
+                manager.checkForUpdate(cfg.apiBaseUrl, cfg.deviceToken)
+            }.onSuccess { remote ->
+                if (remote != null) {
+                    otaState.value = OtaUiState(
+                        availableUpdate = remote,
+                        isChecking = false,
+                        statusText = "Доступна версия v${remote.versionName} (code ${remote.versionCode})",
+                    )
+                } else {
+                    otaState.value = otaState.value.copy(
+                        availableUpdate = null,
+                        isChecking = false,
+                        statusText = if (manual) "Установлена актуальная версия" else null,
+                    )
+                }
+            }.onFailure { err ->
+                otaState.value = otaState.value.copy(
+                    isChecking = false,
+                    statusText = if (manual) "Ошибка проверки OTA: ${err.message}" else null,
+                )
+            }
+        }
+    }
+
+    fun downloadAndInstallOta() {
+        val manager = otaManager ?: return
+        val update = otaState.value.availableUpdate ?: return
+        val cachedPath = otaState.value.downloadedApkPath
+        if (!cachedPath.isNullOrBlank()) {
+            val existing = File(cachedPath)
+            if (existing.exists() && existing.length() > 0) {
+                val res = manager.launchInstall(existing)
+                otaState.value = otaState.value.copy(
+                    statusText = if (res == InstallLaunchResult.NEEDS_PERMISSION) {
+                        "Разрешите установку из этого источника 1 раз, затем нажмите «Установить» снова"
+                    } else {
+                        "Запущена установка v${update.versionName}..."
+                    },
+                )
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            val cfg = mdmRepo.config.value
+            otaState.value = otaState.value.copy(
+                downloadProgress = 0,
+                statusText = "Скачивание v${update.versionName}...",
+            )
+            runCatching {
+                manager.downloadApk(cfg.apiBaseUrl, cfg.deviceToken, update) { pct ->
+                    otaState.value = otaState.value.copy(
+                        downloadProgress = pct,
+                        statusText = "Скачивание v${update.versionName}: $pct%",
+                    )
+                }
+            }.onSuccess { apkFile ->
+                val res = manager.launchInstall(apkFile)
+                otaState.value = otaState.value.copy(
+                    downloadProgress = null,
+                    downloadedApkPath = apkFile.absolutePath,
+                    statusText = if (res == InstallLaunchResult.NEEDS_PERMISSION) {
+                        "APK проверен (SHA-256 OK). Включите разрешение на установку и нажмите «Установить»"
+                    } else {
+                        "APK проверен (SHA-256 OK). Подтвердите установку на экране"
+                    },
+                )
+            }.onFailure { err ->
+                feedback.play(FeedbackType.SCAN_ERROR)
+                otaState.value = otaState.value.copy(
+                    downloadProgress = null,
+                    statusText = "Ошибка скачивания OTA: ${err.message}",
+                )
+            }
         }
     }
 
@@ -530,6 +647,9 @@ class ReceivingViewModel(
                     "Синк OK (событий: ${res.syncedEvents}, заданий: ${res.updatedDocuments})"
                 } else {
                     "Оффлайн / ошибка: ${res.error}"
+                }
+                if (res.error == null) {
+                    checkForOtaUpdate(manual = false)
                 }
             }
             isBusy.value = false

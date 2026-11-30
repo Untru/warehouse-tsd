@@ -11,6 +11,7 @@ class BffConfig:
     port: int = 8080
     db_path: Path = Path(__file__).resolve().parent.parent / "data" / "warehouse.db"
     media_dir: Path = Path(__file__).resolve().parent.parent / "data" / "media"
+    releases_dir: Path = Path(__file__).resolve().parent.parent / "data" / "releases"
     static_dir: Path = Path(__file__).resolve().parent.parent / "static"
     jwt_secret: str = "warehouse-tsd-dev-secret-change-in-prod"
     access_token_ttl_sec: int = 12 * 3600
@@ -42,6 +43,7 @@ class BffConfig:
             port=int(port or os.environ.get("BFF_PORT", base.port)),
             db_path=Path(db_path or os.environ.get("BFF_DB_PATH", str(base.db_path))),
             media_dir=Path(media_dir or os.environ.get("BFF_MEDIA_DIR", str(base.media_dir))),
+            releases_dir=Path(os.environ.get("BFF_RELEASES_DIR", str(base.releases_dir))),
             static_dir=base.static_dir,
             jwt_secret=os.environ.get("BFF_JWT_SECRET", base.jwt_secret),
             default_device_token=os.environ.get("BFF_DEVICE_TOKEN", base.default_device_token),

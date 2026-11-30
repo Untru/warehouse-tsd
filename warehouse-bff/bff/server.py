@@ -18,6 +18,7 @@ from .importers import parse_receiving_csv
 from .media import MediaStore
 from .metrics import MetricsRegistry
 from .onec_sync import OneCSyncWorker
+from .ota import OtaReleaseStore
 from .security import create_jwt, verify_jwt
 from .sse import EventBroker
 from .zpl import (
@@ -34,6 +35,7 @@ class WarehouseBffServer(ThreadingHTTPServer):
     def __init__(self, config: BffConfig, seed_demo: bool = True) -> None:
         self.config = config
         self.media = MediaStore(config.media_dir)
+        self.ota = OtaReleaseStore(config.releases_dir)
         self.store = WarehouseStore(config.db_path, config.default_device_token, config.default_warehouse_id)
         if seed_demo:
             self.store.seed_if_empty(self.media)
@@ -270,6 +272,36 @@ class BffRequestHandler(BaseHTTPRequestHandler):
         # SSE real-time updates (Admin & Web TSD)
         if path == "/api/v1/events/stream":
             self._handle_sse_stream()
+            return
+
+        # OTA Android APK self-update endpoints (LAN / Wi-Fi distribution without MDM/Play Store)
+        if path == "/api/v1/app/update":
+            self._send_json(200, self.server.ota.get_latest_metadata())
+            return
+
+        if path == "/api/v1/app/download":
+            meta = self.server.ota.get_latest_metadata()
+            apk_path = self.server.ota.apk_path
+            if not meta.get("available") or not apk_path.exists():
+                self._send_json(404, {"code": "APK_NOT_PUBLISHED", "message": "Файл обновления APK ещё не загружен на сервер BFF"})
+                return
+            self.server.metrics.record_http(self.command, self.path, 200)
+            req_id = self.headers.get("X-Request-Id") or uuid.uuid4().hex[:12]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.android.package-archive")
+            self.send_header("Content-Disposition", f'attachment; filename="warehouse-tsd-{meta["versionName"]}.apk"')
+            self.send_header("Content-Length", str(apk_path.stat().st_size))
+            self.send_header("X-Apk-Sha256", str(meta["sha256"]))
+            self.send_header("X-Request-Id", req_id)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with apk_path.open("rb") as f:
+                while True:
+                    chunk = f.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
             return
 
         # Media WebP endpoint (public/cached by hash + ETag for fast Coil & Browser loading)
@@ -811,6 +843,37 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             doc = self.server.store.import_receiving_document(parsed_doc)
             self.server.broker.publish("document_updated", {"docId": doc["docId"], "version": doc["version"]})
             self._send_json(201, doc)
+            return
+
+        if path == "/api/v1/admin/app/upload":
+            qs = parse_qs(parsed.query)
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            try:
+                if "application/json" in ctype:
+                    body = self._read_json()
+                    apk_b64 = str(body.get("apkBase64", ""))
+                    apk_bytes = base64.b64decode(apk_b64) if apk_b64 else b""
+                    v_code = int(body.get("versionCode", 0))
+                    v_name = str(body.get("versionName", ""))
+                    notes = str(body.get("releaseNotes", ""))
+                    force_upd = bool(body.get("forceUpdate", False))
+                else:
+                    apk_bytes = self._read_body()
+                    v_code = int(qs.get("versionCode", ["0"])[0] or "0")
+                    v_name = qs.get("versionName", [""])[0]
+                    notes = qs.get("releaseNotes", [""])[0]
+                    force_upd = qs.get("forceUpdate", ["false"])[0].lower() in ("1", "true", "yes")
+                meta = self.server.ota.publish_apk(
+                    apk_bytes=apk_bytes,
+                    version_code=v_code,
+                    version_name=v_name,
+                    release_notes=notes,
+                    force_update=force_upd,
+                )
+            except ValueError as exc:
+                raise DomainError(400, "INVALID_APK", str(exc)) from exc
+            self.server.broker.publish("app_update_available", meta)
+            self._send_json(201, meta)
             return
 
         self._send_json(404, {"code": "NOT_FOUND", "message": f"Маршрут не найден: {path}"})

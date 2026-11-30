@@ -8,6 +8,7 @@ import com.warehouse.tsd.core.feedback.WarehouseFeedbackManager
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.scanner.ScanInputRouter
 import com.warehouse.tsd.core.sync.SyncManager
+import com.warehouse.tsd.core.update.OtaUpdateManager
 
 class WarehouseTsdApplication : Application() {
 
@@ -22,6 +23,8 @@ class WarehouseTsdApplication : Application() {
     lateinit var scanInputRouter: ScanInputRouter
         private set
     lateinit var feedbackManager: WarehouseFeedbackManager
+        private set
+    lateinit var otaUpdateManager: OtaUpdateManager
         private set
 
     override fun onCreate() {
@@ -38,5 +41,6 @@ class WarehouseTsdApplication : Application() {
         syncManager = SyncManager(applicationContext, database.warehouseDao(), mdmConfigRepository, authRepository)
         scanInputRouter = ScanInputRouter(applicationContext)
         feedbackManager = WarehouseFeedbackManager(applicationContext)
+        otaUpdateManager = OtaUpdateManager(applicationContext)
     }
 }
