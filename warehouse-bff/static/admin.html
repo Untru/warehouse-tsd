@@ -228,7 +228,10 @@
       </div>
 
       <div class="card">
-        <h2>Журнал комитов в 1С (завершённые приёмки)</h2>
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h2 style="margin:0">Журнал комитов в 1С (завершённые приёмки)</h2>
+          <button class="btn btn-primary btn-sm" style="flex:0" onclick="syncOneCNow()">↻ Синк 1С</button>
+        </div>
         <div id="commits-list"></div>
       </div>
     </div>
@@ -411,10 +414,22 @@ function renderCommits() {
     el.innerHTML = '<div style="color:var(--muted);font-size:13px">Завершённых приёмок пока нет. После нажатия «Завершить приёмку» в ТСД здесь появится пакет для 1С.</div>';
     return;
   }
-  el.innerHTML = overview.onecCommits.map(c => `<details style="margin-bottom:10px">
-    <summary>${c.doc_number} → ${c.external_1c_ref} (${c.committed_at.replace('T',' ').slice(0,19)})</summary>
-    <pre>${JSON.stringify(c.payload, null, 2)}</pre>
-  </details>`).join('');
+  el.innerHTML = overview.onecCommits.map(c => {
+    const stCls = c.delivery_status === 'DELIVERED' ? 'b-ok' : (c.delivery_status === 'FAILED_RETRY' ? 'b-err' : 'b-info');
+    return `<details style="margin-bottom:10px">
+      <summary>${c.doc_number} → ${c.external_1c_ref} <span class="badge ${stCls}">${c.delivery_status || 'LOCAL_ONLY'}</span> (${c.committed_at.replace('T',' ').slice(0,19)})</summary>
+      ${c.last_error ? `<div style="color:var(--err);font-size:12px;margin:4px 0">Ошибка доставки (попыток ${c.attempts}): ${c.last_error}</div>` : ''}
+      <pre>${JSON.stringify(c.payload, null, 2)}</pre>
+    </details>`;
+  }).join('');
+}
+
+async function syncOneCNow() {
+  try {
+    const res = await api('/api/v1/admin/onec/sync-now', { method: 'POST', body: '{}' });
+    toast(res.enabled ? `1С синк OK: товаров ${res.pulledProducts || 0}, приёмок ${res.pulledDocuments || 0}, комитов доставлено ${res.delivered || 0}` : 'BFF_ONEC_URL не задан (автономный режим)');
+    await loadOverview();
+  } catch (e) { toast('Ошибка синка 1С: ' + e.message, true); }
 }
 
 // --- Actions ---

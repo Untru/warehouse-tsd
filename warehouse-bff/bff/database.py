@@ -235,11 +235,24 @@ class WarehouseStore:
                     doc_number TEXT NOT NULL,
                     external_1c_ref TEXT NOT NULL,
                     payload_json TEXT NOT NULL,
+                    delivery_status TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    delivered_at TEXT,
                     committed_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS tsd_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    device_id TEXT NOT NULL,
+                    operator_id TEXT,
+                    app_version TEXT,
+                    log_text TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 );
                 """
             )
-            # Безопасная миграция существующих БД v1 -> v2
+            # Безопасная миграция существующих БД v1 -> v2 -> v3
             self._ensure_column(conn, "products", "series_policy", "TEXT NOT NULL DEFAULT 'NONE'")
             self._ensure_column(conn, "barcodes", "characteristic_id", "TEXT")
             self._ensure_column(conn, "barcodes", "package_id", "TEXT")
@@ -249,6 +262,10 @@ class WarehouseStore:
             self._ensure_column(conn, "scan_events", "package_id", "TEXT")
             self._ensure_column(conn, "scan_events", "package_qty", "REAL")
             self._ensure_column(conn, "scan_events", "container_id", "TEXT")
+            self._ensure_column(conn, "onec_commits", "delivery_status", "TEXT NOT NULL DEFAULT 'LOCAL_ONLY'")
+            self._ensure_column(conn, "onec_commits", "attempts", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "onec_commits", "last_error", "TEXT")
+            self._ensure_column(conn, "onec_commits", "delivered_at", "TEXT")
 
     def seed_if_empty(self, media_store: MediaStore) -> None:
         with self._lock, self._connect() as conn:
@@ -1439,6 +1456,7 @@ class WarehouseStore:
         force_with_stale_participants: bool = False,
         stale_threshold_sec: int = 120,
         comment: str = "",
+        has_onec_remote: bool = False,
     ) -> dict[str, Any]:
         with self._lock, self._connect() as conn:
             doc = conn.execute("SELECT * FROM warehouse_documents WHERE doc_id = ?", (doc_id,)).fetchone()
@@ -1570,12 +1588,22 @@ class WarehouseStore:
                     for l in doc_before["lines"]
                 ],
             }
+            init_delivery_status = "PENDING" if has_onec_remote else "LOCAL_ONLY"
             conn.execute(
                 """
-                INSERT INTO onec_commits (commit_id, doc_id, doc_number, external_1c_ref, payload_json, committed_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO onec_commits
+                (commit_id, doc_id, doc_number, external_1c_ref, payload_json, delivery_status, attempts, committed_at)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
                 """,
-                (commit_id, doc_id, doc["doc_number"], ext_ref, json.dumps(commit_payload, ensure_ascii=False), completed_at),
+                (
+                    commit_id,
+                    doc_id,
+                    doc["doc_number"],
+                    ext_ref,
+                    json.dumps(commit_payload, ensure_ascii=False),
+                    init_delivery_status,
+                    completed_at,
+                ),
             )
             doc_dto = self._build_document_dto(conn, doc_id)
 
@@ -1741,3 +1769,72 @@ class WarehouseStore:
                 d["payload"] = json.loads(d.pop("payload_json"))
                 result.append(d)
             return result
+
+    def get_pending_onec_commits(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM onec_commits
+                WHERE delivery_status IN ('PENDING', 'FAILED_RETRY')
+                ORDER BY committed_at ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                d["payload"] = json.loads(d.pop("payload_json"))
+                result.append(d)
+            return result
+
+    def mark_onec_commit_result(
+        self,
+        commit_id: str,
+        delivered: bool,
+        external_ref: str | None = None,
+        error: str | None = None,
+    ) -> None:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT doc_id, external_1c_ref FROM onec_commits WHERE commit_id = ?", (commit_id,)).fetchone()
+            if not row:
+                return
+            if delivered:
+                final_ref = external_ref or row["external_1c_ref"]
+                conn.execute(
+                    """
+                    UPDATE onec_commits
+                    SET delivery_status = 'DELIVERED', attempts = attempts + 1, last_error = NULL,
+                        external_1c_ref = ?, delivered_at = ?
+                    WHERE commit_id = ?
+                    """,
+                    (final_ref, now, commit_id),
+                )
+                conn.execute(
+                    "UPDATE warehouse_documents SET external_1c_ref = ? WHERE doc_id = ?",
+                    (final_ref, row["doc_id"]),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE onec_commits
+                    SET delivery_status = 'FAILED_RETRY', attempts = attempts + 1, last_error = ?
+                    WHERE commit_id = ?
+                    """,
+                    (error or "Unknown delivery error", commit_id),
+                )
+
+    def save_device_log(self, device_id: str, operator_id: str | None, app_version: str | None, log_text: str) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO tsd_logs (device_id, operator_id, app_version, log_text, created_at) VALUES (?, ?, ?, ?, ?)",
+                (device_id, operator_id, app_version, log_text[:65536], now),
+            )
+            return {"id": cur.lastrowid, "deviceId": device_id, "createdAt": now}
+
+    def list_device_logs(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM tsd_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            return [dict(r) for r in rows]

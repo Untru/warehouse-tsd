@@ -11,6 +11,7 @@ import com.warehouse.tsd.core.database.DocumentLineEntity
 import com.warehouse.tsd.core.database.DocumentLineWithProduct
 import com.warehouse.tsd.core.database.ScanEventEntity
 import com.warehouse.tsd.core.database.WarehouseDao
+import com.warehouse.tsd.core.diagnostics.RingLogger
 import com.warehouse.tsd.core.feedback.FeedbackType
 import com.warehouse.tsd.core.feedback.WarehouseFeedbackManager
 import com.warehouse.tsd.core.gs1.Gs1Parser
@@ -19,6 +20,7 @@ import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.core.network.DiscrepancyDto
+import com.warehouse.tsd.core.network.SseEventStream
 import com.warehouse.tsd.core.network.StaleParticipantDto
 import com.warehouse.tsd.core.scanner.ScanEvent
 import com.warehouse.tsd.core.scanner.ScanInputRouter
@@ -140,10 +142,12 @@ class ReceivingViewModel(
     )
 
     private var pendingQtyOverride: Double? = null
+    private val sseStream = SseEventStream()
 
     init {
         viewModelScope.launch {
             scanRouter.events.collect { event ->
+                RingLogger.log("SCAN", "${event.source}: ${event.rawData}")
                 if (authRepo.session.value == null) {
                     scannedBadge.value = event.rawData.trim()
                     feedback.play(FeedbackType.SCAN_OK)
@@ -154,6 +158,26 @@ class ReceivingViewModel(
                     processReceivingScan(event, explicitQty)
                 }
             }
+        }
+
+        // Живое обновление совместной приёмки по SSE (при активной сессии)
+        viewModelScope.launch {
+            authRepo.session.flatMapLatest { session ->
+                if (session == null || session.accessToken.isNullOrBlank()) flowOf()
+                else sseStream.observeEvents { mdmRepo.config.value.apiBaseUrl }
+            }.collect { eventName ->
+                RingLogger.log("SSE", "Event received: $eventName -> syncing")
+                syncManager.syncAll()
+            }
+        }
+    }
+
+    fun sendDiagnosticLogs() {
+        viewModelScope.launch {
+            isBusy.value = true
+            val ok = syncManager.uploadDiagnosticLogs()
+            syncStatusText.value = if (ok) "Логи ТСД отправлены на сервер" else "Не удалось отправить логи (нет сети)"
+            isBusy.value = false
         }
     }
 

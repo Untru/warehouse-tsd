@@ -17,6 +17,10 @@ class BffConfig:
     refresh_token_ttl_sec: int = 7 * 24 * 3600
     default_device_token: str = "DEV-TSD-TOKEN-001"
     default_warehouse_id: str = "MAIN-WH-01"
+    onec_url: str | None = None
+    onec_user: str = "tsd_service"
+    onec_password: str = ""
+    onec_poll_sec: int = 30
 
     @classmethod
     def from_env(
@@ -25,8 +29,10 @@ class BffConfig:
         port: int | None = None,
         db_path: str | Path | None = None,
         media_dir: str | Path | None = None,
+        onec_url: str | None = None,
     ) -> "BffConfig":
         base = cls()
+        eff_onec = onec_url if onec_url is not None else (os.environ.get("BFF_ONEC_URL") or None)
         return cls(
             host=host or os.environ.get("BFF_HOST", base.host),
             port=int(port or os.environ.get("BFF_PORT", base.port)),
@@ -36,4 +42,8 @@ class BffConfig:
             jwt_secret=os.environ.get("BFF_JWT_SECRET", base.jwt_secret),
             default_device_token=os.environ.get("BFF_DEVICE_TOKEN", base.default_device_token),
             default_warehouse_id=os.environ.get("BFF_WAREHOUSE_ID", base.default_warehouse_id),
+            onec_url=eff_onec.rstrip("/") if eff_onec else None,
+            onec_user=os.environ.get("BFF_ONEC_USER", base.onec_user),
+            onec_password=os.environ.get("BFF_ONEC_PASSWORD", base.onec_password),
+            onec_poll_sec=int(os.environ.get("BFF_ONEC_POLL_SEC", base.onec_poll_sec)),
         )

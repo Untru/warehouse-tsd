@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                         state.activeDocument == null -> DocumentListScreen(
                             state = state,
                             onSync = viewModel::syncNow,
+                            onSendLogs = viewModel::sendDiagnosticLogs,
                             onSelectDoc = viewModel::openDocument,
                             onLogout = viewModel::logout,
                         )
@@ -276,6 +277,7 @@ private fun BadgeLoginScreen(
 private fun DocumentListScreen(
     state: ReceivingUiState,
     onSync: () -> Unit,
+    onSendLogs: () -> Unit,
     onSelectDoc: (String) -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -299,6 +301,9 @@ private fun DocumentListScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = onSync, enabled = !state.isBusy) {
                             Text("Синк (${state.pendingOutboxCount})")
+                        }
+                        OutlinedButton(onClick = onSendLogs, enabled = !state.isBusy) {
+                            Text("Логи")
                         }
                         OutlinedButton(onClick = onLogout) {
                             Text("Выход")

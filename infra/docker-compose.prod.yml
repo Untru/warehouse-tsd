@@ -1,0 +1,44 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: warehouse-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/warehouse.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - warehouse-bff
+    restart: unless-stopped
+
+  warehouse-bff:
+    build: ../warehouse-bff
+    container_name: warehouse-bff
+    environment:
+      BFF_HOST: "0.0.0.0"
+      BFF_PORT: "8080"
+      BFF_WAREHOUSE_ID: "${BFF_WAREHOUSE_ID:-MAIN-WH-01}"
+      BFF_DEVICE_TOKEN: "${BFF_DEVICE_TOKEN:-DEV-TSD-TOKEN-001}"
+      BFF_JWT_SECRET: "${BFF_JWT_SECRET:-change-me-in-production}"
+      BFF_ONEC_URL: "${BFF_ONEC_URL:-}"
+      BFF_ONEC_USER: "${BFF_ONEC_USER:-tsd_service}"
+      BFF_ONEC_PASSWORD: "${BFF_ONEC_PASSWORD:-}"
+      BFF_ONEC_POLL_SEC: "${BFF_ONEC_POLL_SEC:-30}"
+    volumes:
+      - bff_data:/data
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: warehouse-postgres
+    environment:
+      POSTGRES_USER: "${PG_USER:-warehouse}"
+      POSTGRES_PASSWORD: "${PG_PASSWORD:-warehouse_secret_change_me}"
+      POSTGRES_DB: "${PG_DB:-warehouse_bff}"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ../docs/contracts/database-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    restart: unless-stopped
+
+volumes:
+  bff_data:
+  pg_data:

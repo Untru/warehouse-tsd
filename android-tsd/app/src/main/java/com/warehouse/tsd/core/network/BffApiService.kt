@@ -213,6 +213,13 @@ data class ApiErrorDto(
     val details: ApiErrorDetailsDto? = null,
 )
 
+@Serializable
+data class DeviceLogPayloadDto(
+    val operatorId: String? = null,
+    val appVersion: String = "0.2.0-poc",
+    val logText: String,
+)
+
 interface BffApiService {
 
     @POST("auth/badge-login")
@@ -238,6 +245,9 @@ interface BffApiService {
         @Path("docId") docId: String,
         @Body request: CompleteDocumentRequestDto,
     ): CompleteDocumentResponseDto
+
+    @POST("diagnostics/logs")
+    suspend fun uploadDiagnostics(@Body request: DeviceLogPayloadDto): Unit
 }
 
 object BffClientFactory {

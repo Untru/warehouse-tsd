@@ -485,6 +485,127 @@ class EndToEndReceivingTest(unittest.TestCase):
         self.assertEqual(drill_line["actualQty"], 1.0)
         self.assertEqual(drill_line["markingCodes"], ["SAME-CIS-99"])
 
+    def test_06_onec_bidirectional_sync_media_retry_and_device_logs(self) -> None:
+        from mock_onec import MockOneCServer
+
+        # 1. Поднимаем локальный Mock 1C на свободном порту и подключаем BFF с onec_url
+        onec = MockOneCServer("127.0.0.1", 0)
+        onec_port = onec.server_address[1]
+        onec_thread = threading.Thread(target=onec.serve_forever, daemon=True)
+        onec_thread.start()
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cfg = BffConfig(
+                host="127.0.0.1",
+                port=0,
+                db_path=root / "sync.db",
+                media_dir=root / "media",
+                static_dir=Path(__file__).resolve().parent.parent / "static",
+                default_device_token="SYNC-DEV-TOK",
+                onec_url=f"http://127.0.0.1:{onec_port}/hs/tsd/v1",
+                onec_poll_sec=300,  # в тесте вызываем sync-now явно для детерминизма
+            )
+            bff = WarehouseBffServer(cfg, seed_demo=True)
+            bff_port = bff.server_address[1]
+            bff_thread = threading.Thread(target=bff.serve_forever, daemon=True)
+            bff_thread.start()
+            base = f"http://127.0.0.1:{bff_port}"
+
+            def call(method: str, path: str, body: dict | None = None, token: str | None = None) -> tuple[int, dict]:
+                hdrs = {"X-Device-Token": "SYNC-DEV-TOK"}
+                if token:
+                    hdrs["Authorization"] = f"Bearer {token}"
+                data = None
+                if body is not None:
+                    hdrs["Content-Type"] = "application/json"
+                    data = json.dumps(body).encode("utf-8")
+                req = urllib.request.Request(f"{base}{path}", data=data, headers=hdrs, method=method)
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        raw = r.read()
+                        return r.status, json.loads(raw.decode("utf-8")) if raw else {}
+                except urllib.error.HTTPError as e:
+                    raw = e.read()
+                    return e.code, json.loads(raw.decode("utf-8")) if raw else {}
+
+            try:
+                # 2. Запускаем pull из Mock 1C (фоновый воркер или ручной sync-now уже забрали пакет)
+                st_sync, _ = call("POST", "/api/v1/admin/onec/sync-now", {})
+                self.assertEqual(st_sync, 200)
+                self.assertEqual(len(onec.acked_batches), 1)
+                _, prods = call("GET", "/api/v1/admin/products")
+                self.assertTrue(any(p["skuId"] == "SKU-1C-500" for p in prods["products"]))
+                _, docs = call("GET", "/api/v1/admin/documents")
+                self.assertTrue(any(d["docId"] == "DOC-1C-ORDER-500" for d in docs["documents"]))
+
+                # Проверяем, что фото из 1С сконвертировано в WebP и отдаётся ТСД
+                with urllib.request.urlopen(f"{base}/api/v1/media/SKU-1C-500/thumb.webp", timeout=5) as r:
+                    webp = r.read()
+                    self.assertEqual(webp[:4], b"RIFF")
+                    self.assertEqual(webp[8:12], b"WEBP")
+
+                # 3. Кладовщик принимает приёмку из 1С
+                _, auth = call("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})
+                tok = auth["accessToken"]
+                st_ev, ev_res = call(
+                    "POST",
+                    "/api/v1/sync/events",
+                    {
+                        "events": [
+                            {
+                                "eventId": str(uuid.uuid4()),
+                                "docId": "DOC-1C-ORDER-500",
+                                "rawBarcode": "4607111500001",
+                                "qtyDelta": 3.0,
+                                "source": "BROADCAST_INTENT",
+                            }
+                        ]
+                    },
+                    token=tok,
+                )
+                self.assertEqual(st_ev, 200)
+                self.assertEqual(ev_res["acks"][0]["status"], "ACCEPTED")
+
+                # 4. Имитируем временную недоступность 1С перед завершением приёмки
+                onec.shutdown()
+                onec.server_close()
+                onec_thread.join(timeout=3)
+
+                st_comp, comp_res = call("POST", "/api/v1/docs/DOC-1C-ORDER-500/complete", {"comment": "Оффлайн 1С тест"}, token=tok)
+                self.assertEqual(st_comp, 200)
+                self.assertEqual(comp_res["onecDelivery"]["failed"], 1)
+                _, commits_failed = call("GET", "/api/v1/admin/onec-commits")
+                self.assertEqual(commits_failed["commits"][0]["delivery_status"], "FAILED_RETRY")
+
+                # 5. Поднимаем 1С обратно на том же порту -> retry-доставка досылает комит -> DELIVERED!
+                onec2 = MockOneCServer("127.0.0.1", onec_port)
+                onec2_thread = threading.Thread(target=onec2.serve_forever, daemon=True)
+                onec2_thread.start()
+                try:
+                    st_retry, retry_res = call("POST", "/api/v1/admin/onec/sync-now", {})
+                    self.assertEqual(st_retry, 200)
+                    self.assertEqual(retry_res["delivered"], 1)
+                    self.assertEqual(len(onec2.committed_by_id), 1)
+                    _, commits_ok = call("GET", "/api/v1/admin/onec-commits")
+                    self.assertEqual(commits_ok["commits"][0]["delivery_status"], "DELIVERED")
+                    self.assertIn("1C-ПриходныйОрдер-ПР-1С-000500", commits_ok["commits"][0]["external_1c_ref"])
+                finally:
+                    onec2.shutdown()
+                    onec2.server_close()
+                    onec2_thread.join(timeout=3)
+
+                # 6. Проверяем загрузку диагностических логов ТСД
+                st_log, _ = call("POST", "/api/v1/diagnostics/logs", {"operatorId": "OP-1", "appVersion": "0.2.0", "logText": "[SCAN] OK 4607111500001"})
+                self.assertEqual(st_log, 201)
+                _, logs_list = call("GET", "/api/v1/admin/diagnostics/logs")
+                self.assertEqual(len(logs_list["logs"]), 1)
+                self.assertIn("4607111500001", logs_list["logs"][0]["log_text"])
+            finally:
+                bff.shutdown()
+                bff.server_close()
+                bff_thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

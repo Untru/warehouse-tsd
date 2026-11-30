@@ -8,6 +8,9 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import com.warehouse.tsd.BuildConfig
 import com.warehouse.tsd.WarehouseTsdApplication
 import com.warehouse.tsd.core.auth.AuthRepository
 import com.warehouse.tsd.core.database.BarcodeEntity
@@ -19,11 +22,13 @@ import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.core.database.ProductEntity
 import com.warehouse.tsd.core.database.SyncMetaEntity
 import com.warehouse.tsd.core.database.WarehouseDao
+import com.warehouse.tsd.core.diagnostics.RingLogger
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.ApiErrorDto
 import com.warehouse.tsd.core.network.BffApiService
 import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
+import com.warehouse.tsd.core.network.DeviceLogPayloadDto
 import com.warehouse.tsd.core.network.DiscrepancyDto
 import com.warehouse.tsd.core.network.PushEventsRequestDto
 import com.warehouse.tsd.core.network.ScanEventPayloadDto
@@ -237,8 +242,36 @@ class SyncManager(
         runCatching {
             val doc = api().joinDocument(docId)
             saveDocumentDto(doc)
+            prefetchDocumentImages(doc.lines.map { it.skuId }.distinct())
         }
     }
+
+    /**
+     * Заранее прогревает дисковый кэш Coil 3 лёгкими WebP-миниатюрами (160x160)
+     * всех товаров накладной, чтобы фото открывались мгновенно в мёртвых зонах Wi-Fi.
+     */
+    fun prefetchDocumentImages(skuIds: List<String>) {
+        val base = mdmRepo.config.value.apiBaseUrl.trimEnd('/')
+        val loader = SingletonImageLoader.get(context)
+        skuIds.forEach { skuId ->
+            val req = ImageRequest.Builder(context)
+                .data("$base/media/$skuId/thumb.webp")
+                .build()
+            loader.enqueue(req)
+        }
+        RingLogger.log("MEDIA", "Prefetched ${skuIds.size} WebP thumbnails")
+    }
+
+    suspend fun uploadDiagnosticLogs(): Boolean = runCatching {
+        api().uploadDiagnostics(
+            DeviceLogPayloadDto(
+                operatorId = authRepo.session.value?.operatorId,
+                appVersion = BuildConfig.VERSION_NAME,
+                logText = RingLogger.exportText().ifBlank { "No events recorded yet" },
+            )
+        )
+        true
+    }.getOrDefault(false)
 
     suspend fun completeDocument(
         docId: String,

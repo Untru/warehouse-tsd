@@ -14,6 +14,7 @@ from .config import BffConfig
 from .database import DomainError, WarehouseStore
 from .importers import parse_receiving_csv
 from .media import MediaStore
+from .onec_sync import OneCSyncWorker
 from .security import create_jwt, verify_jwt
 from .sse import EventBroker
 
@@ -28,7 +29,13 @@ class WarehouseBffServer(ThreadingHTTPServer):
         if seed_demo:
             self.store.seed_if_empty(self.media)
         self.broker = EventBroker()
+        self.onec_sync = OneCSyncWorker(config, self.store, self.media, self.broker)
         super().__init__((config.host, config.port), BffRequestHandler)
+        self.onec_sync.start()
+
+    def server_close(self) -> None:
+        self.onec_sync.stop()
+        super().server_close()
 
 
 class BffRequestHandler(BaseHTTPRequestHandler):
@@ -233,14 +240,21 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                 {
                     "warehouseId": self.server.config.default_warehouse_id,
                     "defaultDeviceToken": self.server.config.default_device_token,
+                    "onecConfigured": self.server.onec_sync.enabled,
+                    "onecUrl": self.server.config.onec_url,
                     "operators": self.server.store.list_operators(),
                     "devices": self.server.store.list_devices(),
                     "products": self.server.store.list_products(),
                     "documents": self.server.store.list_documents(),
                     "recentEvents": self.server.store.list_scan_events(limit=60),
                     "onecCommits": self.server.store.list_onec_commits(limit=20),
+                    "deviceLogs": self.server.store.list_device_logs(limit=15),
                 },
             )
+            return
+
+        if path == "/api/v1/admin/diagnostics/logs":
+            self._send_json(200, {"logs": self.server.store.list_device_logs(limit=30)})
             return
 
         if path == "/api/v1/admin/operators":
@@ -370,10 +384,32 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                     force_with_stale_participants=bool(body.get("forceWithStaleParticipants", False)),
                     stale_threshold_sec=int(body.get("staleThresholdSec", 120)),
                     comment=str(body.get("comment", "")),
+                    has_onec_remote=self.server.onec_sync.enabled,
                 )
+                if self.server.onec_sync.enabled:
+                    delivery = self.server.onec_sync.deliver_pending_commits()
+                    res["onecDelivery"] = delivery
+                    res["document"] = self.server.store.get_document_detail(doc_id)
                 self.server.broker.publish("document_completed", {"docId": doc_id, "status": "COMPLETED"})
                 self._send_json(200, res)
                 return
+
+        if path == "/api/v1/diagnostics/logs":
+            device = self._require_device()
+            body = self._read_json()
+            saved = self.server.store.save_device_log(
+                device_id=device["device_id"],
+                operator_id=body.get("operatorId"),
+                app_version=body.get("appVersion"),
+                log_text=str(body.get("logText", "")),
+            )
+            self._send_json(201, saved)
+            return
+
+        if path == "/api/v1/admin/onec/sync-now":
+            res = self.server.onec_sync.sync_cycle()
+            self._send_json(200, res)
+            return
 
         # --- Admin API ---
         if path == "/api/v1/admin/operators":

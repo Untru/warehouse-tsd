@@ -1,0 +1,57 @@
+name: Warehouse TSD CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  bff-e2e:
+    name: Warehouse BFF E2E & Web UI Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Pillow
+        run: pip install pillow
+      - name: Run Python BFF E2E tests
+        run: python -W default -m unittest discover -s warehouse-bff/tests -v
+      - name: Validate inline JS in admin.html & tsd.html
+        run: |
+          python - <<'PY'
+          import pathlib, re, subprocess, tempfile
+          for name in ('admin.html', 'tsd.html'):
+              html = pathlib.Path('warehouse-bff/static', name).read_text(encoding='utf-8')
+              scripts = re.findall(r'<script>(.*?)</script>', html, flags=re.S)
+              tf = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8')
+              tf.write('\n'.join(scripts)); tf.close()
+              res = subprocess.run(['node', '--check', tf.name], capture_output=True, text=True)
+              pathlib.Path(tf.name).unlink(missing_ok=True)
+              assert res.returncode == 0, f'{name}: {res.stderr}'
+              print('JS syntax OK:', name)
+          PY
+
+  android-build:
+    name: Android TSD Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run Android JVM unit tests & assembleDebug
+        working-directory: android-tsd
+        run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: warehouse-tsd-debug-apk
+          path: android-tsd/app/build/outputs/apk/debug/app-debug.apk
