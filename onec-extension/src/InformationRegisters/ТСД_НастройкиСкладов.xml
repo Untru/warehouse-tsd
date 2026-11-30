@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
+	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000080">
+		<Properties>
+			<Name>ТСД_НастройкиСкладов</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Правила работы складов (палеты, слепой пересчёт)</v8:content></v8:item>
+			</Synonym>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000081">
+				<Properties>
+					<Name>Склад</Name>
+					<Type><v8:Type>cfg:CatalogRef.Склады</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000082">
+				<Properties>
+					<Name>СкладНастроен</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000083">
+				<Properties>
+					<Name>ИспользоватьПалеты</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000084">
+				<Properties>
+					<Name>СлепойПересчет</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000085">
+				<Properties>
+					<Name>РазрешитьПересорт</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000086">
+				<Properties>
+					<Name>РазрешитьИзлишки</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000087">
+				<Properties>
+					<Name>ТребоватьЯчейку</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Rights xmlns="http://v8.1c.ru/8.2/roles" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Rights" version="2.15">
+	<setForNewObjects>false</setForNewObjects>
+	<setForAttributesByDefault>true</setForAttributesByDefault>
+	<independentRightsOfChildObjects>false</independentRightsOfChildObjects>
+	<object>
+		<name>HTTPService.ТСД_СервисОбменаV1</name>
+		<right><name>Use</name><value>true</value></right>
+	</object>
+	<object>
+		<name>ExchangePlan.ТСД_ОбменСБФФ</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Insert</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>Delete</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ИдемпотентностьКомитов</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ПакетыОбмена</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_НастройкиПользователей</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_НастройкиСкладов</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+	</object>
+</Rights>

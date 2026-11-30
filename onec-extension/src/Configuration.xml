@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                xmlns:v8="http://v8.1c.ru/8.1/data/core"
+                xmlns:xr="http://v8.1c.ru/8.3/xcf/readable"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                version="2.15">
+	<Configuration uuid="7c6b9a10-2e4d-4b88-9c31-100000000001">
+		<InternalInfo>
+			<xr:ContainedObject>
+				<xr:ClassId>9cd510cd-abfc-11d4-9434-004095e12fc7</xr:ClassId>
+				<xr:ObjectId>7c6b9a10-2e4d-4b88-9c31-100000000002</xr:ObjectId>
+			</xr:ContainedObject>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>ТСД_ИнтеграцияБФФ</Name>
+			<Synonym>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>ТСД: Интеграция с мобильным приложением и Warehouse BFF (v0.8.0)</v8:content>
+				</v8:item>
+			</Synonym>
+			<Comment>Расширение для УТ 11.4 / 11.5 (КА 2 / ERP 2): обмен справочниками, заданиями приёмки/отгрузки/пересчёта, фото и свободными оффлайн-операциями.</Comment>
+			<ConfigurationExtensionPurpose>AddOn</ConfigurationExtensionPurpose>
+			<KeepMappingToExtendedConfigurationObjectsByIDs>true</KeepMappingToExtendedConfigurationObjectsByIDs>
+			<NamePrefix>ТСД_</NamePrefix>
+			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
+			<DefaultRunMode>ManagedApplication</DefaultRunMode>
+			<ScriptVariant>Russian</ScriptVariant>
+			<Version>0.8.0</Version>
+			<DefaultLanguage>Language.Русский</DefaultLanguage>
+		</Properties>
+		<ChildObjects>
+			<Language>Русский</Language>
+			<Role>ТСД_СервисныйОбмен</Role>
+			<CommonModule>ТСД_ИнтеграцияСервер</CommonModule>
+			<HTTPService>ТСД_СервисОбменаV1</HTTPService>
+			<ExchangePlan>ТСД_ОбменСБФФ</ExchangePlan>
+			<InformationRegister>ТСД_ИдемпотентностьКомитов</InformationRegister>
+			<InformationRegister>ТСД_ПакетыОбмена</InformationRegister>
+			<InformationRegister>ТСД_НастройкиПользователей</InformationRegister>
+			<InformationRegister>ТСД_НастройкиСкладов</InformationRegister>
+		</ChildObjects>
+	</Configuration>
+</MetaDataObject>

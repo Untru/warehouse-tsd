@@ -40,6 +40,19 @@ class MockOneCServer(ThreadingHTTPServer):
         }
         self.initial_changes_sent = False
         self.changes_payload: dict[str, Any] = {
+            "warehouses": [
+                {"warehouseId": "MAIN-WH-01", "name": "Основной склад (из 1С)", "code": "MAIN-WH-01", "active": True}
+            ],
+            "operators": [
+                {
+                    "external1cId": "1C-USER-500",
+                    "displayName": "Кладовщик из 1С",
+                    "role": "RECEIVER",
+                    "badgeCode": "EMP-1C-500",
+                    "pin": "1234",
+                    "active": True,
+                }
+            ],
             "products": [
                 {
                     "skuId": "SKU-1C-500",
@@ -108,6 +121,9 @@ class MockOneCHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path.rstrip("/")
+        if path.endswith("/ping"):
+            self._send_json(200, {"status": "ok", "extension": "ТСД_ИнтеграцияБФФ", "version": "0.8.0"})
+            return
         if path.endswith("/changes"):
             if self.server.acked_batches:
                 self._send_json(
@@ -172,6 +188,23 @@ class MockOneCHandler(BaseHTTPRequestHandler):
             rec = {"docId": doc_id, "status": "COMMITTED", "external1cDocRef": ref, "duplicate": False, "payload": body}
             self.server.committed_by_id[commit_id] = rec
             self._send_json(200, {"docId": doc_id, "status": "COMMITTED", "external1cDocRef": ref, "duplicate": False})
+            return
+
+        if "/free-ops/" in path and path.endswith("/commit"):
+            draft_id = unquote(path.split("/free-ops/", 1)[1].rsplit("/commit", 1)[0])
+            commit_id = str(body.get("commitId") or "")
+            if not commit_id:
+                self._send_json(400, {"code": "MISSING_COMMIT_ID", "message": "commitId required"})
+                return
+            if commit_id in self.server.committed_by_id:
+                prev = self.server.committed_by_id[commit_id]
+                self._send_json(200, {**prev, "duplicate": True})
+                return
+            op_type = str(body.get("opType") or "FREE_OP")
+            ref = f"1C-Черновик-{op_type}-{draft_id}"
+            rec = {"draftId": draft_id, "status": "COMMITTED", "external1cDocRef": ref, "duplicate": False, "payload": body}
+            self.server.committed_by_id[commit_id] = rec
+            self._send_json(200, {"draftId": draft_id, "status": "COMMITTED", "external1cDocRef": ref, "duplicate": False})
             return
 
         self._send_json(404, {"code": "NOT_FOUND", "message": path})

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
+	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000060">
+		<Properties>
+			<Name>ТСД_ПакетыОбмена</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Пакеты обмена (ожидающие ack)</v8:content></v8:item>
+			</Synonym>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000061">
+				<Properties>
+					<Name>ИдПакета</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>64</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000062">
+				<Properties>
+					<Name>УзелОбмена</Name>
+					<Type><v8:Type>cfg:ExchangePlanRef.ТСД_ОбменСБФФ</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000063">
+				<Properties>
+					<Name>НомерСообщения</Name>
+					<Type><v8:Type>xs:decimal</v8:Type><v8:NumberQualifiers><v8:Digits>10</v8:Digits><v8:FractionDigits>0</v8:FractionDigits><v8:AllowedSign>Nonnegative</v8:AllowedSign></v8:NumberQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000064">
+				<Properties>
+					<Name>ДатаСоздания</Name>
+					<Type><v8:Type>xs:dateTime</v8:Type><v8:DateQualifiers><v8:DateFractions>DateTime</v8:DateFractions></v8:DateQualifiers></Type>
+				</Properties>
+			</Resource>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
+	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000070">
+		<Properties>
+			<Name>ТСД_НастройкиПользователей</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Настройки кладовщиков (бейдж, ПИН, роль)</v8:content></v8:item>
+			</Synonym>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000071">
+				<Properties>
+					<Name>Пользователь</Name>
+					<Type><v8:Type>cfg:CatalogRef.Пользователи</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000072">
+				<Properties>
+					<Name>КодБейджа</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>40</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000073">
+				<Properties>
+					<Name>ПИН</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>8</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000074">
+				<Properties>
+					<Name>РольТСД</Name>
+					<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Роль ТСД (PICKER / RECEIVER / SHIFT_LEAD / ADMIN)</v8:content></v8:item></Synonym>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>20</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000075">
+				<Properties>
+					<Name>Активен</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>

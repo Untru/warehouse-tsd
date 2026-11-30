@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ExchangePlanContent xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable">
+	<Item><Metadata>Catalog.Склады</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Catalog.СкладскиеЯчейки</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Catalog.Пользователи</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Catalog.Номенклатура</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Catalog.ХарактеристикиНоменклатуры</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Catalog.УпаковкиЕдиницыИзмерения</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>InformationRegister.ШтрихкодыНоменклатуры</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>InformationRegister.ТСД_НастройкиПользователей</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>InformationRegister.ТСД_НастройкиСкладов</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Document.ЗаказПоставщику</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Document.ПриходныйОрдерНаТовары</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Document.ЗаказКлиента</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Document.РасходныйОрдерНаТовары</Metadata><AutoRecord>Allow</AutoRecord></Item>
+	<Item><Metadata>Document.ПересчетТоваров</Metadata><AutoRecord>Allow</AutoRecord></Item>
+</ExchangePlanContent>

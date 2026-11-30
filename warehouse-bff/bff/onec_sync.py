@@ -94,9 +94,20 @@ class OneCSyncWorker:
         data = self._http_json("GET", f"/changes?warehouseId={wh}&limit=500")
         batch_id = data.get("batchId")
 
+        pulled_warehouses = 0
+        pulled_operators = 0
         pulled_products = 0
         pulled_docs = 0
         pulled_media = 0
+
+        for w in data.get("warehouses") or []:
+            self.store.upsert_warehouse(
+                warehouse_id=w["warehouseId"],
+                name=w.get("name") or w["warehouseId"],
+                code=w.get("code") or w["warehouseId"],
+                active=bool(w.get("active", True)),
+            )
+            pulled_warehouses += 1
 
         for c in data.get("cells") or []:
             self.store.upsert_cell(
@@ -105,6 +116,20 @@ class OneCSyncWorker:
                 code=c["code"],
                 zone=c.get("zone") or "MAIN",
             )
+
+        for op in data.get("operators") or []:
+            ext_id = str(op.get("external1cId") or "").strip()
+            if not ext_id:
+                continue
+            self.store.upsert_operator_from_1c(
+                external_1c_id=ext_id,
+                display_name=str(op.get("displayName") or ext_id),
+                role=str(op.get("role") or "RECEIVER"),
+                badge_code=op.get("badgeCode"),
+                pin=str(op.get("pin") or "1234"),
+                active=bool(op.get("active", True)),
+            )
+            pulled_operators += 1
 
         chars_by_sku: dict[str, list[dict[str, Any]]] = {}
         for ch in data.get("characteristics") or []:
@@ -156,7 +181,7 @@ class OneCSyncWorker:
                     continue
                 raise
 
-        if batch_id and (pulled_products or pulled_docs or data.get("cells")):
+        if batch_id and (pulled_warehouses or pulled_operators or pulled_products or pulled_docs or data.get("cells")):
             self._http_json("POST", f"/changes/{batch_id}/ack", {})
             self.broker.publish("catalog_updated", {"source": "1C", "batchId": batch_id})
             if pulled_docs:
@@ -164,6 +189,8 @@ class OneCSyncWorker:
 
         return {
             "batchId": batch_id,
+            "pulledWarehouses": pulled_warehouses,
+            "pulledOperators": pulled_operators,
             "pulledProducts": pulled_products,
             "pulledDocuments": pulled_docs,
             "pulledMedia": pulled_media,
@@ -178,8 +205,11 @@ class OneCSyncWorker:
         for commit in self.store.get_pending_onec_commits(limit=20):
             commit_id = commit["commit_id"]
             doc_id = commit["doc_id"]
+            payload = commit["payload"]
+            is_free_op = payload.get("entityType") == "FREE_OP" or str(doc_id).startswith("FREE-")
+            endpoint = f"/free-ops/{doc_id}/commit" if is_free_op else f"/documents/{doc_id}/commit"
             try:
-                resp = self._http_json("POST", f"/documents/{doc_id}/commit", commit["payload"])
+                resp = self._http_json("POST", endpoint, payload)
                 self.store.mark_onec_commit_result(
                     commit_id=commit_id,
                     delivered=True,

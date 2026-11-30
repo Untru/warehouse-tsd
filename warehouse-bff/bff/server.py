@@ -854,6 +854,7 @@ class BffRequestHandler(BaseHTTPRequestHandler):
                     draft_id=draft_id,
                     approve=approve,
                     comment=str(body.get("comment", "")),
+                    has_onec_remote=self.server.onec_sync.enabled,
                 )
                 self.server.broker.publish("free_ops_updated", {"draftId": draft_id, "status": draft["status"]})
                 self._send_json(200, draft)

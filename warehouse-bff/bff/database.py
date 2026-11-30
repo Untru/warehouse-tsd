@@ -652,6 +652,59 @@ class WarehouseStore:
                 conn.execute("SELECT * FROM operators WHERE operator_id = ?", (op_id,)).fetchone()
             )
 
+    def upsert_operator_from_1c(
+        self,
+        external_1c_id: str,
+        display_name: str,
+        role: str = "RECEIVER",
+        badge_code: str | None = None,
+        pin: str = "1234",
+        active: bool = True,
+    ) -> dict[str, Any]:
+        ext_id = external_1c_id.strip()
+        name = display_name.strip() or ext_id
+        role_upper = role.strip().upper()
+        if role_upper not in ("PICKER", "RECEIVER", "SHIFT_LEAD", "ADMIN"):
+            role_upper = "RECEIVER"
+        badge = (badge_code or ext_id).strip()
+        pin_clean = pin.strip() if pin and pin.strip().isdigit() and 4 <= len(pin.strip()) <= 8 else "1234"
+        badge_hash = sha256_hex(badge)
+        pin_hash = hash_pin(pin_clean)
+        off_hash = offline_pin_digest(badge, pin_clean)
+
+        with self._lock, self._connect() as conn:
+            cursor = self._next_cursor(conn)
+            now = utc_now_iso()
+            existing = conn.execute(
+                "SELECT operator_id FROM operators WHERE external_1c_id = ? OR badge_code = ?",
+                (ext_id, badge),
+            ).fetchone()
+            if existing:
+                op_id = existing["operator_id"]
+                conn.execute(
+                    """
+                    UPDATE operators
+                    SET display_name = ?, role = ?, badge_code = ?, badge_sha256 = ?,
+                        pin_hash = ?, offline_pin_hash = ?, active = ?, updated_cursor = ?, updated_at = ?
+                    WHERE operator_id = ?
+                    """,
+                    (name, role_upper, badge, badge_hash, pin_hash, off_hash, int(active), cursor, now, op_id),
+                )
+            else:
+                op_id = f"OP-{uuid.uuid4().hex[:8].upper()}"
+                conn.execute(
+                    """
+                    INSERT INTO operators
+                    (operator_id, external_1c_id, display_name, role, badge_code, badge_sha256,
+                     pin_hash, offline_pin_hash, active, updated_cursor, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (op_id, ext_id, name, role_upper, badge, badge_hash, pin_hash, off_hash, int(active), cursor, now),
+                )
+            return self._operator_admin_dict(
+                conn.execute("SELECT * FROM operators WHERE operator_id = ?", (op_id,)).fetchone()
+            )
+
     def update_operator(self, operator_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT * FROM operators WHERE operator_id = ?", (operator_id,)).fetchone()
@@ -2755,7 +2808,13 @@ class WarehouseStore:
                 )
             return result
 
-    def review_free_operation(self, draft_id: str, approve: bool, comment: str = "") -> dict[str, Any]:
+    def review_free_operation(
+        self,
+        draft_id: str,
+        approve: bool,
+        comment: str = "",
+        has_onec_remote: bool = False,
+    ) -> dict[str, Any]:
         now = utc_now_iso()
         with self._lock, self._connect() as conn:
             row = conn.execute(
@@ -2776,7 +2835,14 @@ class WarehouseStore:
                 (new_status, now, onec_ref, eff_comment, draft_id),
             )
             if approve:
+                commit_id = f"CMT-{uuid.uuid4().hex[:8].upper()}"
+                op_row = conn.execute(
+                    "SELECT external_1c_id, display_name FROM operators WHERE operator_id = ?",
+                    (row["operator_id"],),
+                ).fetchone()
                 payload = {
+                    "commitId": commit_id,
+                    "entityType": "FREE_OP",
                     "draftId": draft_id,
                     "opType": row["op_type"],
                     "warehouseId": row["warehouse_id"],
@@ -2784,20 +2850,24 @@ class WarehouseStore:
                     "reason": row["reason"],
                     "comment": eff_comment,
                     "operatorId": row["operator_id"],
+                    "operatorExternal1cId": op_row["external_1c_id"] if op_row else row["operator_id"],
+                    "operatorName": op_row["display_name"] if op_row else row["operator_id"],
                     "items": json.loads(row["items_json"]),
                     "approvedAt": now,
                 }
+                delivery_status = "PENDING" if has_onec_remote else "LOCAL_ONLY"
                 conn.execute(
                     """
                     INSERT INTO onec_commits (commit_id, doc_id, doc_number, external_1c_ref, payload_json, delivery_status, committed_at)
-                    VALUES (?, ?, ?, ?, ?, 'LOCAL_ONLY', ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        f"CMT-{uuid.uuid4().hex[:8].upper()}",
+                        commit_id,
                         draft_id,
                         draft_id,
                         onec_ref,
                         json.dumps(payload, ensure_ascii=False),
+                        delivery_status,
                         now,
                     ),
                 )
