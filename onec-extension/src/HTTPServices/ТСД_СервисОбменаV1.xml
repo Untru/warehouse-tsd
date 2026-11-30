@@ -123,6 +123,14 @@
 					</Method>
 				</ChildObjects>
 			</URLTemplate>
+			<URLTemplate uuid="3fbf1f10-4562-452b-9b09-ad7ea8a1b3b4">
+				<Properties><Name>СинхронизацияСканов</Name><Template>/v1/sync/events</Template></Properties>
+				<ChildObjects>
+					<Method uuid="de3cbec9-c64d-4865-96fc-2fa1d342e092">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ПринятьПакетСканов</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-10000000010b">
 				<Properties><Name>ЗавершениеДокументаТСД</Name><Template>/v1/docs/{docId}/complete</Template></Properties>
 				<ChildObjects>

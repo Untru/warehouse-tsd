@@ -1,11 +1,11 @@
-# Расширение 1С:Управление торговлей (`ТСД_ИнтеграцияБФФ`, v0.10.2)
+# Расширение 1С:Управление торговлей (`ТСД_ИнтеграцияБФФ`, v0.10.3)
 
 Выбирайте CFE по именам метаданных основной конфигурации в Конфигураторе.
 
 | CFE | Имена метаданных | Целевая конфигурация |
 | --- | --- | --- |
-| `WarehouseTSD-0.10.2-RU.cfe` | `Номенклатура`, `ПриходныйОрдерНаТовары` | Русская УТ 11.5 |
-| `WarehouseTSD-0.10.2-EN.cfe` | `Products`, `GoodsReceiptNote` | Trade Management / BER-710 |
+| `WarehouseTSD-0.10.3-RU.cfe` | `Номенклатура`, `ПриходныйОрдерНаТовары` | Русская УТ 11.5 |
+| `WarehouseTSD-0.10.3-EN.cfe` | `Products`, `GoodsReceiptNote` | Trade Management / BER-710 |
 
 Обе сборки используют одно имя расширения `ТСД_ИнтеграцияБФФ` и один контракт HTTP. Язык интерфейса 1С и версия Android-приложения от выбора CFE не зависят.
 
@@ -37,7 +37,7 @@ python onec-extension/prepare_variant.py en build/warehouse-tsd/en
 | :--- | :--- | :--- |
 | **Прямой `ТСД ⇄ 1С`** | `POST /auth/badge-login` | Вход сотрудника по бейджу и PIN → возвращает `X-Operator-Token` + права по складам/организациям/типам |
 | **Прямой `ТСД ⇄ 1С`** | `GET /sync/bootstrap`, `GET /sync/delta` | Выгрузка каталога, ШК и только разрешённых сотруднику заданий (`Приёмка`, `Отгрузка`, `Пересчёт`) |
-| **Прямой `ТСД ⇄ 1С`** | `POST /events/batch`, `POST /docs/{id}/join`, `POST /docs/{id}/complete` | Приём сканов батчами, фиксация факта и проведение документов в УТ 11 |
+| **Прямой `ТСД ⇄ 1С`** | `POST /sync/events`, `POST /docs/{id}/join`, `POST /docs/{id}/complete` | Сохранение факта приёмки, подтверждение расхождений и проведение приходного ордера |
 | **Прямой `ТСД ⇄ 1С`** | `GET /lookup`, `POST /ops/transfer`, `POST /free-ops/sync` | Инфо-экран (с фото), перемещение, создание черновиков списания / оприходования / пересорта / пересчёта |
 | **Прямой `ТСД ⇄ 1С`** | `GET /media/{skuId}/thumb.webp`, `POST /print/label`, `POST /diagnostics/logs` | Прямая отдача фото товара по Basic Auth, ZPL-этикетки, запись диагностических логов в ЖР 1С |
 | **Через BFF (опц.)** | `GET /ping`, `GET /changes`, `POST /changes/{batchId}/ack`, `GET /media/{imageFileId}`, `POST /documents/{id}/commit`, `POST /free-ops/{id}/commit` | Синхронизация через план обмена `ТСД_ОбменСБФФ` с промежуточным BFF |
@@ -60,5 +60,5 @@ python onec-extension/prepare_variant.py en build/warehouse-tsd/en
 ## Проверка подключения
 ```powershell
 curl -u tsd_http:ПАРОЛЬ https://1c.yourcompany.local/ut11/hs/tsd/v1/ping
-# Ожидается: {"status":"ok","extension":"ТСД_ИнтеграцияБФФ","version":"0.10.2","directModeSupported":true,...}
+# Ожидается: {"status":"ok","extension":"ТСД_ИнтеграцияБФФ","version":"0.10.3","directModeSupported":true,...}
 ```

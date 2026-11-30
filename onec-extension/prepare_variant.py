@@ -24,6 +24,7 @@ ADOPTED_NAMES = {
     "Warehouses": "Склады",
 }
 RU_BSL_NAMES = ADOPTED_NAMES | {
+    "Accepted": "Принят",
     "AccountingFeature": "ОсобенностьУчета",
     "Barcode": "Штрихкод",
     "Catalog": "Справочник",
@@ -44,6 +45,7 @@ RU_BSL_NAMES = ADOPTED_NAMES | {
     "FilesOperations": "РаботаСФайлами",
     "Goods": "Товары",
     "GoodsMisgradingNote": "ПересортицаТоваров",
+    "GoodsReceiptNoteStatuses": "СтатусыПриходныхОрдеров",
     "GoodsShortageNote": "СписаниеНедостачТоваров",
     "GoodsSurplusesNote": "ОприходованиеИзлишковТоваров",
     "InformationRegister": "РегистрСведений",
@@ -53,6 +55,7 @@ RU_BSL_NAMES = ADOPTED_NAMES | {
     "ItemsType": "ТипНоменклатуры",
     "ItemsTypes": "ТипыНоменклатуры",
     "Number": "Номер",
+    "NumberOfPackages": "КоличествоУпаковок",
     "Numerator": "Числитель",
     "OperationService": "Услуга",
     "Package": "Упаковка",
@@ -66,6 +69,7 @@ RU_BSL_NAMES = ADOPTED_NAMES | {
     "Sender": "Отправитель",
     "Series": "Серия",
     "ShippedGoods": "ОтгружаемыеТовары",
+    "Status": "Статус",
     "SKU": "Артикул",
     "UnitOfMeasure": "ЕдиницаИзмерения",
     "UseItemsBatch": "ИспользоватьСерии",
