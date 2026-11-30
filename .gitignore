@@ -1,0 +1,25 @@
+# Android / Gradle build outputs & local SDK path
+android-tsd/.gradle/
+android-tsd/build/
+android-tsd/app/build/
+android-tsd/local.properties
+android-tsd/.idea/
+*.iml
+
+# Playwright / QA runtime artifacts & node_modules
+qa/node_modules/
+qa/.artifacts/
+qa/.test-data/
+qa/screens/
+
+# Warehouse BFF local SQLite DB & runtime media cache
+warehouse-bff/data/
+
+# Python caches
+**/__pycache__/
+*.py[cod]
+.venv/
+
+# OS files
+.DS_Store
+Thumbs.db

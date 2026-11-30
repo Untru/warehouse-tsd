@@ -1,0 +1,339 @@
+package com.warehouse.tsd.core.database
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Entity(
+    tableName = "products",
+    indices = [Index("article"), Index("name")]
+)
+data class ProductEntity(
+    @PrimaryKey val skuId: String,
+    val article: String,
+    val name: String,
+    val baseUnit: String,
+    val trackExpiry: Boolean = false,
+    val trackMarking: Boolean = false,
+    val seriesPolicy: String = "NONE",
+    val imageHash: String? = null,
+    val deleted: Boolean = false,
+)
+
+@Entity(
+    tableName = "product_characteristics",
+    indices = [Index("skuId")],
+    foreignKeys = [
+        ForeignKey(
+            entity = ProductEntity::class,
+            parentColumns = ["skuId"],
+            childColumns = ["skuId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ]
+)
+data class CharacteristicEntity(
+    @PrimaryKey val characteristicId: String,
+    val skuId: String,
+    val name: String,
+    val code: String? = null,
+)
+
+@Entity(
+    tableName = "product_packages",
+    indices = [Index("skuId")],
+    foreignKeys = [
+        ForeignKey(
+            entity = ProductEntity::class,
+            parentColumns = ["skuId"],
+            childColumns = ["skuId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ]
+)
+data class PackageEntity(
+    @PrimaryKey val packageId: String,
+    val skuId: String,
+    val name: String,
+    val multiplier: Double = 1.0,
+    val isDefault: Boolean = false,
+)
+
+@Entity(
+    tableName = "barcodes",
+    indices = [Index("skuId")],
+    foreignKeys = [
+        ForeignKey(
+            entity = ProductEntity::class,
+            parentColumns = ["skuId"],
+            childColumns = ["skuId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ]
+)
+data class BarcodeEntity(
+    @PrimaryKey val barcode: String,
+    val skuId: String,
+    val characteristicId: String? = null,
+    val packageId: String? = null,
+    val multiplier: Double = 1.0,
+    val unitName: String = "шт",
+)
+
+@Entity(tableName = "operators")
+data class OperatorEntity(
+    @PrimaryKey val operatorId: String,
+    val displayName: String,
+    val role: String,
+    val badgeSha256: String,
+    val pinArgon2Hash: String,
+    val active: Boolean = true,
+)
+
+@Entity(tableName = "documents")
+data class DocumentEntity(
+    @PrimaryKey val docId: String,
+    val docNumber: String,
+    val docType: String,
+    val status: String,
+    val counterpartyName: String?,
+    val allowUnexpectedSku: Boolean = true,
+    val allowOverReceipt: Boolean = false,
+    val external1cRef: String? = null,
+    val version: Long = 1L,
+    val activeOperatorsCsv: String = "",
+)
+
+@Entity(
+    tableName = "document_lines",
+    indices = [Index("docId"), Index("skuId")],
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["docId"],
+            childColumns = ["docId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ]
+)
+data class DocumentLineEntity(
+    @PrimaryKey val lineId: String,
+    val docId: String,
+    val skuId: String,
+    val characteristicId: String? = null,
+    val characteristicName: String? = null,
+    val expectedCellCode: String? = null,
+    val plannedQty: Double,
+    val actualQty: Double,
+    val conflictState: String = "NONE",
+)
+
+@Entity(tableName = "sync_meta")
+data class SyncMetaEntity(
+    @PrimaryKey val key: String = "catalog_cursor",
+    val cursorValue: Long = 0L,
+)
+
+@Entity(
+    tableName = "scan_events_outbox",
+    indices = [Index("syncStatus"), Index("docId")]
+)
+data class ScanEventEntity(
+    @PrimaryKey val eventId: String,
+    val docId: String,
+    val operatorId: String,
+    val deviceId: String,
+    val skuId: String?,
+    val characteristicId: String? = null,
+    val packageId: String? = null,
+    val packageQty: Double? = null,
+    val rawBarcode: String,
+    val gtin: String? = null,
+    val serialOrCis: String? = null,
+    val batchNumber: String? = null,
+    val expiryDateIso: String? = null,
+    val containerId: String? = null,
+    val qtyDelta: Double,
+    val source: String,
+    val scannedAtEpochMs: Long,
+    val syncStatus: String = "PENDING", // PENDING, SYNCED, CONFLICT, DUPLICATE_CIS, QUARANTINED
+)
+
+data class BarcodeLookupResult(
+    val skuId: String,
+    val characteristicId: String?,
+    val packageId: String?,
+    val article: String,
+    val name: String,
+    val baseUnit: String,
+    val seriesPolicy: String,
+    val imageHash: String?,
+    val multiplier: Double,
+    val unitName: String,
+)
+
+data class DocumentLineWithProduct(
+    val lineId: String,
+    val docId: String,
+    val skuId: String,
+    val characteristicId: String?,
+    val characteristicName: String?,
+    val article: String,
+    val productName: String,
+    val baseUnit: String,
+    val seriesPolicy: String,
+    val imageHash: String?,
+    val expectedCellCode: String?,
+    val plannedQty: Double,
+    val actualQty: Double,
+    val conflictState: String,
+)
+
+@Dao
+interface WarehouseDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProducts(items: List<ProductEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCharacteristics(items: List<CharacteristicEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPackages(items: List<PackageEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBarcodes(items: List<BarcodeEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOperators(items: List<OperatorEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDocuments(items: List<DocumentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDocumentLines(items: List<DocumentLineEntity>)
+
+    @Query("DELETE FROM document_lines WHERE docId = :docId")
+    suspend fun deleteDocumentLines(docId: String)
+
+    @Transaction
+    suspend fun replaceDocumentAndLines(doc: DocumentEntity, lines: List<DocumentLineEntity>) {
+        upsertDocuments(listOf(doc))
+        deleteDocumentLines(doc.docId)
+        if (lines.isNotEmpty()) {
+            upsertDocumentLines(lines)
+        }
+    }
+
+    @Query("SELECT cursorValue FROM sync_meta WHERE `key` = 'catalog_cursor' LIMIT 1")
+    suspend fun getSyncCursor(): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveSyncCursor(meta: SyncMetaEntity)
+
+    @Query("SELECT * FROM operators WHERE badgeSha256 = :badgeSha256 AND active = 1 LIMIT 1")
+    suspend fun findActiveOperatorByBadgeHash(badgeSha256: String): OperatorEntity?
+
+    @Query(
+        """
+        SELECT p.skuId, b.characteristicId, b.packageId, p.article, p.name, p.baseUnit,
+               p.seriesPolicy, p.imageHash, b.multiplier, b.unitName
+        FROM barcodes b
+        INNER JOIN products p ON p.skuId = b.skuId
+        WHERE b.barcode IN (:candidates) AND p.deleted = 0
+        LIMIT 1
+        """
+    )
+    suspend fun findByBarcodes(candidates: List<String>): BarcodeLookupResult?
+
+    @Query(
+        """
+        SELECT p.skuId, NULL AS characteristicId, NULL AS packageId, p.article, p.name, p.baseUnit,
+               p.seriesPolicy, p.imageHash, 1.0 AS multiplier, p.baseUnit AS unitName
+        FROM products p
+        WHERE (p.article = :code OR p.skuId = :code) AND p.deleted = 0
+        LIMIT 1
+        """
+    )
+    suspend fun findByArticleOrSku(code: String): BarcodeLookupResult?
+
+    @Query("SELECT * FROM documents ORDER BY docNumber DESC")
+    fun observeDocuments(): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM documents WHERE docId = :docId LIMIT 1")
+    fun observeDocument(docId: String): Flow<DocumentEntity?>
+
+    @Query(
+        """
+        SELECT l.lineId, l.docId, l.skuId, l.characteristicId,
+               COALESCE(l.characteristicName, c.name) AS characteristicName,
+               p.article, p.name AS productName, p.baseUnit, p.seriesPolicy,
+               p.imageHash, l.expectedCellCode, l.plannedQty, l.actualQty, l.conflictState
+        FROM document_lines l
+        INNER JOIN products p ON p.skuId = l.skuId
+        LEFT JOIN product_characteristics c ON c.characteristicId = l.characteristicId
+        WHERE l.docId = :docId
+        ORDER BY l.lineId ASC
+        """
+    )
+    fun observeDocumentLines(docId: String): Flow<List<DocumentLineWithProduct>>
+
+    @Query(
+        """
+        SELECT * FROM document_lines
+        WHERE docId = :docId AND skuId = :skuId
+          AND COALESCE(characteristicId, '') = COALESCE(:characteristicId, '')
+        LIMIT 1
+        """
+    )
+    suspend fun findDocumentLine(docId: String, skuId: String, characteristicId: String? = null): DocumentLineEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertScanEvent(event: ScanEventEntity)
+
+    @Query("SELECT COUNT(*) FROM scan_events_outbox WHERE syncStatus = 'PENDING'")
+    fun observePendingOutboxCount(): Flow<Int>
+
+    @Query("SELECT * FROM scan_events_outbox WHERE syncStatus = 'PENDING' ORDER BY scannedAtEpochMs ASC LIMIT :limit")
+    suspend fun getPendingEvents(limit: Int = 100): List<ScanEventEntity>
+
+    @Query("UPDATE scan_events_outbox SET syncStatus = :status WHERE eventId = :eventId")
+    suspend fun updateEventSyncStatus(eventId: String, status: String)
+
+    @Transaction
+    suspend fun recordOfflineScan(
+        event: ScanEventEntity,
+        line: DocumentLineEntity,
+    ) {
+        insertScanEvent(event)
+        upsertDocumentLines(listOf(line))
+    }
+}
+
+@Database(
+    entities = [
+        ProductEntity::class,
+        CharacteristicEntity::class,
+        PackageEntity::class,
+        BarcodeEntity::class,
+        OperatorEntity::class,
+        DocumentEntity::class,
+        DocumentLineEntity::class,
+        SyncMetaEntity::class,
+        ScanEventEntity::class,
+    ],
+    version = 3,
+    exportSchema = false,
+)
+abstract class WarehouseDatabase : RoomDatabase() {
+    abstract fun warehouseDao(): WarehouseDao
+}

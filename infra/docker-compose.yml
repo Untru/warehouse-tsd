@@ -1,0 +1,34 @@
+services:
+  warehouse-bff:
+    build: ../warehouse-bff
+    container_name: warehouse-bff
+    ports:
+      - "8080:8080"
+    environment:
+      BFF_HOST: "0.0.0.0"
+      BFF_PORT: "8080"
+      BFF_WAREHOUSE_ID: "MAIN-WH-01"
+      BFF_DEVICE_TOKEN: "DEV-TSD-TOKEN-001"
+      BFF_JWT_SECRET: "change-me-in-production"
+    volumes:
+      - bff_data:/data
+    restart: unless-stopped
+
+  # PostgreSQL для продакшн-развёртывания BFF и Headwind MDM
+  postgres:
+    image: postgres:16-alpine
+    container_name: warehouse-postgres
+    environment:
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: warehouse_secret_change_me
+      POSTGRES_DB: warehouse_bff
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ../docs/contracts/database-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    restart: unless-stopped
+
+volumes:
+  bff_data:
+  pg_data:

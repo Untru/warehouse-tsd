@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Warehouse BFF — Админка склада и приёмок</title>
+  <style>
+    :root {
+      --bg: #f4f6fa; --card: #ffffff; --ink: #111827; --muted: #6b7280;
+      --border: #e5e7eb; --primary: #2563eb; --primary-dark: #1d4ed8;
+      --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7;
+      --err: #b91c1c; --err-bg: #fee2e2;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+    header { background: #0f172a; color: #fff; padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    header h1 { margin: 0; font-size: 18px; }
+    .hdr-actions { display: flex; gap: 10px; align-items: center; }
+    .btn { border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 14px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-secondary { background: #e2e8f0; color: #0f172a; }
+    .btn-outline { background: transparent; border: 1px solid #475569; color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    nav.tabs { display: flex; gap: 6px; padding: 12px 24px 0; background: #fff; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    nav.tabs button { background: none; border: 0; padding: 10px 16px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
+    nav.tabs button.active { color: var(--primary); border-bottom-color: var(--primary); }
+    main { max-width: 1240px; margin: 20px auto; padding: 0 20px 40px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; }
+    textarea { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .row > * { flex: 1; min-width: 130px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { color: var(--muted); font-size: 12px; background: #f8fafc; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .b-ok { background: var(--ok-bg); color: var(--ok); }
+    .b-warn { background: var(--warn-bg); color: var(--warn); }
+    .b-err { background: var(--err-bg); color: var(--err); }
+    .b-info { background: #dbeafe; color: #1d4ed8; }
+    .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); background: #f1f5f9; }
+    .progress { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+    .progress > div { height: 100%; background: var(--primary); }
+    .toast { position: fixed; right: 20px; bottom: 20px; padding: 12px 16px; border-radius: 10px; background: #0f172a; color: #fff; font-size: 14px; display: none; z-index: 100; max-width: 420px; box-shadow: 0 10px 25px rgba(0,0,0,.2); }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    .line-builder-row { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
+    details summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+    pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Warehouse BFF — Панель управления складом</h1>
+    <div style="font-size:12px;color:#94a3b8" id="hdr-meta">Склад: загрузка...</div>
+  </div>
+  <div class="hdr-actions">
+    <a class="btn btn-primary" href="/tsd" target="_blank">Открыть терминал ТСД ↗</a>
+    <button class="btn btn-outline" onclick="loadOverview()">Обновить</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="active" data-tab="docs" data-testid="tab-docs">Приёмки (монитор)</button>
+  <button data-tab="upload" data-testid="tab-upload">Загрузить приёмку</button>
+  <button data-tab="users" data-testid="tab-users">Пользователи (кладовщики)</button>
+  <button data-tab="products" data-testid="tab-products">Товары и фото</button>
+  <button data-tab="audit" data-testid="tab-audit">ТСД, сканы и 1С-комиты</button>
+</nav>
+
+<main>
+  <!-- 1. Монитор приёмок -->
+  <section id="tab-docs" class="panel active">
+    <div id="docs-list"></div>
+  </section>
+
+  <!-- 2. Загрузка приёмки -->
+  <section id="tab-upload" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Создать накладную приёмки (форма)</h2>
+        <div class="row">
+          <div><label>Номер документа</label><input id="f-doc-num" placeholder="ПР-0001483" /></div>
+          <div><label>Поставщик</label><input id="f-doc-cp" value="ООО СкладПоставка" /></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-allow-unexp" checked style="width:auto" /> Разрешить пересорт</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-allow-over" style="width:auto" /> Разрешить излишек без конфликта</label>
+        </div>
+        <label style="margin-top:14px">Строки накладной (Товар / План / Ячейка)</label>
+        <div id="builder-lines"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn btn-secondary" type="button" onclick="addBuilderRow()">+ Добавить строку</button>
+          <button class="btn btn-primary" type="button" onclick="submitFormReceiving()">Загрузить приёмку</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Импорт приёмки из CSV или JSON (1С)</h2>
+        <div class="row">
+          <div><label>Номер документа (для CSV)</label><input id="csv-doc-num" value="ПР-CSV-001" /></div>
+          <div><label>Поставщик (для CSV)</label><input id="csv-cp" value="ООО Импорт-1С" /></div>
+        </div>
+        <label>Загрузить файл (.csv или .json)</label>
+        <input type="file" id="import-file" accept=".csv,.json,.txt" onchange="handleFilePick(event)" />
+        <label>Содержимое CSV (разделитель ; или ,) или JSON</label>
+        <textarea id="import-text" rows="9" placeholder="Вставьте CSV или JSON..."></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn btn-secondary btn-sm" type="button" data-testid="btn-sample-csv" onclick="fillSampleCsv()">Пример CSV</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-testid="btn-sample-json" onclick="fillSampleJson()">Пример JSON (1С)</button>
+          <button class="btn btn-primary" type="button" data-testid="btn-import-receiving" onclick="submitImportText()">Импортировать приёмку</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Пользователи -->
+  <section id="tab-users" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Завести пользователя (кладовщика)</h2>
+        <label>ФИО</label>
+        <input id="u-name" placeholder="Сидоров Сергей Петрович" />
+        <div class="row">
+          <div>
+            <label>Роль</label>
+            <select id="u-role">
+              <option value="RECEIVER">Кладовщик приёмки (RECEIVER)</option>
+              <option value="SHIFT_LEAD">Старший смены (SHIFT_LEAD)</option>
+              <option value="PICKER">Комплектовщик (PICKER)</option>
+              <option value="ADMIN">Администратор (ADMIN)</option>
+            </select>
+          </div>
+          <div>
+            <label>PIN-код (4–8 цифр)</label>
+            <input id="u-pin" value="1234" maxlength="8" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Код бейджа (ШК / NFC)</label>
+            <input id="u-badge" placeholder="EMP-00003" />
+          </div>
+          <div>
+            <label>GUID / Код в 1С (опционально)</label>
+            <input id="u-1c" placeholder="1C-USER-0003" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn btn-secondary" type="button" onclick="genBadge()">Сгенерировать бейдж</button>
+          <button class="btn btn-primary" type="button" data-testid="btn-create-operator" onclick="createOperator()">Создать пользователя</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Список пользователей (синхронизируются на ТСД)</h2>
+        <table>
+          <thead><tr><th>ФИО / 1С ID</th><th>Бейдж</th><th>Роль</th><th>Статус</th><th>Действия</th></tr></thead>
+          <tbody id="users-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Товары и фото -->
+  <section id="tab-products" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Добавить / обновить товар и штрихкод</h2>
+        <div class="row">
+          <div><label>SKU ID</label><input id="p-sku" placeholder="SKU-004" /></div>
+          <div><label>Артикул</label><input id="p-art" placeholder="ART-4010" /></div>
+        </div>
+        <label>Наименование</label>
+        <input id="p-name" placeholder="Перчатки х/б с ПВХ (пара)" />
+        <div class="row">
+          <div><label>Базовая ЕИ</label><input id="p-unit" value="шт" /></div>
+          <div><label>Штрихкод</label><input id="p-bc" placeholder="4607004440001" /></div>
+          <div><label>Коэфф. упаковки</label><input id="p-mult" type="number" step="0.1" value="1" /></div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Политика серий / срока годности</label>
+            <select id="p-series-policy">
+              <option value="NONE">Не используется (NONE)</option>
+              <option value="OPTIONAL">Справочно (OPTIONAL)</option>
+              <option value="REQUIRED_EXPIRY">Обязателен срок годности</option>
+              <option value="REQUIRED_BATCH_AND_EXPIRY">Обязательны партия и срок</option>
+            </select>
+          </div>
+          <div><label>Характеристика (опц.)</label><input id="p-char" placeholder="напр. Красный / XL" /></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn btn-primary" type="button" onclick="createProduct()">Сохранить товар</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Справочник номенклатуры (WebP-превью)</h2>
+        <table>
+          <thead><tr><th>Фото</th><th>Товар / Артикул</th><th>Штрихкоды</th><th>Загрузить фото</th></tr></thead>
+          <tbody id="products-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Устройства, сканы и 1С-комиты -->
+  <section id="tab-audit" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Зарегистрированные ТСД (X-Device-Token)</h2>
+        <div class="row" style="margin-bottom:10px">
+          <input id="d-serial" placeholder="Серийный номер (напр. UROVO-DT50-02)" />
+          <input id="d-model" placeholder="Модель (Urovo DT50)" />
+          <button class="btn btn-primary btn-sm" style="flex:0" onclick="registerDevice()">+ ТСД</button>
+        </div>
+        <table>
+          <thead><tr><th>ID</th><th>Модель / S/N</th><th>Device Token</th></tr></thead>
+          <tbody id="devices-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Журнал комитов в 1С (завершённые приёмки)</h2>
+        <div id="commits-list"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Последние события сканирования (ScanEvent Ledger)</h2>
+      <table>
+        <thead><tr><th>Время</th><th>Документ</th><th>Оператор</th><th>Товар / ШК</th><th>Δ Кол-во</th><th>Источник</th><th>Статус</th></tr></thead>
+        <tbody id="events-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let overview = { operators: [], products: [], documents: [], devices: [], recentEvents: [], onecCommits: [] };
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.background = isErr ? '#991b1b' : '#0f172a';
+  el.style.display = 'block';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.style.display = 'none', 3500);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+document.querySelectorAll('nav.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('section.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+async function loadOverview() {
+  try {
+    overview = await api('/api/v1/admin/overview');
+    document.getElementById('hdr-meta').textContent =
+      `Склад: ${overview.warehouseId} • Device Token: ${overview.defaultDeviceToken} • Операторов: ${overview.operators.length} • Приёмок: ${overview.documents.length}`;
+    renderDocs();
+    renderUsers();
+    renderProducts();
+    renderDevices();
+    renderEvents();
+    renderCommits();
+    if (!document.getElementById('builder-lines').children.length) {
+      addBuilderRow();
+    }
+  } catch (e) {
+    toast('Ошибка загрузки: ' + e.message, true);
+  }
+}
+
+function statusBadge(st) {
+  const map = { NEW: 'b-info', IN_PROGRESS: 'b-warn', COMPLETED: 'b-ok', CANCELLED: 'b-err' };
+  return `<span class="badge ${map[st] || 'b-info'}">${st}</span>`;
+}
+
+function renderDocs() {
+  const box = document.getElementById('docs-list');
+  if (!overview.documents.length) {
+    box.innerHTML = '<div class="card">Нет загруженных приёмок. Перейдите во вкладку «Загрузить приёмку».</div>';
+    return;
+  }
+  box.innerHTML = overview.documents.map(doc => {
+    const totalPlan = doc.lines.reduce((s, l) => s + l.plannedQty, 0);
+    const totalFact = doc.lines.reduce((s, l) => s + l.actualQty, 0);
+    const pct = totalPlan > 0 ? Math.min(100, Math.round((totalFact / totalPlan) * 100)) : 100;
+    const participants = doc.activeOperatorNames.length ? doc.activeOperatorNames.join(', ') : 'ещё никто не взял в работу';
+    const quarantine = doc.quarantinedCount > 0 ? `<span class="badge b-err">Карантин: ${doc.quarantinedCount}</span>` : '';
+    const ref1c = doc.external1cRef ? `<span class="badge b-ok">1С: ${doc.external1cRef}</span>` : '';
+
+    const rowsHtml = doc.lines.map(l => {
+      const lp = l.plannedQty > 0 ? Math.min(100, Math.round((l.actualQty / l.plannedQty) * 100)) : 100;
+      const conf = l.conflictState !== 'NONE' ? `<span class="badge b-warn">${l.conflictState}</span>` : '';
+      const charTag = l.characteristicName ? ` <span class="badge b-info">${l.characteristicName}</span>` : '';
+      const seriesTags = (l.seriesBreakdown || []).map(s => `<span class="badge b-ok">Партия ${s.batchNumber || '—'} / ${s.expiryDate || '—'}: ${s.qty}</span>`).join(' ');
+      const palTags = Object.entries(l.containerBreakdown || {}).map(([c, q]) => `<span class="badge b-info">Палета ${c}: ${q}</span>`).join(' ');
+      const contribs = Object.entries(l.operatorBreakdownNames || {}).map(([n, q]) => `${n}: ${q}`).join(' • ') || '—';
+      const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
+      return `<tr>
+        <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
+        <td><b>${l.productName}</b>${charTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}</div><div>${seriesTags} ${palTags}</div></td>
+        <td><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${conf}
+          <div class="progress"><div style="width:${lp}%"></div></div>
+        </td>
+        <td style="font-size:12px">${contribs}</td>
+      </tr>`;
+    }).join('');
+
+    return `<div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <div>
+          <b style="font-size:16px">Приёмка ${doc.docNumber}</b> ${statusBadge(doc.status)} ${ref1c} ${quarantine}
+          <div style="font-size:13px;color:var(--muted);margin-top:3px">
+            Поставщик: ${doc.counterpartyName || '—'} • Участники: <b>${participants}</b> • Всего принято: <b>${totalFact} / ${totalPlan}</b> (${pct}%)
+          </div>
+        </div>
+        <div style="flex:0;white-space:nowrap">
+          <a class="btn btn-primary btn-sm" href="/tsd?docId=${encodeURIComponent(doc.docId)}" target="_blank">Принимать в ТСД ↗</a>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th style="width:56px">Фото</th><th>Товар</th><th style="width:240px">Факт / План</th><th>Вклад кладовщиков</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>`;
+  }).join('');
+}
+
+function renderUsers() {
+  const tb = document.getElementById('users-tbody');
+  tb.innerHTML = overview.operators.map(o => `<tr>
+    <td><b>${o.displayName}</b><div class="mono">${o.external1cId}</div></td>
+    <td class="mono"><b>${o.badgeCode}</b></td>
+    <td><span class="badge b-info">${o.role}</span></td>
+    <td>${o.active ? '<span class="badge b-ok">Активен</span>' : '<span class="badge b-err">Заблокирован</span>'}</td>
+    <td style="white-space:nowrap">
+      <button class="btn btn-secondary btn-sm" onclick="toggleUser('${o.operatorId}', ${!o.active})">${o.active ? 'Заблокировать' : 'Активировать'}</button>
+      <a class="btn btn-primary btn-sm" href="/tsd?badge=${encodeURIComponent(o.badgeCode)}" target="_blank">ТСД ↗</a>
+    </td>
+  </tr>`).join('');
+}
+
+function renderProducts() {
+  const tb = document.getElementById('products-tbody');
+  tb.innerHTML = overview.products.map(p => {
+    const bcs = (p.barcodes || []).map(b => `<span class="mono">${b.barcode}</span> (×${b.multiplier} ${b.unitName})`).join('<br/>') || '—';
+    const chars = (p.characteristics || []).map(c => `<span class="badge b-info">${c.name}</span>`).join(' ');
+    const pkgs = (p.packages || []).map(pk => `<span class="badge b-ok">${pk.name}</span>`).join(' ');
+    const sp = p.seriesPolicy && p.seriesPolicy !== 'NONE' ? `<span class="badge b-warn">${p.seriesPolicy}</span>` : '';
+    const imgUrl = `/api/v1/media/${encodeURIComponent(p.skuId)}/thumb.webp?h=${p.imageHash || '0'}`;
+    return `<tr>
+      <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
+      <td><b>${p.name}</b> ${sp}<div class="mono">${p.skuId} • ${p.article} • ${p.baseUnit}</div><div style="margin-top:3px">${chars} ${pkgs}</div></td>
+      <td style="font-size:12px">${bcs}</td>
+      <td><input type="file" accept="image/*" style="width:180px;font-size:12px" onchange="uploadProductImage('${p.skuId}', this)" /></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderDevices() {
+  const tb = document.getElementById('devices-tbody');
+  tb.innerHTML = overview.devices.map(d => `<tr>
+    <td class="mono"><b>${d.device_id}</b></td>
+    <td>${d.model}<div class="mono">${d.serial_number}</div></td>
+    <td class="mono">${d.device_token}</td>
+  </tr>`).join('');
+}
+
+function renderEvents() {
+  const tb = document.getElementById('events-tbody');
+  tb.innerHTML = overview.recentEvents.map(e => `<tr>
+    <td class="mono">${(e.received_at || '').replace('T', ' ').slice(0, 19)}</td>
+    <td class="mono">${e.doc_id}</td>
+    <td>${e.operator_name || e.operator_id}</td>
+    <td>${e.product_name || '—'}<div class="mono">${e.raw_barcode}</div></td>
+    <td><b>${e.qty_delta > 0 ? '+' : ''}${e.qty_delta}</b></td>
+    <td><span class="badge b-info">${e.source}</span></td>
+    <td><span class="badge ${e.processing_state === 'ACCEPTED' ? 'b-ok' : 'b-warn'}">${e.processing_state}</span></td>
+  </tr>`).join('');
+}
+
+function renderCommits() {
+  const el = document.getElementById('commits-list');
+  if (!overview.onecCommits.length) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:13px">Завершённых приёмок пока нет. После нажатия «Завершить приёмку» в ТСД здесь появится пакет для 1С.</div>';
+    return;
+  }
+  el.innerHTML = overview.onecCommits.map(c => `<details style="margin-bottom:10px">
+    <summary>${c.doc_number} → ${c.external_1c_ref} (${c.committed_at.replace('T',' ').slice(0,19)})</summary>
+    <pre>${JSON.stringify(c.payload, null, 2)}</pre>
+  </details>`).join('');
+}
+
+// --- Actions ---
+function genBadge() {
+  const num = String(Math.floor(10000 + Math.random() * 89999));
+  document.getElementById('u-badge').value = 'EMP-' + num;
+  document.getElementById('u-1c').value = '1C-USER-' + num;
+}
+
+async function createOperator() {
+  try {
+    const body = {
+      displayName: document.getElementById('u-name').value,
+      role: document.getElementById('u-role').value,
+      badgeCode: document.getElementById('u-badge').value,
+      pin: document.getElementById('u-pin').value,
+      external1cId: document.getElementById('u-1c').value || undefined,
+    };
+    const op = await api('/api/v1/admin/operators', { method: 'POST', body: JSON.stringify(body) });
+    toast(`Пользователь создан: ${op.displayName} (бейдж ${op.badgeCode})`);
+    document.getElementById('u-name').value = '';
+    document.getElementById('u-badge').value = '';
+    document.getElementById('u-1c').value = '';
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleUser(id, active) {
+  try {
+    await api(`/api/v1/admin/operators/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ active }) });
+    toast(active ? 'Пользователь активирован' : 'Пользователь заблокирован');
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function createProduct() {
+  try {
+    const bc = document.getElementById('p-bc').value.trim();
+    const charName = document.getElementById('p-char').value.trim();
+    const mult = Number(document.getElementById('p-mult').value || 1);
+    const unit = document.getElementById('p-unit').value;
+    const body = {
+      skuId: document.getElementById('p-sku').value,
+      article: document.getElementById('p-art').value,
+      name: document.getElementById('p-name').value,
+      baseUnit: unit,
+      seriesPolicy: document.getElementById('p-series-policy').value,
+      characteristics: charName ? [{ name: charName }] : [],
+      packages: [{ name: `${unit} (×${mult})`, multiplier: mult, isDefault: true }],
+      barcodes: bc ? [{ barcode: bc, multiplier: mult, unitName: unit }] : [],
+    };
+    await api('/api/v1/admin/products', { method: 'POST', body: JSON.stringify(body) });
+    toast('Товар сохранён в каталог');
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function uploadProductImage(skuId, input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      await api(`/api/v1/admin/products/${encodeURIComponent(skuId)}/image`, {
+        method: 'POST',
+        body: JSON.stringify({ imageBase64: reader.result }),
+      });
+      toast(`Фото для ${skuId} сконвертировано в WebP и сохранено`);
+      await loadOverview();
+    } catch (e) { toast(e.message, true); }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function registerDevice() {
+  try {
+    const dev = await api('/api/v1/admin/devices', {
+      method: 'POST',
+      body: JSON.stringify({
+        serialNumber: document.getElementById('d-serial').value,
+        model: document.getElementById('d-model').value || 'Android TSD',
+      }),
+    });
+    toast(`ТСД ${dev.device_id} добавлен. Токен: ${dev.device_token}`);
+    document.getElementById('d-serial').value = '';
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+function addBuilderRow() {
+  const box = document.getElementById('builder-lines');
+  const opts = overview.products.map(p => `<option value="${p.skuId}">${p.article} — ${p.name}</option>`).join('');
+  const div = document.createElement('div');
+  div.className = 'line-builder-row';
+  div.innerHTML = `
+    <select class="lb-sku">${opts}</select>
+    <input class="lb-qty" type="number" step="1" min="1" value="10" placeholder="План" />
+    <input class="lb-cell" value="A-01-02-01" placeholder="Ячейка" />
+    <button class="btn btn-secondary btn-sm" type="button" onclick="this.parentElement.remove()">✕</button>
+  `;
+  box.appendChild(div);
+}
+
+async function submitFormReceiving() {
+  try {
+    const rows = [...document.querySelectorAll('.line-builder-row')];
+    const lines = rows.map((r, i) => ({
+      lineId: 'L-' + (i + 1),
+      skuId: r.querySelector('.lb-sku').value,
+      plannedQty: Number(r.querySelector('.lb-qty').value),
+      expectedCellId: r.querySelector('.lb-cell').value || null,
+    }));
+    const docNum = document.getElementById('f-doc-num').value.trim() || ('ПР-' + String(Math.floor(1000 + Math.random() * 8999)));
+    const doc = await api('/api/v1/admin/receiving/import', {
+      method: 'POST',
+      body: JSON.stringify({
+        docNumber: docNum,
+        counterpartyName: document.getElementById('f-doc-cp').value,
+        allowUnexpectedSku: document.getElementById('f-allow-unexp').checked,
+        allowOverReceipt: document.getElementById('f-allow-over').checked,
+        lines,
+      }),
+    });
+    toast(`Приёмка ${doc.docNumber} загружена!`);
+    document.getElementById('f-doc-num').value = '';
+    await loadOverview();
+    document.querySelector('nav.tabs button[data-tab="docs"]').click();
+  } catch (e) { toast(e.message, true); }
+}
+
+function handleFilePick(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { document.getElementById('import-text').value = reader.result; };
+  reader.readAsText(file, 'UTF-8');
+}
+
+function fillSampleCsv() {
+  document.getElementById('csv-doc-num').value = 'ПР-CSV-' + String(Math.floor(100 + Math.random() * 899));
+  document.getElementById('import-text').value =
+`skuId;article;name;barcode;baseUnit;plannedQty;cellCode
+SKU-001;ART-1042;Болт М8х40 оцинкованный (уп. 100 шт);4607001234567;уп;15;A-01-02-01
+SKU-004;ART-4010;Перчатки рабочие х/б с ПВХ;4607004440001;пар;30;D-02-01-01
+SKU-005;ART-5020;Каска защитная белая;4607005550002;шт;8;D-02-01-02`;
+}
+
+function fillSampleJson() {
+  document.getElementById('import-text').value = JSON.stringify({
+    docNumber: 'ПР-1С-' + String(Math.floor(100 + Math.random() * 899)),
+    counterpartyName: 'ООО Импорт из 1С',
+    allowUnexpectedSku: true,
+    allowOverReceipt: false,
+    lines: [
+      { skuId: 'SKU-001', plannedQty: 12, expectedCellId: 'CELL-A01' },
+      { skuId: 'SKU-002', plannedQty: 4, expectedCellId: 'CELL-B03' },
+      { skuId: 'SKU-006', article: 'ART-6001', name: 'Рулетка измерительная 5м', barcode: '4607006660003', baseUnit: 'шт', plannedQty: 10, expectedCellId: 'CELL-C02' }
+    ]
+  }, null, 2);
+}
+
+async function submitImportText() {
+  const txt = document.getElementById('import-text').value.trim();
+  if (!txt) return toast('Вставьте CSV или JSON', true);
+  try {
+    let doc;
+    if (txt.startsWith('{')) {
+      doc = await api('/api/v1/admin/receiving/import', { method: 'POST', body: txt });
+    } else {
+      doc = await api('/api/v1/admin/receiving/import-csv', {
+        method: 'POST',
+        body: JSON.stringify({
+          docNumber: document.getElementById('csv-doc-num').value || 'ПР-CSV',
+          counterpartyName: document.getElementById('csv-cp').value || 'Импорт CSV',
+          csvText: txt,
+        }),
+      });
+    }
+    toast(`Приёмка ${doc.docNumber} импортирована (${doc.lines.length} строк)`);
+    await loadOverview();
+    document.querySelector('nav.tabs button[data-tab="docs"]').click();
+  } catch (e) { toast(e.message, true); }
+}
+
+// Live SSE подписка на обновления от ТСД
+function connectSse() {
+  const es = new EventSource('/api/v1/events/stream');
+  es.addEventListener('document_updated', () => loadOverview());
+  es.addEventListener('document_completed', () => loadOverview());
+  es.addEventListener('catalog_updated', () => loadOverview());
+}
+
+loadOverview();
+connectSse();
+</script>
+</body>
+</html>

@@ -1,0 +1,1348 @@
+{
+  "info": {
+    "_postman_id": "01a8056c-d00e-46df-9147-9b39b053e8ee",
+    "name": "Warehouse TSD + BFF API (v2: Users, Receiving, Images, Series, Packages, Offline)",
+    "description": "Полная коллекция для тестирования Warehouse BFF и взаимодействия с Android/Web ТСД: заведение пользователей, загрузка товаров с характеристиками/упаковками/сериями и разными картинками, импорт приёмок (JSON/CSV), аутентификация ТСД, дельта-синк, совместная приёмка, защита DUPLICATE_CIS и завершение в 1С.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080"
+    },
+    {
+      "key": "warehouseId",
+      "value": "MAIN-WH-01"
+    },
+    {
+      "key": "deviceToken",
+      "value": "DEV-TSD-TOKEN-001"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "accessToken2",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
+      "value": ""
+    },
+    {
+      "key": "operator1Id",
+      "value": ""
+    },
+    {
+      "key": "operator2Id",
+      "value": ""
+    },
+    {
+      "key": "docId",
+      "value": ""
+    },
+    {
+      "key": "syncCursor",
+      "value": "0"
+    },
+    {
+      "key": "imageEtag",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Health & Devices (ТСД)",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register New TSD Device",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/devices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "devices"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serialNumber\": \"ZEBRA-MC3300-{{$randomInt}}\",\n  \"model\": \"Zebra MC3300x\",\n  \"warehouseId\": \"{{warehouseId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Device registered (201)\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Registered Devices",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/devices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "devices"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02. Users / Operators (Заведение кладовщиков)",
+      "item": [
+        {
+          "name": "Create Operator 1 (Старший смены)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/operators",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "operators"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Смирнова Анна (Postman)\",\n  \"role\": \"SHIFT_LEAD\",\n  \"badgeCode\": \"EMP-88001\",\n  \"pin\": \"4321\",\n  \"external1cId\": \"1C-PM-SMIRNOVA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Created or exists\", () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));",
+                  "if (pm.response.code === 201) pm.collectionVariables.set(\"operator1Id\", pm.response.json().operatorId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Operator 2 (Кладовщик)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/operators",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "operators"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Козлов Дмитрий (Postman)\",\n  \"role\": \"RECEIVER\",\n  \"badgeCode\": \"EMP-88002\",\n  \"pin\": \"5678\",\n  \"external1cId\": \"1C-PM-KOZLOV\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Created or exists\", () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));",
+                  "if (pm.response.code === 201) pm.collectionVariables.set(\"operator2Id\", pm.response.json().operatorId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List All Operators",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/operators",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "operators"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03. Products & Different Images (Номенклатура и разные картинки)",
+      "item": [
+        {
+          "name": "Create Product 1 (Характеристики + Упаковки — Краска)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skuId\": \"SKU-PM-01\",\n  \"article\": \"ART-PM-101\",\n  \"name\": \"Краска акриловая фасадная 5л\",\n  \"baseUnit\": \"шт\",\n  \"seriesPolicy\": \"NONE\",\n  \"characteristics\": [\n    {\n      \"characteristicId\": \"CH-PAINT-WHITE\",\n      \"name\": \"Белая матовая\",\n      \"code\": \"WHT\"\n    },\n    {\n      \"characteristicId\": \"CH-PAINT-GRAY\",\n      \"name\": \"Серая RAL 7040\",\n      \"code\": \"GRY\"\n    }\n  ],\n  \"packages\": [\n    {\n      \"packageId\": \"PKG-PAINT-1\",\n      \"name\": \"Ведро (×1)\",\n      \"multiplier\": 1.0,\n      \"isDefault\": true\n    },\n    {\n      \"packageId\": \"PKG-PAINT-6\",\n      \"name\": \"Коробка (×6)\",\n      \"multiplier\": 6.0,\n      \"isDefault\": false\n    }\n  ],\n  \"barcodes\": [\n    {\n      \"barcode\": \"4607990001011\",\n      \"characteristicId\": \"CH-PAINT-WHITE\",\n      \"packageId\": \"PKG-PAINT-1\",\n      \"multiplier\": 1.0,\n      \"unitName\": \"шт\"\n    },\n    {\n      \"barcode\": \"4607990001028\",\n      \"characteristicId\": \"CH-PAINT-GRAY\",\n      \"packageId\": \"PKG-PAINT-1\",\n      \"multiplier\": 1.0,\n      \"unitName\": \"шт\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Product 2 (Серии и сроки годности — Герметик)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skuId\": \"SKU-PM-02\",\n  \"article\": \"ART-PM-202\",\n  \"name\": \"Герметик силиконовый 300мл\",\n  \"baseUnit\": \"шт\",\n  \"trackExpiry\": true,\n  \"seriesPolicy\": \"REQUIRED_BATCH_AND_EXPIRY\",\n  \"packages\": [\n    {\n      \"packageId\": \"PKG-SEAL-1\",\n      \"name\": \"Туба (×1)\",\n      \"multiplier\": 1.0,\n      \"isDefault\": true\n    },\n    {\n      \"packageId\": \"PKG-SEAL-12\",\n      \"name\": \"Короб (×12)\",\n      \"multiplier\": 12.0,\n      \"isDefault\": false\n    }\n  ],\n  \"barcodes\": [\n    {\n      \"barcode\": \"4607990002018\",\n      \"packageId\": \"PKG-SEAL-1\",\n      \"multiplier\": 1.0,\n      \"unitName\": \"шт\"\n    },\n    {\n      \"barcode\": \"04607990002018\",\n      \"packageId\": \"PKG-SEAL-1\",\n      \"multiplier\": 1.0,\n      \"unitName\": \"шт\"\n    },\n    {\n      \"barcode\": \"14607990002015\",\n      \"packageId\": \"PKG-SEAL-12\",\n      \"multiplier\": 12.0,\n      \"unitName\": \"кор\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Product 3 (Маркировка Честный ЗНАК — Перфоратор)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skuId\": \"SKU-PM-03\",\n  \"article\": \"ART-PM-303\",\n  \"name\": \"Перфоратор SDS-Plus 800Вт\",\n  \"baseUnit\": \"шт\",\n  \"trackMarking\": true,\n  \"seriesPolicy\": \"NONE\",\n  \"packages\": [\n    {\n      \"packageId\": \"PKG-HAM-1\",\n      \"name\": \"Штука (×1)\",\n      \"multiplier\": 1.0,\n      \"isDefault\": true\n    }\n  ],\n  \"barcodes\": [\n    {\n      \"barcode\": \"4607990003015\",\n      \"packageId\": \"PKG-HAM-1\",\n      \"multiplier\": 1.0,\n      \"unitName\": \"шт\"\n    },\n    {\n      \"barcode\": \"04607990003015\",\n      \"packageId\": \"PKG-HAM-1\",\n      \"multiplier\": 1.0,\n      \"unitName\": \"шт\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Image 1 -> SKU-PM-01 (Синяя банка краски PNG -> WebP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/SKU-PM-01/image",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "SKU-PM-01",
+                "image"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"imageBase64\": \"data:image/png;base64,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\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Image converted to WebP\", () => pm.expect(pm.response.json().imageHash).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload Image 2 -> SKU-PM-02 (Зелёная туба герметика PNG -> WebP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/SKU-PM-02/image",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "SKU-PM-02",
+                "image"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"imageBase64\": \"data:image/png;base64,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\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Image 3 -> SKU-PM-03 (Оранжевый перфоратор PNG -> WebP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/SKU-PM-03/image",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "SKU-PM-03",
+                "image"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"imageBase64\": \"data:image/png;base64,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\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Get WebP Thumb (SKU-PM-01 + save ETag)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/media/SKU-PM-01/thumb.webp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "media",
+                "SKU-PM-01",
+                "thumb.webp"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"WebP 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"imageEtag\", pm.response.headers.get(\"ETag\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TSD Get WebP Thumb Cached (If-None-Match -> 304)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "If-None-Match",
+                "value": "{{imageEtag}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/media/SKU-PM-01/thumb.webp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "media",
+                "SKU-PM-01",
+                "thumb.webp"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"304 Not Modified\", () => pm.response.to.have.status(304));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TSD Get WebP Preview 800x800 (SKU-PM-02)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/media/SKU-PM-02/preview.webp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "media",
+                "SKU-PM-02",
+                "preview.webp"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Get WebP Preview 800x800 (SKU-PM-03)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/media/SKU-PM-03/preview.webp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "media",
+                "SKU-PM-03",
+                "preview.webp"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04. Receiving Import (Загрузка приёмок JSON и CSV)",
+      "item": [
+        {
+          "name": "Import Receiving Document (1C JSON -> saves docId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/receiving/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "receiving",
+                "import"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"docNumber\": \"ПР-PM-001\",\n  \"warehouseId\": \"{{warehouseId}}\",\n  \"counterpartyName\": \"ООО Поставка-Postman\",\n  \"allowUnexpectedSku\": true,\n  \"allowOverReceipt\": false,\n  \"lines\": [\n    {\n      \"lineId\": \"L1\",\n      \"skuId\": \"SKU-PM-01\",\n      \"characteristicId\": \"CH-PAINT-WHITE\",\n      \"expectedCellId\": \"CELL-A01\",\n      \"plannedQty\": 4\n    },\n    {\n      \"lineId\": \"L2\",\n      \"skuId\": \"SKU-PM-01\",\n      \"characteristicId\": \"CH-PAINT-GRAY\",\n      \"expectedCellId\": \"CELL-A01\",\n      \"plannedQty\": 2\n    },\n    {\n      \"lineId\": \"L3\",\n      \"skuId\": \"SKU-PM-02\",\n      \"expectedCellId\": \"CELL-B03\",\n      \"plannedQty\": 14\n    },\n    {\n      \"lineId\": \"L4\",\n      \"skuId\": \"SKU-PM-03\",\n      \"expectedCellId\": \"CELL-C02\",\n      \"plannedQty\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Receiving imported (201)\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"docId\", pm.response.json().docId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Import Receiving Document (CSV)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/receiving/import-csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "receiving",
+                "import-csv"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"docNumber\": \"ПР-PM-CSV-001\",\n  \"counterpartyName\": \"ООО CSV-Импорт\",\n  \"csvText\": \"skuId;article;name;barcode;baseUnit;plannedQty;cellCode\\nSKU-001;ART-1042;Болт М8х40;4607001234567;уп;10;A-01-02-01\\nSKU-003;ART-3015;Лента 48мм;4607005551112;рул;6;C-02-04-02\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List All Receiving Documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "documents"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05. TSD Requests (Что запрашивает и шлёт ТСД)",
+      "item": [
+        {
+          "name": "TSD Login Operator 1 (EMP-88001 / 4321)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/badge-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "badge-login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"badgeCode\": \"EMP-88001\",\n  \"pin\": \"4321\",\n  \"deviceId\": \"TSD-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Login 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set(\"accessToken\", j.accessToken);",
+                  "pm.collectionVariables.set(\"refreshToken\", j.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TSD Login Operator 2 (EMP-88002 / 5678)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/badge-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "badge-login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"badgeCode\": \"EMP-88002\",\n  \"pin\": \"5678\",\n  \"deviceId\": \"TSD-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Login 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"accessToken2\", pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TSD Refresh JWT Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Sync Bootstrap (Каталог, характеристики, упаковки, фото, приёмки)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sync/bootstrap?warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sync",
+                "bootstrap"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Bootstrap 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"syncCursor\", String(pm.response.json().cursor));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TSD Sync Delta (Инкрементальная дельта)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sync/delta?warehouseId={{warehouseId}}&sinceCursor={{syncCursor}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sync",
+                "delta"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                },
+                {
+                  "key": "sinceCursor",
+                  "value": "{{syncCursor}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Join Receiving (Operator 1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/docs/{{docId}}/join",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "docs",
+                "{{docId}}",
+                "join"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Join Receiving (Operator 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/docs/{{docId}}/join",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "docs",
+                "{{docId}}",
+                "join"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Push Scans — Operator 1 (Характеристики + Коробка×12 + Серия + Палета PALLET-01)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sync/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sync",
+                "events"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"events\": [\n    {\n      \"eventId\": \"{{$guid}}\",\n      \"docId\": \"{{docId}}\",\n      \"rawBarcode\": \"4607990001011\",\n      \"qtyDelta\": 4,\n      \"containerId\": \"PALLET-01\",\n      \"source\": \"BROADCAST_INTENT\"\n    },\n    {\n      \"eventId\": \"{{$guid}}\",\n      \"docId\": \"{{docId}}\",\n      \"rawBarcode\": \"4607990001028\",\n      \"qtyDelta\": 2,\n      \"containerId\": \"PALLET-01\",\n      \"source\": \"KEYBOARD_WEDGE\"\n    },\n    {\n      \"eventId\": \"{{$guid}}\",\n      \"docId\": \"{{docId}}\",\n      \"rawBarcode\": \"4607990002018\",\n      \"packageId\": \"PKG-SEAL-12\",\n      \"packageQty\": 1,\n      \"batchNumber\": \"B-2026-11\",\n      \"expiryDate\": \"2027-06-01\",\n      \"containerId\": \"PALLET-01\",\n      \"source\": \"MANUAL_INPUT\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"All 3 events ACCEPTED\", () => pm.expect(pm.response.json().acks.map(a => a.status)).to.eql([\"ACCEPTED\",\"ACCEPTED\",\"ACCEPTED\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TSD Push Scans — Operator 2 (GS1-128 Серия + GS1 DataMatrix КИЗ на PALLET-02)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sync/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sync",
+                "events"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"events\": [\n    {\n      \"eventId\": \"{{$guid}}\",\n      \"docId\": \"{{docId}}\",\n      \"rawBarcode\": \"]C101046079900020181727100110B-2026-12\",\n      \"qtyDelta\": 2,\n      \"containerId\": \"PALLET-02\",\n      \"source\": \"BROADCAST_INTENT\"\n    },\n    {\n      \"eventId\": \"{{$guid}}\",\n      \"docId\": \"{{docId}}\",\n      \"rawBarcode\": \"]d2010460799000301521PM-CIS-001\",\n      \"containerId\": \"PALLET-02\",\n      \"source\": \"BROADCAST_INTENT\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Push Duplicate CIS Test (Ожидается DUPLICATE_CIS)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sync/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sync",
+                "events"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"events\": [\n    {\n      \"eventId\": \"{{$guid}}\",\n      \"docId\": \"{{docId}}\",\n      \"rawBarcode\": \"]d2010460799000301521PM-CIS-001\",\n      \"containerId\": \"PALLET-01\",\n      \"source\": \"BROADCAST_INTENT\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Duplicate CIS blocked\", () => pm.expect(pm.response.json().acks[0].status).to.eql(\"DUPLICATE_CIS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TSD Get Document Progress (С разбивкой по операторам, сериям и палетам)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/docs/{{docId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "docs",
+                "{{docId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "TSD Complete Receiving -> Commit to 1C",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Token",
+                "value": "{{deviceToken}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/docs/{{docId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "docs",
+                "{{docId}}",
+                "complete"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acceptDiscrepancies\": false,\n  \"comment\": \"Принято через Postman-коллекцию двумя операторами\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Completed 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06. Audit & 1C Commits",
+      "item": [
+        {
+          "name": "Scan Events Ledger (for docId)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/events?docId={{docId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "docId",
+                  "value": "{{docId}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "1C Commit Payloads (Завершённые приёмки)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/onec-commits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "onec-commits"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

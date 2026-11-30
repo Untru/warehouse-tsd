@@ -1,0 +1,282 @@
+package com.warehouse.tsd.core.network
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class BadgeLoginRequestDto(
+    val badgeCode: String,
+    val pin: String,
+    val deviceId: String,
+)
+
+@Serializable
+data class OperatorSummaryDto(
+    val operatorId: String,
+    val external1cId: String = "",
+    val displayName: String,
+    val role: String,
+)
+
+@Serializable
+data class AuthResponseDto(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAt: String,
+    val operator: OperatorSummaryDto,
+)
+
+@Serializable
+data class OfflineOperatorDto(
+    val operatorId: String,
+    val displayName: String,
+    val role: String,
+    val badgeSha256: String,
+    val pinArgon2Hash: String,
+    val active: Boolean = true,
+)
+
+@Serializable
+data class ProductDto(
+    val skuId: String,
+    val article: String,
+    val name: String,
+    val baseUnit: String = "шт",
+    val trackExpiry: Boolean = false,
+    val trackMarking: Boolean = false,
+    val seriesPolicy: String = "NONE",
+    val imageHash: String? = null,
+    val deleted: Boolean = false,
+)
+
+@Serializable
+data class CharacteristicDto(
+    val characteristicId: String,
+    val skuId: String,
+    val name: String,
+    val code: String? = null,
+)
+
+@Serializable
+data class PackageDto(
+    val packageId: String,
+    val skuId: String,
+    val name: String,
+    val multiplier: Double = 1.0,
+    val isDefault: Boolean = false,
+)
+
+@Serializable
+data class BarcodeDto(
+    val barcode: String,
+    val skuId: String,
+    val characteristicId: String? = null,
+    val packageId: String? = null,
+    val multiplier: Double = 1.0,
+    val unitName: String = "шт",
+)
+
+@Serializable
+data class DocumentLineDto(
+    val lineId: String,
+    val skuId: String,
+    val characteristicId: String? = null,
+    val characteristicName: String? = null,
+    val expectedCellId: String? = null,
+    val plannedQty: Double = 0.0,
+    val actualQty: Double = 0.0,
+    val conflictState: String = "NONE",
+)
+
+@Serializable
+data class WarehouseDocumentDto(
+    val docId: String,
+    val docNumber: String,
+    val docType: String = "RECEIVING",
+    val status: String = "NEW",
+    val counterpartyName: String? = null,
+    val allowUnexpectedSku: Boolean = true,
+    val allowOverReceipt: Boolean = false,
+    val external1cRef: String? = null,
+    val version: Long = 1L,
+    val activeOperators: List<String> = emptyList(),
+    val activeOperatorNames: List<String> = emptyList(),
+    val lines: List<DocumentLineDto> = emptyList(),
+)
+
+@Serializable
+data class DeltaSyncResponseDto(
+    val cursor: Long,
+    val hasMore: Boolean = false,
+    val products: List<ProductDto> = emptyList(),
+    val characteristics: List<CharacteristicDto> = emptyList(),
+    val packages: List<PackageDto> = emptyList(),
+    val barcodes: List<BarcodeDto> = emptyList(),
+    val operators: List<OfflineOperatorDto> = emptyList(),
+    val documents: List<WarehouseDocumentDto> = emptyList(),
+)
+
+@Serializable
+data class ScanEventPayloadDto(
+    val eventId: String,
+    val docId: String,
+    val operatorId: String,
+    val deviceId: String,
+    val skuId: String? = null,
+    val characteristicId: String? = null,
+    val packageId: String? = null,
+    val packageQty: Double? = null,
+    val rawBarcode: String,
+    val gtin: String? = null,
+    val serialOrCis: String? = null,
+    val batchNumber: String? = null,
+    val expiryDate: String? = null,
+    val cellId: String? = null,
+    val containerId: String? = null,
+    val qtyDelta: Double,
+    val source: String,
+    val scannedAt: String,
+)
+
+@Serializable
+data class PushEventsRequestDto(
+    val events: List<ScanEventPayloadDto>,
+)
+
+@Serializable
+data class EventAckDto(
+    val eventId: String,
+    val status: String,
+    val message: String? = null,
+)
+
+@Serializable
+data class PushEventsResponseDto(
+    val acks: List<EventAckDto> = emptyList(),
+    val updatedDocuments: List<WarehouseDocumentDto> = emptyList(),
+)
+
+@Serializable
+data class CompleteDocumentRequestDto(
+    val acceptDiscrepancies: Boolean = false,
+    val forceWithStaleParticipants: Boolean = false,
+    val comment: String = "",
+)
+
+@Serializable
+data class CompleteDocumentResponseDto(
+    val docId: String,
+    val status: String,
+    val external1cDocRef: String,
+    val document: WarehouseDocumentDto? = null,
+)
+
+@Serializable
+data class StaleParticipantDto(
+    val operatorId: String,
+    val displayName: String,
+    val lastSeenAt: String = "",
+    val offlineSeconds: Int = 0,
+)
+
+@Serializable
+data class DiscrepancyDto(
+    val skuId: String,
+    val article: String = "",
+    val productName: String = "",
+    val plannedQty: Double = 0.0,
+    val actualQty: Double = 0.0,
+    val conflictState: String = "SHORTAGE",
+)
+
+@Serializable
+data class ApiErrorDetailsDto(
+    val discrepancies: List<DiscrepancyDto> = emptyList(),
+    val staleParticipants: List<StaleParticipantDto> = emptyList(),
+)
+
+@Serializable
+data class ApiErrorDto(
+    val code: String = "ERROR",
+    val message: String = "Ошибка сервера",
+    val details: ApiErrorDetailsDto? = null,
+)
+
+interface BffApiService {
+
+    @POST("auth/badge-login")
+    suspend fun badgeLogin(@Body request: BadgeLoginRequestDto): AuthResponseDto
+
+    @GET("sync/bootstrap")
+    suspend fun getBootstrap(@Query("warehouseId") warehouseId: String): DeltaSyncResponseDto
+
+    @GET("sync/delta")
+    suspend fun getDelta(
+        @Query("warehouseId") warehouseId: String,
+        @Query("sinceCursor") sinceCursor: Long,
+    ): DeltaSyncResponseDto
+
+    @POST("sync/events")
+    suspend fun pushEvents(@Body request: PushEventsRequestDto): PushEventsResponseDto
+
+    @POST("docs/{docId}/join")
+    suspend fun joinDocument(@Path("docId") docId: String): WarehouseDocumentDto
+
+    @POST("docs/{docId}/complete")
+    suspend fun completeDocument(
+        @Path("docId") docId: String,
+        @Body request: CompleteDocumentRequestDto,
+    ): CompleteDocumentResponseDto
+}
+
+object BffClientFactory {
+
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        isLenient = true
+    }
+
+    fun create(
+        baseUrl: String,
+        deviceTokenProvider: () -> String,
+        accessTokenProvider: () -> String?,
+    ): BffApiService {
+        val normalizedUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        val logging = HttpLoggingInterceptor().apply {
+            level = HttpLoggingInterceptor.Level.BASIC
+        }
+        val okHttp = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val reqBuilder = chain.request().newBuilder()
+                    .header("X-Device-Token", deviceTokenProvider())
+                accessTokenProvider()?.takeIf { it.isNotBlank() }?.let { jwt ->
+                    reqBuilder.header("Authorization", "Bearer $jwt")
+                }
+                chain.proceed(reqBuilder.build())
+            }
+            .addInterceptor(logging)
+            .build()
+
+        return Retrofit.Builder()
+            .baseUrl(normalizedUrl)
+            .client(okHttp)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(BffApiService::class.java)
+    }
+}

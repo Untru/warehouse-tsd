@@ -1,0 +1,127 @@
+package com.warehouse.tsd.core.auth
+
+import android.content.Context
+import com.warehouse.tsd.core.database.WarehouseDao
+import com.warehouse.tsd.core.mdm.MdmConfigRepository
+import com.warehouse.tsd.core.network.BadgeLoginRequestDto
+import com.warehouse.tsd.core.network.BffClientFactory
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
+
+data class OperatorSession(
+    val operatorId: String,
+    val displayName: String,
+    val role: String,
+    val accessToken: String?,
+    val refreshToken: String?,
+    val isOfflineLogin: Boolean = false,
+)
+
+sealed class LoginResult {
+    data class Success(val session: OperatorSession) : LoginResult()
+    data class Failure(val message: String) : LoginResult()
+}
+
+/**
+ * Авторизация оператора по бейджу + PIN:
+ * 1) Онлайн через BFF (/api/v1/auth/badge-login -> JWT),
+ * 2) При отсутствии сети — оффлайн-проверка по синхронизированной таблице operators в Room.
+ */
+class AuthRepository(
+    context: Context,
+    private val dao: WarehouseDao,
+    private val mdmRepo: MdmConfigRepository,
+    private val deviceId: String = "ANDROID-TSD-01",
+) {
+    private val prefs = context.getSharedPreferences("tsd_auth_session", Context.MODE_PRIVATE)
+    private val _session = MutableStateFlow(loadSavedSession())
+    val session: StateFlow<OperatorSession?> = _session.asStateFlow()
+
+    suspend fun login(badgeCode: String, pin: String): LoginResult {
+        val badge = badgeCode.trim()
+        val pinClean = pin.trim()
+        if (badge.isEmpty() || pinClean.length < 4) {
+            return LoginResult.Failure("Введите код бейджа и PIN (от 4 цифр)")
+        }
+
+        val cfg = mdmRepo.config.value
+        val api = BffClientFactory.create(
+            baseUrl = cfg.apiBaseUrl,
+            deviceTokenProvider = { cfg.deviceToken },
+            accessTokenProvider = { null },
+        )
+
+        return try {
+            val response = api.badgeLogin(
+                BadgeLoginRequestDto(badgeCode = badge, pin = pinClean, deviceId = deviceId)
+            )
+            val newSession = OperatorSession(
+                operatorId = response.operator.operatorId,
+                displayName = response.operator.displayName,
+                role = response.operator.role,
+                accessToken = response.accessToken,
+                refreshToken = response.refreshToken,
+                isOfflineLogin = false,
+            )
+            saveSession(newSession)
+            LoginResult.Success(newSession)
+        } catch (networkOrHttpError: Exception) {
+            // Если нет сети — пробуем оффлайн-проверку по Room
+            val badgeHash = sha256Hex(badge)
+            val expectedPinDigest = sha256Hex("offline-pin-v1:$badge:$pinClean")
+            val localOp = dao.findActiveOperatorByBadgeHash(badgeHash)
+            if (localOp != null && localOp.pinArgon2Hash == expectedPinDigest) {
+                val offlineSession = OperatorSession(
+                    operatorId = localOp.operatorId,
+                    displayName = localOp.displayName,
+                    role = localOp.role,
+                    accessToken = null,
+                    refreshToken = null,
+                    isOfflineLogin = true,
+                )
+                saveSession(offlineSession)
+                LoginResult.Success(offlineSession)
+            } else {
+                LoginResult.Failure("Ошибка входа: ${networkOrHttpError.message ?: "проверьте бейдж, PIN и связь с сервером"}")
+            }
+        }
+    }
+
+    fun logout() {
+        prefs.edit().clear().apply()
+        _session.value = null
+    }
+
+    private fun saveSession(s: OperatorSession) {
+        prefs.edit()
+            .putString("operatorId", s.operatorId)
+            .putString("displayName", s.displayName)
+            .putString("role", s.role)
+            .putString("accessToken", s.accessToken)
+            .putString("refreshToken", s.refreshToken)
+            .putBoolean("isOfflineLogin", s.isOfflineLogin)
+            .apply()
+        _session.value = s
+    }
+
+    private fun loadSavedSession(): OperatorSession? {
+        val opId = prefs.getString("operatorId", null) ?: return null
+        return OperatorSession(
+            operatorId = opId,
+            displayName = prefs.getString("displayName", opId) ?: opId,
+            role = prefs.getString("role", "RECEIVER") ?: "RECEIVER",
+            accessToken = prefs.getString("accessToken", null),
+            refreshToken = prefs.getString("refreshToken", null),
+            isOfflineLogin = prefs.getBoolean("isOfflineLogin", false),
+        )
+    }
+
+    companion object {
+        fun sha256Hex(input: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+    }
+}

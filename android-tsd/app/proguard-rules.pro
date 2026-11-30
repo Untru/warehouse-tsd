@@ -1,0 +1,3 @@
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keep class com.warehouse.tsd.core.database.** { *; }
+-keep class kotlinx.serialization.** { *; }

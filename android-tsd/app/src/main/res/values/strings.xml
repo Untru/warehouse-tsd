@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Склад ТСД</string>
+
+    <string-array name="scanner_input_mode_entries">
+        <item>Broadcast + Клавиатура/HID (авто)</item>
+        <item>Только Broadcast Intent</item>
+        <item>Только Клавиатура / HID (Keyboard Wedge)</item>
+    </string-array>
+    <string-array name="scanner_input_mode_values">
+        <item>BOTH_AUTO</item>
+        <item>BROADCAST</item>
+        <item>KEYBOARD_WEDGE</item>
+    </string-array>
+
+    <string-array name="hid_terminator_entries">
+        <item>Enter</item>
+        <item>Tab</item>
+    </string-array>
+    <string-array name="hid_terminator_values">
+        <item>ENTER</item>
+        <item>TAB</item>
+    </string-array>
+</resources>

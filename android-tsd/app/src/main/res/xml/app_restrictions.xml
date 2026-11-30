@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <restriction
+        android:key="api_base_url"
+        android:title="URL сервера Warehouse BFF"
+        android:restrictionType="string"
+        android:defaultValue="http://10.0.2.2:8080/api/v1" />
+
+    <restriction
+        android:key="device_token"
+        android:title="Токен устройства (X-Device-Token)"
+        android:restrictionType="string"
+        android:defaultValue="DEV-TSD-TOKEN-001" />
+
+    <restriction
+        android:key="warehouse_id"
+        android:title="Идентификатор склада"
+        android:restrictionType="string"
+        android:defaultValue="MAIN-WH-01" />
+
+    <restriction
+        android:key="scanner_input_mode"
+        android:title="Режим сканирования (BROADCAST / KEYBOARD_WEDGE / BOTH_AUTO)"
+        android:restrictionType="choice"
+        android:entries="@array/scanner_input_mode_entries"
+        android:entryValues="@array/scanner_input_mode_values"
+        android:defaultValue="BOTH_AUTO" />
+
+    <restriction
+        android:key="scanner_intent_action"
+        android:title="Broadcast Intent Action"
+        android:restrictionType="string"
+        android:defaultValue="com.warehouse.tsd.SCAN" />
+
+    <restriction
+        android:key="scanner_data_extra"
+        android:title="Broadcast Extra-ключ данных штрихкода"
+        android:restrictionType="string"
+        android:defaultValue="com.symbol.datawedge.data_string" />
+
+    <restriction
+        android:key="scanner_symbology_extra"
+        android:title="Broadcast Extra-ключ типа штрихкода"
+        android:restrictionType="string"
+        android:defaultValue="com.symbol.datawedge.label_type" />
+
+    <restriction
+        android:key="hid_inter_char_timeout_ms"
+        android:title="Таймаут между символами HID-сканера (мс)"
+        android:restrictionType="integer"
+        android:defaultValue="50" />
+
+    <restriction
+        android:key="hid_terminator_key"
+        android:title="Терминатор HID-сканера (ENTER / TAB)"
+        android:restrictionType="choice"
+        android:entries="@array/hid_terminator_entries"
+        android:entryValues="@array/hid_terminator_values"
+        android:defaultValue="ENTER" />
+
+    <restriction
+        android:key="sync_interval_sec"
+        android:title="Интервал фоновой синхронизации (сек)"
+        android:restrictionType="integer"
+        android:defaultValue="30" />
+
+    <restriction
+        android:key="offline_pin_timeout_min"
+        android:title="Автоблокировка экрана по простою (мин)"
+        android:restrictionType="integer"
+        android:defaultValue="20" />
+</restrictions>

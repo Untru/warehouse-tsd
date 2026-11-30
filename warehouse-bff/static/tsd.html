@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Склад ТСД — Терминал приёмки (Offline-first)</title>
+  <style>
+    :root { --bg: #0f172a; --panel: #f8fafc; --card: #ffffff; --primary: #2563eb; --ok: #15803d; --warn: #b45309; --err: #b91c1c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #1e293b; color: #0f172a; display: flex; justify-content: center; min-height: 100vh; }
+    .tsd-shell { width: 100%; max-width: 480px; background: var(--panel); min-height: 100vh; display: flex; flex-direction: column; box-shadow: 0 0 40px rgba(0,0,0,.45); }
+    .topbar { background: #0f172a; color: #fff; padding: 12px 14px; }
+    .topbar-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .p-online { background: #166534; color: #dcfce7; }
+    .p-offline { background: #991b1b; color: #fee2e2; }
+    .p-outbox { background: #92400e; color: #fef3c7; }
+    .body { padding: 12px; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+    .card { background: var(--card); border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; }
+    input, select, button { font: inherit; }
+    input[type="text"], input[type="password"], input[type="number"] { width: 100%; padding: 12px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 15px; }
+    .btn { width: 100%; border: 0; border-radius: 10px; padding: 13px 14px; font-weight: 700; font-size: 15px; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-sec { background: #e2e8f0; color: #0f172a; }
+    .btn-warn { background: #f59e0b; color: #111827; }
+    .btn-err { background: #dc2626; color: #fff; }
+    .btn-sm { width: auto; padding: 7px 10px; font-size: 12px; border-radius: 8px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .banner { border-radius: 12px; padding: 12px; display: flex; gap: 10px; align-items: center; }
+    .b-ok { background: #dcfce7; border: 1px solid #86efac; }
+    .b-warn { background: #fef3c7; border: 1px solid #fcd34d; }
+    .b-err { background: #fee2e2; border: 1px solid #fca5a5; }
+    .thumb { width: 54px; height: 54px; border-radius: 10px; object-fit: cover; background: #e2e8f0; flex-shrink: 0; }
+    .line-card { background: #fff; border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 10px; display: flex; gap: 10px; align-items: center; }
+    .line-card.done { border-color: #86efac; background: #f0fdf4; }
+    .line-card.conflict { border-color: #f59e0b; background: #fffbeb; }
+    .progress { height: 7px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 5px 0; }
+    .progress > div { height: 100%; background: var(--primary); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip { background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; padding: 6px 9px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    .hidden { display: none !important; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,.7); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .modal { background: #fff; border-radius: 14px; padding: 16px; width: 100%; max-width: 420px; }
+  </style>
+</head>
+<body>
+<div class="tsd-shell">
+  <div class="topbar">
+    <div class="topbar-row">
+      <div>
+        <div style="font-weight:700;font-size:15px" id="tb-title">Склад ТСД</div>
+        <div style="font-size:11px;color:#94a3b8" id="tb-sub">Не авторизован</div>
+      </div>
+      <div class="row" style="gap:6px">
+        <button class="pill p-online" id="btn-offline" onclick="toggleOffline()" title="Переключить оффлайн-режим">ONLINE</button>
+        <button class="pill p-outbox" id="btn-sync" onclick="syncNow()">Outbox: 0</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. Экран входа (Бейдж + PIN) -->
+  <div class="body" id="view-login">
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:18px">Вход на смену</h2>
+      <div style="font-size:13px;color:#475569;margin-bottom:12px">
+        Отсканируйте бейдж (HID / Broadcast) или введите код бейджа и PIN вручную.
+      </div>
+      <div style="margin-bottom:8px">
+        <div style="font-size:12px;color:#64748b;margin-bottom:4px">Код бейджа</div>
+        <input type="text" id="in-badge" value="EMP-00001" placeholder="EMP-00001" />
+      </div>
+      <div style="margin-bottom:10px">
+        <div style="font-size:12px;color:#64748b;margin-bottom:4px">PIN-код</div>
+        <input type="password" id="in-pin" value="1234" placeholder="1234" inputmode="numeric"
+               onkeydown="if(event.key==='Enter'){doLogin();}" />
+      </div>
+      <div style="margin-bottom:12px">
+        <div style="font-size:12px;color:#64748b;margin-bottom:4px">Device Token (из MDM)</div>
+        <input type="text" id="in-devtoken" value="DEV-TSD-TOKEN-001" class="mono" />
+      </div>
+      <button class="btn btn-primary" data-testid="btn-login" onclick="doLogin()">Начать смену</button>
+      <div id="login-err" style="color:var(--err);font-size:13px;margin-top:8px"></div>
+      <div class="chips">
+        <span class="chip" onclick="quickBadge('EMP-00001','1234')">EMP-00001 (Иванов)</span>
+        <span class="chip" onclick="quickBadge('EMP-00002','1234')">EMP-00002 (Петров)</span>
+        <a class="chip" href="/admin" target="_blank" style="text-decoration:none">Админка ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Список заданий приёмки -->
+  <div class="body hidden" id="view-docs">
+    <div class="row">
+      <button class="btn btn-primary btn-sm" style="flex:1" onclick="syncNow()">↻ Синхронизировать с BFF</button>
+      <button class="btn btn-sec btn-sm" onclick="logout()">Выйти</button>
+    </div>
+    <div id="tsd-docs-list" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+
+  <!-- 3. Экран приёмки -->
+  <div class="body hidden" id="view-receiving">
+    <div class="row" style="justify-content:space-between">
+      <button class="btn btn-sec btn-sm" onclick="backToDocs()">← К списку</button>
+      <div style="font-size:12px;color:#475569;text-align:right" id="rec-participants"></div>
+    </div>
+
+    <div id="scan-banner" class="hidden"></div>
+
+    <!-- Панель ввода: палета + ручной + кол-во + имитация Broadcast Intent -->
+    <div class="card" style="padding:10px">
+      <div class="row" style="margin-bottom:6px">
+        <span style="font-size:12px;color:#475569;white-space:nowrap"><b>Палета/тара:</b></span>
+        <input type="text" id="in-container" placeholder="напр. PALLET-01 (опц.)" style="padding:6px 9px;font-size:13px" />
+      </div>
+      <div style="font-size:12px;color:#475569;margin-bottom:6px">
+        <b>Сканируйте</b> аппаратным HID-сканером (без фокуса) или введите вручную:
+      </div>
+      <div class="row">
+        <input type="text" id="in-manual-bc" data-testid="in-manual-bc" placeholder="ШК / артикул..." style="flex:2"
+               onkeydown="if(event.key==='Enter'){submitManualScan(1);}" />
+        <input type="number" id="in-manual-qty" data-testid="in-manual-qty" value="1" min="0.1" step="1" style="width:68px;flex:0" title="Кол-во" />
+        <button class="btn btn-primary btn-sm" data-testid="btn-manual-add" onclick="submitManualScan(1)">+ Принять</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn btn-sec btn-sm" onclick="submitManualScan(-1)">− Отменить 1 шт</button>
+        <span style="font-size:11px;color:#64748b">Быстрый Broadcast-тест:</span>
+      </div>
+      <div class="chips" id="broadcast-sim-chips"></div>
+    </div>
+
+    <div id="rec-lines" style="display:flex;flex-direction:column;gap:8px;flex:1"></div>
+
+    <button class="btn btn-ok" id="btn-complete" data-testid="btn-complete" onclick="tryCompleteDocument(false)">✓ Завершить приёмку и отправить в 1С</button>
+  </div>
+</div>
+
+<!-- Модалка ввода серии и срока годности (для товаров с seriesPolicy) -->
+<div class="modal-bg hidden" id="modal-series">
+  <div class="modal">
+    <h3 style="margin:0 0 6px" id="modal-series-title">Укажите серию и срок годности</h3>
+    <div style="font-size:12px;color:#475569;margin-bottom:10px" id="modal-series-sub"></div>
+    <input type="text" id="in-series-batch" placeholder="Номер партии (напр. B-2026-11)" style="margin-bottom:8px" />
+    <input type="text" id="in-series-expiry" placeholder="Срок годности ГГГГ-ММ-ДД (напр. 2027-06-01)" style="margin-bottom:10px" />
+    <div class="row">
+      <button class="btn btn-sec" onclick="cancelSeriesModal()">Отмена</button>
+      <button class="btn btn-primary" onclick="confirmSeriesModal()">Принять</button>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка расхождений / оффлайн-участников при завершении -->
+<div class="modal-bg hidden" id="modal-disc">
+  <div class="modal">
+    <h3 style="margin:0 0 8px">Обнаружены расхождения</h3>
+    <div id="modal-disc-list" style="font-size:13px;max-height:200px;overflow:auto;margin-bottom:10px"></div>
+    <input type="text" id="modal-comment" placeholder="Комментарий для 1С (причина расхождения)" style="margin-bottom:10px" />
+    <div class="row">
+      <button class="btn btn-sec" onclick="closeDiscModal()">Отмена</button>
+      <button class="btn btn-warn" onclick="tryCompleteDocument(true)">Подтвердить и закрыть</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SHARED_STORAGE_KEY = 'warehouse_tsd_shared_v1';
+const TAB_STORAGE_KEY = 'warehouse_tsd_tab_v1';
+let state = loadState();
+let activeDocId = null;
+let lastDedupe = { raw: '', src: '', ts: 0 };
+
+function loadState() {
+  let shared = { deviceToken: 'DEV-TSD-TOKEN-001', cursor: 0, products: {}, barcodes: {}, operators: [], documents: {} };
+  let tab = { accessToken: null, refreshToken: null, operator: null, offlineMode: false, outbox: [] };
+  try {
+    const sRaw = localStorage.getItem(SHARED_STORAGE_KEY);
+    if (sRaw) shared = { ...shared, ...JSON.parse(sRaw) };
+  } catch {}
+  try {
+    const tRaw = sessionStorage.getItem(TAB_STORAGE_KEY);
+    if (tRaw) tab = { ...tab, ...JSON.parse(tRaw) };
+  } catch {}
+  return { ...shared, ...tab };
+}
+function saveState() {
+  localStorage.setItem(SHARED_STORAGE_KEY, JSON.stringify({
+    deviceToken: state.deviceToken,
+    cursor: state.cursor,
+    products: state.products,
+    barcodes: state.barcodes,
+    operators: state.operators,
+    documents: state.documents,
+  }));
+  sessionStorage.setItem(TAB_STORAGE_KEY, JSON.stringify({
+    accessToken: state.accessToken,
+    refreshToken: state.refreshToken,
+    operator: state.operator,
+    offlineMode: state.offlineMode,
+    outbox: state.outbox,
+  }));
+  updateTopbar();
+}
+
+// Web Audio звуки для «слепой» работы кладовщика
+function beep(type) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    if (type === 'OK') { osc.frequency.value = 1100; gain.gain.value = 0.08; osc.start(); osc.stop(ctx.currentTime + 0.09); }
+    else if (type === 'WARN') { osc.frequency.value = 650; gain.gain.value = 0.1; osc.start(); osc.stop(ctx.currentTime + 0.22); }
+    else { osc.frequency.value = 260; gain.gain.value = 0.12; osc.start(); osc.stop(ctx.currentTime + 0.3); }
+  } catch {}
+}
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function quickBadge(b, p) {
+  document.getElementById('in-badge').value = b;
+  document.getElementById('in-pin').value = p;
+}
+
+function updateTopbar() {
+  const offBtn = document.getElementById('btn-offline');
+  offBtn.textContent = state.offlineMode ? 'OFFLINE' : 'ONLINE';
+  offBtn.className = 'pill ' + (state.offlineMode ? 'p-offline' : 'p-online');
+  document.getElementById('btn-sync').textContent = `Outbox: ${state.outbox.length}`;
+  document.getElementById('tb-sub').textContent = state.operator
+    ? `${state.operator.displayName} (${state.operator.role})`
+    : 'Не авторизован';
+}
+
+function showView(id) {
+  ['view-login', 'view-docs', 'view-receiving'].forEach(v => {
+    document.getElementById(v).classList.toggle('hidden', v !== id);
+  });
+}
+
+async function bffFetch(url, opts = {}) {
+  if (state.offlineMode) throw new Error('OFFLINE_MODE');
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Device-Token': state.deviceToken,
+    ...(state.accessToken ? { 'Authorization': 'Bearer ' + state.accessToken } : {}),
+    ...(opts.headers || {}),
+  };
+  const res = await fetch(url, { ...opts, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+async function doLogin() {
+  const badge = document.getElementById('in-badge').value.trim();
+  const pin = document.getElementById('in-pin').value.trim();
+  state.deviceToken = document.getElementById('in-devtoken').value.trim() || 'DEV-TSD-TOKEN-001';
+  const errEl = document.getElementById('login-err');
+  errEl.textContent = '';
+
+  try {
+    const res = await bffFetch('/api/v1/auth/badge-login', {
+      method: 'POST',
+      body: JSON.stringify({ badgeCode: badge, pin, deviceId: 'WEB-TSD-01' }),
+    });
+    state.accessToken = res.accessToken;
+    state.refreshToken = res.refreshToken;
+    state.operator = res.operator;
+    saveState();
+    beep('OK');
+    await syncNow();
+    openInitialScreen();
+  } catch (e) {
+    // Попытка оффлайн-входа по синхронизированной таблице операторов
+    if (state.offlineMode || e.message === 'Failed to fetch') {
+      const bHash = await sha256Hex(badge);
+      const pHash = await sha256Hex(`offline-pin-v1:${badge}:${pin}`);
+      const match = (state.operators || []).find(o => o.active && o.badgeSha256 === bHash && o.pinArgon2Hash === pHash);
+      if (match) {
+        state.operator = { operatorId: match.operatorId, displayName: match.displayName, role: match.role };
+        saveState();
+        beep('OK');
+        openInitialScreen();
+        return;
+      }
+      errEl.textContent = 'Оффлайн-вход не удался: сначала войдите онлайн для загрузки таблицы операторов, или неверный PIN.';
+    } else {
+      errEl.textContent = e.message;
+    }
+    beep('ERR');
+  }
+}
+
+function logout() {
+  state.accessToken = null;
+  state.operator = null;
+  activeDocId = null;
+  saveState();
+  showView('view-login');
+}
+
+function toggleOffline() {
+  state.offlineMode = !state.offlineMode;
+  saveState();
+  if (!state.offlineMode && state.operator) syncNow();
+}
+
+async function syncNow() {
+  if (!state.operator || state.offlineMode) return;
+  try {
+    // 1. Сначала отправляем Outbox
+    if (state.outbox.length > 0) {
+      const pushRes = await bffFetch('/api/v1/sync/events', {
+        method: 'POST',
+        body: JSON.stringify({ events: state.outbox }),
+      });
+      const processed = new Set(pushRes.acks.filter(a => a.status !== 'REJECTED').map(a => a.eventId));
+      const quarantined = pushRes.acks.filter(a => a.status === 'QUARANTINED_DOC_CLOSED');
+      state.outbox = state.outbox.filter(ev => !processed.has(ev.eventId));
+      for (const d of pushRes.updatedDocuments || []) state.documents[d.docId] = d;
+      if (quarantined.length) {
+        showBanner('⚠️ ' + quarantined[0].message, '', null, 'WARN', 'SYNC');
+      }
+    }
+
+    // 2. Затем тянем дельту (или bootstrap при cursor === 0)
+    const url = state.cursor === 0
+      ? '/api/v1/sync/bootstrap?warehouseId=MAIN-WH-01'
+      : `/api/v1/sync/delta?warehouseId=MAIN-WH-01&sinceCursor=${state.cursor}`;
+    const delta = await bffFetch(url);
+    state.cursor = delta.cursor;
+    for (const p of delta.products || []) {
+      if (p.deleted) delete state.products[p.skuId];
+      else state.products[p.skuId] = p;
+    }
+    for (const b of delta.barcodes || []) state.barcodes[b.barcode] = b;
+    if ((delta.operators || []).length) {
+      const map = Object.fromEntries((state.operators || []).map(o => [o.operatorId, o]));
+      for (const o of delta.operators) map[o.operatorId] = o;
+      state.operators = Object.values(map);
+    }
+    for (const d of delta.documents || []) state.documents[d.docId] = d;
+    saveState();
+    renderDocsList();
+    if (activeDocId) renderReceiving();
+  } catch (e) {
+    console.warn('Sync error:', e);
+  }
+}
+
+function openInitialScreen() {
+  const qs = new URLSearchParams(location.search);
+  const preDoc = qs.get('docId');
+  if (preDoc && state.documents[preDoc]) {
+    openDoc(preDoc);
+  } else {
+    renderDocsList();
+    showView('view-docs');
+  }
+}
+
+function renderDocsList() {
+  const list = document.getElementById('tsd-docs-list');
+  const docs = Object.values(state.documents).sort((a, b) => (a.docNumber < b.docNumber ? 1 : -1));
+  if (!docs.length) {
+    list.innerHTML = '<div class="card">Нет активных приёмок. Загрузите приёмку в Админке и нажмите «Синхронизировать».</div>';
+    return;
+  }
+  list.innerHTML = docs.map(d => {
+    const plan = d.lines.reduce((s, l) => s + l.plannedQty, 0);
+    const fact = d.lines.reduce((s, l) => s + l.actualQty, 0);
+    const pct = plan > 0 ? Math.min(100, Math.round((fact / plan) * 100)) : 100;
+    return `<div class="card" style="cursor:pointer" onclick="openDoc('${d.docId}')">
+      <div class="row" style="justify-content:space-between">
+        <b>${d.docNumber}</b>
+        <span class="pill ${d.status === 'COMPLETED' ? 'p-online' : 'p-outbox'}">${d.status}</span>
+      </div>
+      <div style="font-size:12px;color:#475569;margin-top:4px">${d.counterpartyName || '—'}</div>
+      <div class="progress"><div style="width:${pct}%"></div></div>
+      <div style="font-size:12px;display:flex;justify-content:space-between">
+        <span>Принято: <b>${fact} / ${plan}</b></span>
+        <span>Участников: ${(d.activeOperatorNames || []).length}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function openDoc(docId) {
+  activeDocId = docId;
+  if (!state.offlineMode && state.documents[docId]?.status !== 'COMPLETED') {
+    try {
+      const updated = await bffFetch(`/api/v1/docs/${encodeURIComponent(docId)}/join`, { method: 'POST', body: '{}' });
+      state.documents[docId] = updated;
+      saveState();
+    } catch {}
+  }
+  document.getElementById('scan-banner').classList.add('hidden');
+  renderReceiving();
+  showView('view-receiving');
+}
+
+function backToDocs() {
+  activeDocId = null;
+  renderDocsList();
+  showView('view-docs');
+}
+
+function renderReceiving() {
+  const doc = state.documents[activeDocId];
+  if (!doc) return;
+  document.getElementById('tb-title').textContent = `Приёмка ${doc.docNumber}`;
+  document.getElementById('rec-participants').textContent =
+    'Участники: ' + ((doc.activeOperatorNames || []).join(', ') || state.operator?.displayName || '—');
+
+  // Быстрые кнопки симуляции Broadcast Intent по товарам накладной
+  const chips = [];
+  for (const l of doc.lines) {
+    const bcEntry = Object.values(state.barcodes).find(b => b.skuId === l.skuId && b.multiplier === 1);
+    if (bcEntry) {
+      chips.push(`<span class="chip" onclick="handleScan('${bcEntry.barcode}', 'BROADCAST_INTENT')">[Broadcast] ${l.article}</span>`);
+    }
+    const boxEntry = Object.values(state.barcodes).find(b => b.skuId === l.skuId && b.multiplier > 1);
+    if (boxEntry) {
+      chips.push(`<span class="chip" onclick="handleScan('${boxEntry.barcode}', 'BROADCAST_INTENT')">[Короб ×${boxEntry.multiplier}] ${l.article}</span>`);
+    }
+  }
+  // Пример GS1 DataMatrix (Честный ЗНАК) для SKU-002
+  if (state.barcodes['04607009876543']) {
+    chips.push(`<span class="chip" onclick="handleScan(']d2010460700987654321SN' + Math.floor(Math.random()*9999), 'BROADCAST_INTENT')">[GS1 ЧЗ] ART-2088</span>`);
+  }
+  document.getElementById('broadcast-sim-chips').innerHTML = chips.join('');
+
+  const linesBox = document.getElementById('rec-lines');
+  linesBox.innerHTML = doc.lines.map(l => {
+    const pct = l.plannedQty > 0 ? Math.min(100, Math.round((l.actualQty / l.plannedQty) * 100)) : 100;
+    const isDone = l.conflictState === 'NONE' && l.plannedQty > 0 && l.actualQty === l.plannedQty;
+    const isConf = l.conflictState !== 'NONE';
+    const cls = isConf ? 'conflict' : (isDone ? 'done' : '');
+    const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
+    const contribs = Object.entries(l.operatorBreakdownNames || {}).map(([n, q]) => `${n.split(' ')[0]}: ${q}`).join(', ');
+    const charLabel = l.characteristicName ? ` • ${l.characteristicName}` : '';
+    const seriesTxt = (l.seriesBreakdown || []).map(s => `Партия ${s.batchNumber || '—'} до ${s.expiryDate || '—'} (${s.qty})`).join('; ');
+    const palTxt = Object.entries(l.containerBreakdown || {}).map(([c, q]) => `Палета ${c}: ${q}`).join(', ');
+    return `<div class="line-card ${cls}">
+      <img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" />
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:700;font-size:14px">${l.productName}${charLabel}</div>
+        <div class="mono" style="color:#64748b">${l.article} • Яч: ${l.expectedCellId || '—'}</div>
+        ${seriesTxt ? `<div style="font-size:11px;color:#15803d">${seriesTxt}</div>` : ''}
+        ${palTxt ? `<div style="font-size:11px;color:#1d4ed8">${palTxt}</div>` : ''}
+        <div class="progress"><div style="width:${pct}%"></div></div>
+        <div style="font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px">
+          <span><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${isConf ? '⚠️ ' + l.conflictState : ''}</span>
+          <span style="font-size:11px;color:#475569">${contribs}</span>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const btnComplete = document.getElementById('btn-complete');
+  btnComplete.disabled = doc.status === 'COMPLETED';
+  btnComplete.textContent = doc.status === 'COMPLETED'
+    ? `✓ Завершена (${doc.external1cRef || '1С'})`
+    : '✓ Завершить приёмку и отправить в 1С';
+}
+
+function parseGs1Local(raw) {
+  let s = raw.trim().replace(/^(\]d2|\]C1|\]Q3)/, '').replace(/^\u001D+/, '');
+  if (s.length >= 18 && s.startsWith('01') && /^\d{14}$/.test(s.slice(2, 16))) {
+    const gtin = s.slice(2, 16);
+    return { gtin, candidates: [gtin, gtin.startsWith('0') ? gtin.slice(1) : gtin, raw.trim()] };
+  }
+  return { gtin: null, candidates: [raw.trim()] };
+}
+
+function showBanner(title, subtitle, skuId, level, source) {
+  const el = document.getElementById('scan-banner');
+  const cls = level === 'ERR' ? 'b-err' : (level === 'WARN' ? 'b-warn' : 'b-ok');
+  const img = skuId ? `<img class="thumb" src="/api/v1/media/${encodeURIComponent(skuId)}/thumb.webp" onerror="this.style.display='none'" />` : '';
+  el.className = 'banner ' + cls;
+  el.innerHTML = `${img}<div style="flex:1">
+    <div style="font-weight:700;font-size:14px">${title}</div>
+    <div style="font-size:12px">${subtitle}</div>
+    <div class="mono" style="color:#475569;margin-top:2px">Источник: ${source}</div>
+  </div>`;
+}
+
+function submitManualScan(sign) {
+  const bc = document.getElementById('in-manual-bc').value.trim();
+  const qty = Math.abs(Number(document.getElementById('in-manual-qty').value || 1)) * sign;
+  if (!bc) return;
+  handleScan(bc, 'MANUAL_INPUT', qty);
+  document.getElementById('in-manual-bc').value = '';
+}
+
+let pendingSeriesScan = null;
+function cancelSeriesModal() { pendingSeriesScan = null; document.getElementById('modal-series').classList.add('hidden'); }
+function confirmSeriesModal() {
+  if (!pendingSeriesScan) return;
+  const batch = document.getElementById('in-series-batch').value.trim() || null;
+  const expiry = document.getElementById('in-series-expiry').value.trim() || null;
+  const p = pendingSeriesScan;
+  pendingSeriesScan = null;
+  document.getElementById('modal-series').classList.add('hidden');
+  handleScan(p.rawBarcode, p.source, p.explicitQty, { batchNumber: batch, expiryDate: expiry });
+}
+
+async function handleScan(rawBarcode, source, explicitQty = null, seriesOverride = null) {
+  const now = Date.now();
+  // Защита от дублей Broadcast + HID в окне 220 мс
+  const crossHw = (lastDedupe.src === 'BROADCAST_INTENT' && source === 'KEYBOARD_WEDGE') ||
+                  (lastDedupe.src === 'KEYBOARD_WEDGE' && source === 'BROADCAST_INTENT');
+  if (crossHw && lastDedupe.raw === rawBarcode && (now - lastDedupe.ts) <= 220) return;
+  lastDedupe = { raw: rawBarcode, src: source, ts: now };
+
+  const doc = state.documents[activeDocId];
+  if (!doc || !state.operator) return;
+
+  const parsed = parseGs1Local(rawBarcode);
+  let bcObj = null;
+  for (const c of parsed.candidates) { if (state.barcodes[c]) { bcObj = state.barcodes[c]; break; } }
+  let prod = bcObj ? state.products[bcObj.skuId] : Object.values(state.products).find(p => p.article === rawBarcode || p.skuId === rawBarcode);
+
+  if (!prod) {
+    beep('ERR');
+    showBanner(`Не найден: ${rawBarcode}`, 'Штрихкод/артикул отсутствует в локальном каталоге', null, 'ERR', source);
+    return;
+  }
+
+  const qtyDelta = explicitQty !== null ? explicitQty : (bcObj ? bcObj.multiplier : 1);
+  const batchNumber = seriesOverride?.batchNumber || null;
+  const expiryDate = seriesOverride?.expiryDate || null;
+
+  // Проверка политики серий на клиенте: если нужна серия/срок — открываем диалог
+  if (qtyDelta > 0 && !seriesOverride) {
+    if (prod.seriesPolicy === 'REQUIRED_EXPIRY' || prod.seriesPolicy === 'REQUIRED_BATCH_AND_EXPIRY') {
+      pendingSeriesScan = { rawBarcode, source, explicitQty };
+      document.getElementById('modal-series-sub').textContent = `${prod.name} (${prod.seriesPolicy})`;
+      document.getElementById('in-series-batch').value = 'B-2026-11';
+      document.getElementById('in-series-expiry').value = '2027-06-01';
+      document.getElementById('modal-series').classList.remove('hidden');
+      beep('WARN');
+      return;
+    }
+  }
+
+  const containerId = (document.getElementById('in-container')?.value || '').trim() || null;
+  const ev = {
+    eventId: crypto.randomUUID(),
+    docId: doc.docId,
+    operatorId: state.operator.operatorId,
+    deviceId: 'WEB-TSD-01',
+    skuId: prod.skuId,
+    characteristicId: bcObj?.characteristicId || null,
+    packageId: bcObj?.packageId || null,
+    rawBarcode,
+    gtin: parsed.gtin,
+    batchNumber,
+    expiryDate,
+    containerId,
+    qtyDelta,
+    source,
+    scannedAt: new Date().toISOString(),
+  };
+
+  // Оптимистичное локальное обновление (Offline-first)
+  let line = doc.lines.find(l => l.skuId === prod.skuId && (l.characteristicId || '') === (ev.characteristicId || ''));
+  if (!line) {
+    line = {
+      lineId: 'LOCAL-' + ev.eventId.slice(0, 6),
+      skuId: prod.skuId,
+      article: prod.article,
+      productName: prod.name,
+      baseUnit: prod.baseUnit,
+      imageHash: prod.imageHash,
+      expectedCellId: null,
+      plannedQty: 0,
+      actualQty: 0,
+      conflictState: 'UNEXPECTED_SKU',
+      operatorBreakdownNames: {},
+    };
+    doc.lines.push(line);
+  }
+  line.actualQty = Math.max(0, Number((line.actualQty + qtyDelta).toFixed(3)));
+  if (line.plannedQty === 0) line.conflictState = 'UNEXPECTED_SKU';
+  else if (line.actualQty > line.plannedQty && !doc.allowOverReceipt) line.conflictState = 'OVER_RECEIPT';
+  else line.conflictState = 'NONE';
+
+  state.outbox.push(ev);
+  saveState();
+  renderReceiving();
+
+  const level = line.conflictState === 'NONE' ? 'OK' : 'WARN';
+  beep(level);
+  showBanner(
+    prod.name,
+    `${qtyDelta > 0 ? '+' : ''}${qtyDelta} ${prod.baseUnit} → факт ${line.actualQty} / план ${line.plannedQty}` +
+      (state.offlineMode ? ' (сохранено в Outbox оффлайн)' : ''),
+    prod.skuId,
+    level,
+    source
+  );
+
+  if (!state.offlineMode) {
+    await syncNow();
+  }
+}
+
+async function tryCompleteDocument(acceptDiscrepancies) {
+  if (state.offlineMode) {
+    beep('ERR');
+    showBanner('Нет сети', 'Для завершения приёмки и отправки в 1С выйдите из оффлайн-режима', null, 'ERR', 'SYSTEM');
+    return;
+  }
+  await syncNow();
+  try {
+    const comment = document.getElementById('modal-comment').value || '';
+    const res = await bffFetch(`/api/v1/docs/${encodeURIComponent(activeDocId)}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ acceptDiscrepancies, forceWithStaleParticipants: acceptDiscrepancies, comment }),
+    });
+    closeDiscModal();
+    state.documents[activeDocId] = res.document;
+    saveState();
+    renderReceiving();
+    beep('OK');
+    showBanner('Приёмка завершена!', `Зафиксировано в 1С: ${res.external1cDocRef}`, null, 'OK', '1C-COMMIT');
+  } catch (e) {
+    if (e.status === 409 && e.data?.details?.staleParticipants) {
+      const list = e.data.details.staleParticipants.map(p =>
+        `<div style="padding:4px 0;border-bottom:1px solid #eee">⚠️ <b>${p.displayName}</b> не был в сети ${p.offlineSeconds} сек (возможно, есть оффлайн-сканы)</div>`
+      ).join('');
+      document.getElementById('modal-disc-list').innerHTML = list;
+      document.getElementById('modal-disc').classList.remove('hidden');
+      beep('WARN');
+    } else if (e.status === 409 && e.data?.details?.discrepancies) {
+      const list = e.data.details.discrepancies.map(d =>
+        `<div style="padding:4px 0;border-bottom:1px solid #eee"><b>${d.productName}</b>: факт ${d.actualQty} / план ${d.plannedQty} (${d.conflictState})</div>`
+      ).join('');
+      document.getElementById('modal-disc-list').innerHTML = list;
+      document.getElementById('modal-disc').classList.remove('hidden');
+      beep('WARN');
+    } else {
+      beep('ERR');
+      showBanner('Ошибка завершения', e.message, null, 'ERR', 'SYSTEM');
+    }
+  }
+}
+
+function closeDiscModal() { document.getElementById('modal-disc').classList.add('hidden'); }
+
+// Глобальный перехват Keyboard Wedge / Bluetooth HID (без фокуса в текстовых полях!)
+let hidBuf = '';
+let hidLastTs = 0;
+document.addEventListener('keydown', (e) => {
+  const tag = (document.activeElement?.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return; // не мешаем ручному вводу!
+  if (!activeDocId && !document.getElementById('view-login').classList.contains('hidden')) {
+    // На экране входа HID-скан подставляет бейдж
+    if (e.key === 'Enter' && hidBuf.length >= 3) {
+      document.getElementById('in-badge').value = hidBuf;
+      hidBuf = '';
+      return;
+    }
+  }
+  const now = Date.now();
+  if (e.key === 'Enter' || e.key === 'Tab') {
+    if (hidBuf.length >= 3 && (now - hidLastTs) <= 120 && activeDocId) {
+      e.preventDefault();
+      const scanned = hidBuf;
+      hidBuf = '';
+      handleScan(scanned, 'KEYBOARD_WEDGE');
+    } else {
+      hidBuf = '';
+    }
+    return;
+  }
+  if (e.key.length === 1) {
+    if (hidBuf && (now - hidLastTs) > 65) hidBuf = '';
+    hidBuf += e.key;
+    hidLastTs = now;
+  }
+});
+
+// Live SSE для совместной приёмки несколькими людьми
+const es = new EventSource('/api/v1/events/stream');
+es.addEventListener('document_updated', () => { if (!state.offlineMode && state.operator) syncNow(); });
+es.addEventListener('document_completed', () => { if (!state.offlineMode && state.operator) syncNow(); });
+
+// Инициализация при открытии (поддержка ?badge=...&docId=...)
+(async function init() {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('badge')) document.getElementById('in-badge').value = qs.get('badge');
+  document.getElementById('in-devtoken').value = state.deviceToken || 'DEV-TSD-TOKEN-001';
+  updateTopbar();
+  if (state.operator && !qs.get('badge')) {
+    if (!state.offlineMode) await syncNow();
+    openInitialScreen();
+  } else {
+    showView('view-login');
+  }
+})();
+</script>
+</body>
+</html>

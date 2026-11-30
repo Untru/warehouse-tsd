@@ -1,0 +1,410 @@
+package com.warehouse.tsd.feature.receiving
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.warehouse.tsd.core.auth.AuthRepository
+import com.warehouse.tsd.core.auth.LoginResult
+import com.warehouse.tsd.core.auth.OperatorSession
+import com.warehouse.tsd.core.database.BarcodeLookupResult
+import com.warehouse.tsd.core.database.DocumentEntity
+import com.warehouse.tsd.core.database.DocumentLineEntity
+import com.warehouse.tsd.core.database.DocumentLineWithProduct
+import com.warehouse.tsd.core.database.ScanEventEntity
+import com.warehouse.tsd.core.database.WarehouseDao
+import com.warehouse.tsd.core.feedback.FeedbackType
+import com.warehouse.tsd.core.feedback.WarehouseFeedbackManager
+import com.warehouse.tsd.core.gs1.Gs1Parser
+import com.warehouse.tsd.core.gs1.ParsedBarcode
+import com.warehouse.tsd.core.mdm.MdmConfig
+import com.warehouse.tsd.core.mdm.MdmConfigRepository
+import com.warehouse.tsd.core.mdm.ScannerInputMode
+import com.warehouse.tsd.core.network.DiscrepancyDto
+import com.warehouse.tsd.core.network.StaleParticipantDto
+import com.warehouse.tsd.core.scanner.ScanEvent
+import com.warehouse.tsd.core.scanner.ScanInputRouter
+import com.warehouse.tsd.core.scanner.ScanSource
+import com.warehouse.tsd.core.sync.CompleteResult
+import com.warehouse.tsd.core.sync.SyncManager
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class LastScanBanner(
+    val barcode: String,
+    val productName: String?,
+    val skuId: String?,
+    val source: ScanSource,
+    val statusText: String,
+    val isError: Boolean,
+    val isWarning: Boolean = false,
+)
+
+data class SeriesPrompt(
+    val event: ScanEvent,
+    val parsed: ParsedBarcode,
+    val lookup: BarcodeLookupResult,
+    val explicitQty: Double?,
+)
+
+data class CompletionWarning(
+    val discrepancies: List<DiscrepancyDto> = emptyList(),
+    val staleParticipants: List<StaleParticipantDto> = emptyList(),
+    val message: String = "",
+)
+
+data class ReceivingUiState(
+    val session: OperatorSession? = null,
+    val documents: List<DocumentEntity> = emptyList(),
+    val activeDocument: DocumentEntity? = null,
+    val lines: List<DocumentLineWithProduct> = emptyList(),
+    val pendingOutboxCount: Int = 0,
+    val mdmConfig: MdmConfig = MdmConfig(),
+    val lastScan: LastScanBanner? = null,
+    val loginError: String? = null,
+    val scannedBadge: String? = null,
+    val syncStatusText: String? = null,
+    val isBusy: Boolean = false,
+    val activeContainerId: String = "",
+    val pendingSeriesPrompt: SeriesPrompt? = null,
+    val completionWarning: CompletionWarning? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReceivingViewModel(
+    private val dao: WarehouseDao,
+    private val scanRouter: ScanInputRouter,
+    private val mdmRepo: MdmConfigRepository,
+    private val authRepo: AuthRepository,
+    private val syncManager: SyncManager,
+    private val feedback: WarehouseFeedbackManager,
+    private val deviceId: String = "ANDROID-TSD-01",
+) : ViewModel() {
+
+    private val activeDocId = MutableStateFlow<String?>(null)
+    private val lastScan = MutableStateFlow<LastScanBanner?>(null)
+    private val loginError = MutableStateFlow<String?>(null)
+    private val scannedBadge = MutableStateFlow<String?>(null)
+    private val syncStatusText = MutableStateFlow<String?>(null)
+    private val isBusy = MutableStateFlow(false)
+    private val activeContainerId = MutableStateFlow("")
+    private val pendingSeriesPrompt = MutableStateFlow<SeriesPrompt?>(null)
+    private val completionWarning = MutableStateFlow<CompletionWarning?>(null)
+
+    private val activeDocFlow = activeDocId.flatMapLatest { id ->
+        if (id == null) flowOf(null) else dao.observeDocument(id)
+    }
+
+    private val activeLinesFlow = activeDocId.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else dao.observeDocumentLines(id)
+    }
+
+    val uiState: StateFlow<ReceivingUiState> = combine(
+        combine(authRepo.session, dao.observeDocuments(), activeDocFlow, activeLinesFlow) { s, docs, cur, lines ->
+            Quad(s, docs, cur, lines)
+        },
+        combine(dao.observePendingOutboxCount(), mdmRepo.config, lastScan, loginError) { outbox, cfg, scan, lErr ->
+            Quad(outbox, cfg, scan, lErr)
+        },
+        combine(syncStatusText, isBusy, scannedBadge, activeContainerId) { syncTxt, busy, badge, container ->
+            Quad(syncTxt, busy, badge, container)
+        },
+        combine(pendingSeriesPrompt, completionWarning) { sp, cw -> sp to cw },
+    ) { a, b, c, d ->
+        ReceivingUiState(
+            session = a.first,
+            documents = a.second,
+            activeDocument = a.third,
+            lines = a.fourth,
+            pendingOutboxCount = b.first,
+            mdmConfig = b.second,
+            lastScan = b.third,
+            loginError = b.fourth,
+            syncStatusText = c.first,
+            isBusy = c.second,
+            scannedBadge = c.third,
+            activeContainerId = c.fourth,
+            pendingSeriesPrompt = d.first,
+            completionWarning = d.second,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ReceivingUiState(),
+    )
+
+    private var pendingQtyOverride: Double? = null
+
+    init {
+        viewModelScope.launch {
+            scanRouter.events.collect { event ->
+                if (authRepo.session.value == null) {
+                    scannedBadge.value = event.rawData.trim()
+                    feedback.play(FeedbackType.SCAN_OK)
+                    loginError.value = null
+                } else if (activeDocId.value != null) {
+                    val explicitQty = pendingQtyOverride
+                    pendingQtyOverride = null
+                    processReceivingScan(event, explicitQty)
+                }
+            }
+        }
+    }
+
+    fun updateServerSettings(apiBaseUrl: String, deviceToken: String, mode: ScannerInputMode) {
+        mdmRepo.updateLocalOverride {
+            it.copy(
+                apiBaseUrl = apiBaseUrl.trim(),
+                deviceToken = deviceToken.trim(),
+                scannerInputMode = mode,
+            )
+        }
+    }
+
+    fun setActiveContainerId(containerId: String) {
+        activeContainerId.value = containerId
+    }
+
+    fun loginByBadge(badgeCode: String, pin: String) {
+        viewModelScope.launch {
+            isBusy.value = true
+            loginError.value = null
+            when (val res = authRepo.login(badgeCode, pin)) {
+                is LoginResult.Success -> {
+                    feedback.play(FeedbackType.SCAN_OK)
+                    syncNow()
+                }
+                is LoginResult.Failure -> {
+                    feedback.play(FeedbackType.SCAN_ERROR)
+                    loginError.value = res.message
+                }
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun logout() {
+        authRepo.logout()
+        activeDocId.value = null
+        lastScan.value = null
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            isBusy.value = true
+            val res = syncManager.syncAll()
+            syncStatusText.value = if (res.error == null) {
+                "Синк OK (событий: ${res.syncedEvents}, док-тов: ${res.updatedDocuments})"
+            } else {
+                "Оффлайн / ошибка: ${res.error}"
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun openDocument(docId: String) {
+        activeDocId.value = docId
+        lastScan.value = null
+        viewModelScope.launch {
+            syncManager.joinDocument(docId)
+        }
+    }
+
+    fun closeDocumentScreen() {
+        activeDocId.value = null
+        lastScan.value = null
+    }
+
+    fun submitManualBarcode(rawBarcode: String, qtyDelta: Double? = null) {
+        pendingQtyOverride = qtyDelta
+        scanRouter.submitManualInput(rawBarcode)
+    }
+
+    fun setManualInputFocused(focused: Boolean) {
+        scanRouter.setManualInputFocused(focused)
+    }
+
+    fun cancelSeriesPrompt() {
+        pendingSeriesPrompt.value = null
+    }
+
+    fun confirmSeriesPrompt(batchNumber: String?, expiryDateIso: String?) {
+        val prompt = pendingSeriesPrompt.value ?: return
+        pendingSeriesPrompt.value = null
+        viewModelScope.launch {
+            commitScanLocallyAndSync(
+                event = prompt.event,
+                parsed = prompt.parsed,
+                lookup = prompt.lookup,
+                explicitQty = prompt.explicitQty,
+                batchOverride = batchNumber?.trim()?.takeIf { it.isNotEmpty() },
+                expiryOverride = expiryDateIso?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+
+    fun dismissDiscrepanciesDialog() {
+        completionWarning.value = null
+    }
+
+    fun completeActiveDocument(acceptDiscrepancies: Boolean, comment: String = "") {
+        val docId = activeDocId.value ?: return
+        viewModelScope.launch {
+            isBusy.value = true
+            when (val res = syncManager.completeDocument(docId, acceptDiscrepancies, comment)) {
+                is CompleteResult.Completed -> {
+                    completionWarning.value = null
+                    feedback.play(FeedbackType.DOC_COMPLETED)
+                    lastScan.value = LastScanBanner(
+                        barcode = docId,
+                        productName = "Приёмка завершена",
+                        skuId = null,
+                        source = ScanSource.MANUAL_INPUT,
+                        statusText = "Зафиксировано в 1С: ${res.external1cRef}",
+                        isError = false,
+                    )
+                }
+                is CompleteResult.NeedsConfirmation -> {
+                    feedback.play(FeedbackType.OVER_RECEIPT_WARNING)
+                    completionWarning.value = CompletionWarning(
+                        discrepancies = res.discrepancies,
+                        staleParticipants = res.staleParticipants,
+                        message = res.message,
+                    )
+                }
+                is CompleteResult.Error -> {
+                    feedback.play(FeedbackType.SCAN_ERROR)
+                    lastScan.value = LastScanBanner(
+                        barcode = docId,
+                        productName = "Ошибка завершения",
+                        skuId = null,
+                        source = ScanSource.MANUAL_INPUT,
+                        statusText = res.message,
+                        isError = true,
+                    )
+                }
+            }
+            isBusy.value = false
+        }
+    }
+
+    private suspend fun processReceivingScan(event: ScanEvent, explicitQty: Double?) {
+        val parsed = Gs1Parser.parse(event.rawData)
+        val lookup = dao.findByBarcodes(parsed.lookupCandidates)
+            ?: dao.findByArticleOrSku(event.rawData.trim())
+
+        if (lookup == null) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(
+                barcode = event.rawData,
+                productName = null,
+                skuId = null,
+                source = event.source,
+                statusText = "Штрихкод/артикул не найден в локальном каталоге",
+                isError = true,
+            )
+            return
+        }
+
+        val delta = explicitQty ?: lookup.multiplier
+        val needsExpiry = delta > 0 && lookup.seriesPolicy == "REQUIRED_EXPIRY" && parsed.expiryDateIso.isNullOrBlank()
+        val needsBoth = delta > 0 && lookup.seriesPolicy == "REQUIRED_BATCH_AND_EXPIRY" &&
+            (parsed.batchNumber.isNullOrBlank() || parsed.expiryDateIso.isNullOrBlank())
+
+        if (needsExpiry || needsBoth) {
+            feedback.play(FeedbackType.OVER_RECEIPT_WARNING)
+            pendingSeriesPrompt.value = SeriesPrompt(event, parsed, lookup, explicitQty)
+            return
+        }
+
+        commitScanLocallyAndSync(event, parsed, lookup, explicitQty, null, null)
+    }
+
+    private suspend fun commitScanLocallyAndSync(
+        event: ScanEvent,
+        parsed: ParsedBarcode,
+        lookup: BarcodeLookupResult,
+        explicitQty: Double?,
+        batchOverride: String?,
+        expiryOverride: String?,
+    ) {
+        val docId = activeDocId.value ?: return
+        val session = authRepo.session.value ?: return
+
+        val delta = explicitQty ?: lookup.multiplier
+        val existingLine = dao.findDocumentLine(docId, lookup.skuId, lookup.characteristicId)
+        val newActual = ((existingLine?.actualQty ?: 0.0) + delta).coerceAtLeast(0.0)
+        val planned = existingLine?.plannedQty ?: 0.0
+        val conflict = when {
+            existingLine == null || planned == 0.0 -> "UNEXPECTED_SKU"
+            newActual > planned -> "OVER_RECEIPT"
+            else -> "NONE"
+        }
+
+        val updatedLine = existingLine?.copy(
+            actualQty = newActual,
+            conflictState = conflict,
+        ) ?: DocumentLineEntity(
+            lineId = "UNEXP-${UUID.randomUUID()}",
+            docId = docId,
+            skuId = lookup.skuId,
+            characteristicId = lookup.characteristicId,
+            plannedQty = 0.0,
+            actualQty = newActual,
+            conflictState = "UNEXPECTED_SKU",
+        )
+
+        val container = activeContainerId.value.trim().takeIf { it.isNotEmpty() }
+        val outboxEvent = ScanEventEntity(
+            eventId = UUID.randomUUID().toString(),
+            docId = docId,
+            operatorId = session.operatorId,
+            deviceId = deviceId,
+            skuId = lookup.skuId,
+            characteristicId = lookup.characteristicId,
+            packageId = lookup.packageId,
+            packageQty = if (lookup.packageId != null && lookup.multiplier > 0) delta / lookup.multiplier else null,
+            rawBarcode = event.rawData,
+            gtin = parsed.gtin,
+            serialOrCis = parsed.serialOrCis,
+            batchNumber = batchOverride ?: parsed.batchNumber,
+            expiryDateIso = expiryOverride ?: parsed.expiryDateIso,
+            containerId = container,
+            qtyDelta = delta,
+            source = event.source.name,
+            scannedAtEpochMs = event.timestampMs,
+            syncStatus = "PENDING",
+        )
+
+        dao.recordOfflineScan(outboxEvent, updatedLine)
+
+        val isWarning = conflict != "NONE"
+        feedback.play(if (isWarning) FeedbackType.OVER_RECEIPT_WARNING else FeedbackType.SCAN_OK)
+        lastScan.value = LastScanBanner(
+            barcode = event.rawData,
+            productName = lookup.name,
+            skuId = lookup.skuId,
+            source = event.source,
+            statusText = when (conflict) {
+                "OVER_RECEIPT" -> "Излишек: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / план $planned)"
+                "UNEXPECTED_SKU" -> "Пересорт: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName}"
+                else -> "Принято ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / $planned)"
+            },
+            isError = false,
+            isWarning = isWarning,
+        )
+
+        val pushed = runCatching { syncManager.pushPendingOutbox() }.getOrElse { -1 }
+        if (pushed < 0) {
+            syncManager.scheduleBackgroundOutboxFlush()
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

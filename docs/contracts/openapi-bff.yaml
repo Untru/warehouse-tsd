@@ -1,0 +1,680 @@
+openapi: 3.1.0
+info:
+  title: Warehouse TSD BFF API
+  version: 1.0.0
+  description: >
+    API промежуточного сервиса Warehouse BFF для складских терминалов сбора данных (Android ТСД).
+    Поддерживает Offline-first синхронизацию, совместную приёмку несколькими кладовщиками,
+    идемпотентную отправку событий сканирования (ScanEvent), авторизацию по бейджу + PIN
+    и оптимизированную отдачу изображений товаров (WebP).
+
+servers:
+  - url: https://tsd-bff.warehouse.local/api/v1
+    description: Внутренний контур склада (mTLS + JWT)
+
+security:
+  - BearerAuth: []
+    DeviceTokenAuth: []
+
+tags:
+  - name: Auth
+    description: Авторизация операторов (бейдж + PIN)
+  - name: Sync
+    description: Первичная выгрузка и инкрементальная Offline-first синхронизация
+  - name: Documents
+    description: Управление складскими заданиями (приёмка, отгрузка, совместная работа)
+  - name: Media
+    description: Оптимизированные изображения товаров (WebP превью)
+
+paths:
+  /auth/badge-login:
+    post:
+      tags: [Auth]
+      summary: Вход оператора по бейджу (ШК/NFC) и PIN
+      security:
+        - DeviceTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BadgeLoginRequest'
+      responses:
+        '200':
+          description: Успешная авторизация на смену
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Неверный бейдж, PIN или оператор заблокирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновление accessToken по refreshToken
+      security:
+        - DeviceTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Новая пара токенов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+
+  /sync/bootstrap:
+    get:
+      tags: [Sync]
+      summary: Первичная полная выгрузка каталога, штрихкодов, ячеек и оффлайн-таблицы операторов
+      parameters:
+        - name: warehouseId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Снапшот справочников (рекомендуется Accept-Encoding: gzip)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogSyncResponse'
+
+  /sync/delta:
+    get:
+      tags: [Sync]
+      summary: Инкрементальная дельта справочников и активных заданий с указанного курсора
+      parameters:
+        - name: warehouseId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: sinceCursor
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Изменения с момента sinceCursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeltaSyncResponse'
+
+  /sync/events:
+    post:
+      tags: [Sync]
+      summary: Пакетная идемпотентная отправка оффлайн/онлайн событий сканирования (ScanEvent)
+      description: >
+        Каждый элемент содержит клиентский eventId (UUID). Повторная отправка того же eventId
+        не приводит к дублированию количества. В ответе возвращаются статусы по каждому событию
+        и обновлённые агрегированные итоги документов (включая сканы коллег).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushEventsRequest'
+      responses:
+        '200':
+          description: Результат обработки батча событий
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushEventsResponse'
+
+  /docs/{docId}:
+    get:
+      tags: [Documents]
+      summary: Получить актуальное состояние документа и прогресс всех участников
+      parameters:
+        - name: docId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Документ с агрегированным фактом и конфликтами
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarehouseDocument'
+
+  /docs/{docId}/join:
+    post:
+      tags: [Documents]
+      summary: Подключиться к совместной работе над документом (приёмка/отборка)
+      parameters:
+        - name: docId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Документ переведён в работу, оператор добавлен в список участников
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarehouseDocument'
+
+  /docs/{docId}/complete:
+    post:
+      tags: [Documents]
+      summary: Завершить документ и передать итоговые строки в 1С
+      parameters:
+        - name: docId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                acceptDiscrepancies:
+                  type: boolean
+                  default: false
+                  description: Подтверждение завершения при наличии расхождений (недопоставка/излишек)
+                comment:
+                  type: string
+      responses:
+        '200':
+          description: Документ закрыт в BFF и зафиксирован в 1С
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompleteDocumentResponse'
+        '409':
+          description: Есть неразрешённые конфликты или документ уже закрыт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /media/{skuId}/{variant}:
+    get:
+      tags: [Media]
+      summary: Получить WebP-изображение товара
+      parameters:
+        - name: skuId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: variant
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [thumb.webp, preview.webp]
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: WebP-изображение
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Изображение не изменилось (использовать локальный кэш Coil)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    DeviceTokenAuth:
+      type: apiKey
+      in: header
+      name: X-Device-Token
+
+  schemas:
+    BadgeLoginRequest:
+      type: object
+      required: [badgeCode, pin, deviceId]
+      properties:
+        badgeCode:
+          type: string
+          example: 'EMP-00042'
+        pin:
+          type: string
+          minLength: 4
+          maxLength: 8
+        deviceId:
+          type: string
+
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresAt, operator]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        operator:
+          $ref: '#/components/schemas/OperatorSummary'
+
+    OperatorSummary:
+      type: object
+      required: [operatorId, external1cId, displayName, role]
+      properties:
+        operatorId:
+          type: string
+        external1cId:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [PICKER, RECEIVER, SHIFT_LEAD, ADMIN]
+
+    OfflineOperatorRecord:
+      type: object
+      description: Безопасная запись оператора для оффлайн-проверки на доверенном ТСД
+      required: [operatorId, displayName, role, badgeSha256, pinArgon2Hash, active]
+      properties:
+        operatorId:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [PICKER, RECEIVER, SHIFT_LEAD, ADMIN]
+        badgeSha256:
+          type: string
+        pinArgon2Hash:
+          type: string
+        active:
+          type: boolean
+
+    ProductDto:
+      type: object
+      required: [skuId, article, name, baseUnit, updatedCursor]
+      properties:
+        skuId:
+          type: string
+        article:
+          type: string
+        name:
+          type: string
+        baseUnit:
+          type: string
+          example: 'шт'
+        trackExpiry:
+          type: boolean
+          default: false
+        trackMarking:
+          type: boolean
+          default: false
+        seriesPolicy:
+          type: string
+          enum: [NONE, OPTIONAL, REQUIRED_EXPIRY, REQUIRED_BATCH_AND_EXPIRY]
+          default: NONE
+        imageHash:
+          type: string
+          nullable: true
+        deleted:
+          type: boolean
+          default: false
+        updatedCursor:
+          type: integer
+          format: int64
+
+    CharacteristicDto:
+      type: object
+      required: [characteristicId, skuId, name]
+      properties:
+        characteristicId:
+          type: string
+        skuId:
+          type: string
+        name:
+          type: string
+        code:
+          type: string
+          nullable: true
+
+    PackageDto:
+      type: object
+      required: [packageId, skuId, name, multiplier]
+      properties:
+        packageId:
+          type: string
+        skuId:
+          type: string
+        name:
+          type: string
+          example: 'короб ×12'
+        multiplier:
+          type: number
+          format: double
+        isDefault:
+          type: boolean
+          default: false
+
+    BarcodeDto:
+      type: object
+      required: [barcode, skuId, multiplier]
+      properties:
+        barcode:
+          type: string
+        skuId:
+          type: string
+        characteristicId:
+          type: string
+          nullable: true
+        packageId:
+          type: string
+          nullable: true
+        multiplier:
+          type: number
+          format: double
+          default: 1.0
+          description: Коэффициент упаковки (например, коробка = 12 шт)
+        unitName:
+          type: string
+          example: 'кор'
+
+    CellDto:
+      type: object
+      required: [cellId, code, zone]
+      properties:
+        cellId:
+          type: string
+        code:
+          type: string
+          example: 'A-01-03-02'
+        zone:
+          type: string
+          example: 'RECEIVING'
+
+    CatalogSyncResponse:
+      type: object
+      required: [cursor, products, barcodes, cells, operators]
+      properties:
+        cursor:
+          type: integer
+          format: int64
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductDto'
+        barcodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BarcodeDto'
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/CellDto'
+        operators:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfflineOperatorRecord'
+
+    DeltaSyncResponse:
+      type: object
+      required: [cursor, hasMore, products, barcodes, cells, operators, documents]
+      properties:
+        cursor:
+          type: integer
+          format: int64
+        hasMore:
+          type: boolean
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductDto'
+        barcodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BarcodeDto'
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/CellDto'
+        operators:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfflineOperatorRecord'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarehouseDocument'
+
+    ScanSource:
+      type: string
+      enum:
+        - BROADCAST_INTENT
+        - KEYBOARD_WEDGE
+        - MANUAL_INPUT
+        - CAMERA_MLKIT
+
+    ScanEventDto:
+      type: object
+      required: [eventId, docId, operatorId, deviceId, rawBarcode, qtyDelta, source, scannedAt]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        docId:
+          type: string
+        operatorId:
+          type: string
+        deviceId:
+          type: string
+        skuId:
+          type: string
+          nullable: true
+        characteristicId:
+          type: string
+          nullable: true
+        packageId:
+          type: string
+          nullable: true
+        packageQty:
+          type: number
+          format: double
+          nullable: true
+        rawBarcode:
+          type: string
+        gtin:
+          type: string
+          nullable: true
+        serialOrCis:
+          type: string
+          nullable: true
+          description: КИЗ / серийный номер (GS1 AI 21)
+        batchNumber:
+          type: string
+          nullable: true
+        expiryDate:
+          type: string
+          format: date
+          nullable: true
+        cellId:
+          type: string
+          nullable: true
+        containerId:
+          type: string
+          nullable: true
+          description: Идентификатор палеты / тарного места (SSCC) для раздельной оффлайн-приёмки
+        qtyDelta:
+          type: number
+          format: double
+          description: Положительное число при скане, отрицательное при отмене/корректировке
+        source:
+          $ref: '#/components/schemas/ScanSource'
+        scannedAt:
+          type: string
+          format: date-time
+
+    PushEventsRequest:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/ScanEventDto'
+
+    EventAck:
+      type: object
+      required: [eventId, status]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - ACCEPTED
+            - DUPLICATE
+            - DUPLICATE_CIS
+            - CONFLICT_OVER_RECEIPT
+            - CONFLICT_UNEXPECTED_SKU
+            - QUARANTINED_DOC_CLOSED
+            - REJECTED
+        message:
+          type: string
+          nullable: true
+
+    PushEventsResponse:
+      type: object
+      required: [acks, updatedDocuments]
+      properties:
+        acks:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventAck'
+        updatedDocuments:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarehouseDocument'
+
+    WarehouseDocument:
+      type: object
+      required: [docId, docNumber, docType, status, version, lines, activeOperators]
+      properties:
+        docId:
+          type: string
+        docNumber:
+          type: string
+          example: 'ПР-0001482'
+        docType:
+          type: string
+          enum: [RECEIVING, SHIPPING, INVENTORY, TRANSFER]
+        status:
+          type: string
+          enum: [NEW, IN_PROGRESS, COMPLETED, CANCELLED]
+        counterpartyName:
+          type: string
+          nullable: true
+        allowUnexpectedSku:
+          type: boolean
+          default: true
+        allowOverReceipt:
+          type: boolean
+          default: false
+        version:
+          type: integer
+          format: int64
+        activeOperators:
+          type: array
+          items:
+            type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentLineDto'
+
+    DocumentLineDto:
+      type: object
+      required: [lineId, skuId, plannedQty, actualQty, conflictState]
+      properties:
+        lineId:
+          type: string
+        skuId:
+          type: string
+        expectedCellId:
+          type: string
+          nullable: true
+        plannedQty:
+          type: number
+          format: double
+        actualQty:
+          type: number
+          format: double
+        conflictState:
+          type: string
+          enum: [NONE, OVER_RECEIPT, UNEXPECTED_SKU]
+        operatorBreakdown:
+          type: object
+          additionalProperties:
+            type: number
+            format: double
+          description: Вклад каждого кладовщика по строке (operatorId -> qty)
+
+    CompleteDocumentResponse:
+      type: object
+      required: [docId, status, external1cDocRef]
+      properties:
+        docId:
+          type: string
+        status:
+          type: string
+        external1cDocRef:
+          type: string
+
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true

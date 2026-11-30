@@ -1,0 +1,535 @@
+from __future__ import annotations
+
+import base64
+import gzip
+import json
+import queue
+from datetime import datetime, timezone
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+from .config import BffConfig
+from .database import DomainError, WarehouseStore
+from .importers import parse_receiving_csv
+from .media import MediaStore
+from .security import create_jwt, verify_jwt
+from .sse import EventBroker
+
+
+class WarehouseBffServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+    def __init__(self, config: BffConfig, seed_demo: bool = True) -> None:
+        self.config = config
+        self.media = MediaStore(config.media_dir)
+        self.store = WarehouseStore(config.db_path, config.default_device_token, config.default_warehouse_id)
+        if seed_demo:
+            self.store.seed_if_empty(self.media)
+        self.broker = EventBroker()
+        super().__init__((config.host, config.port), BffRequestHandler)
+
+
+class BffRequestHandler(BaseHTTPRequestHandler):
+    server: WarehouseBffServer  # type: ignore[assignment]
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Компактный лог в stdout
+        print(f"[BFF] {self.address_string()} - {format % args}")
+
+    # --- Helpers ---
+
+    def _read_body(self) -> bytes:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0:
+            return b""
+        return self.rfile.read(length)
+
+    def _read_json(self) -> dict[str, Any]:
+        raw = self._read_body()
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise DomainError(400, "INVALID_JSON", "Ожидается JSON-объект")
+            return data
+        except json.JSONDecodeError as exc:
+            raise DomainError(400, "INVALID_JSON", f"Некорректный JSON: {exc}") from exc
+
+    def _send_json(self, status: int, payload: Any) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        accept_enc = self.headers.get("Accept-Encoding", "")
+        use_gzip = "gzip" in accept_enc and len(raw) > 1024
+        body = gzip.compress(raw) if use_gzip else raw
+
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_bytes(self, status: int, data: bytes, content_type: str, extra_headers: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if data:
+            self.wfile.write(data)
+
+    def _require_device(self) -> dict[str, Any]:
+        token = self.headers.get("X-Device-Token")
+        dev = self.server.store.verify_device_token(token)
+        if not dev:
+            raise DomainError(401, "INVALID_DEVICE_TOKEN", "Устройство не авторизовано (проверьте X-Device-Token)")
+        return dev
+
+    def _require_auth(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        device = self._require_device()
+        auth_header = self.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            raise DomainError(401, "MISSING_TOKEN", "Требуется Bearer JWT токен оператора")
+        token = auth_header[7:].strip()
+        claims = verify_jwt(token, self.server.config.jwt_secret)
+        if not claims or claims.get("type") != "access":
+            raise DomainError(401, "INVALID_TOKEN", "Токен истёк или недействителен")
+        operator = self.server.store.get_operator_by_id(str(claims.get("sub")))
+        if not operator:
+            raise DomainError(401, "OPERATOR_INACTIVE", "Оператор заблокирован или не найден")
+        return device, operator
+
+    def _serve_static_html(self, filename: str) -> None:
+        path = self.server.config.static_dir / filename
+        if not path.exists():
+            self._send_json(404, {"code": "NOT_FOUND", "message": f"Файл {filename} не найден"})
+            return
+        self._send_bytes(200, path.read_bytes(), "text/html; charset=utf-8")
+
+    # --- HTTP Verbs ---
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        try:
+            self._route_get()
+        except DomainError as err:
+            self._send_json(err.status_code, {"code": err.code, "message": err.message, "details": err.details})
+        except Exception as exc:
+            self._send_json(500, {"code": "INTERNAL_ERROR", "message": str(exc)})
+
+    def do_POST(self) -> None:
+        try:
+            self._route_post()
+        except DomainError as err:
+            self._send_json(err.status_code, {"code": err.code, "message": err.message, "details": err.details})
+        except Exception as exc:
+            self._send_json(500, {"code": "INTERNAL_ERROR", "message": str(exc)})
+
+    def do_PATCH(self) -> None:
+        try:
+            self._route_patch()
+        except DomainError as err:
+            self._send_json(err.status_code, {"code": err.code, "message": err.message, "details": err.details})
+        except Exception as exc:
+            self._send_json(500, {"code": "INTERNAL_ERROR", "message": str(exc)})
+
+    # --- Routing ---
+
+    def _route_get(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        qs = parse_qs(parsed.query)
+
+        if path == "/":
+            self.send_response(302)
+            self.send_header("Location", "/admin")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path == "/admin":
+            self._serve_static_html("admin.html")
+            return
+        if path == "/tsd":
+            self._serve_static_html("tsd.html")
+            return
+        if path == "/health":
+            self._send_json(200, {"status": "ok", "warehouseId": self.server.config.default_warehouse_id})
+            return
+        if path == "/favicon.ico":
+            self._send_bytes(204, b"", "image/x-icon")
+            return
+
+        # SSE real-time updates (Admin & Web TSD)
+        if path == "/api/v1/events/stream":
+            self._handle_sse_stream()
+            return
+
+        # Media WebP endpoint (public/cached by hash + ETag for fast Coil & Browser loading)
+        if path.startswith("/api/v1/media/"):
+            parts = path.split("/")
+            if len(parts) == 6:
+                sku_id = unquote(parts[4])
+                variant = parts[5]
+                found = self.server.media.read_image(sku_id, variant)
+                if not found:
+                    self._send_json(404, {"code": "IMAGE_NOT_FOUND", "message": "Изображение товара не найдено"})
+                    return
+                img_bytes, etag = found
+                if self.headers.get("If-None-Match") == etag:
+                    self._send_bytes(304, b"", "image/webp", {"ETag": etag, "Cache-Control": "public, max-age=86400"})
+                    return
+                self._send_bytes(200, img_bytes, "image/webp", {"ETag": etag, "Cache-Control": "public, max-age=86400"})
+                return
+
+        # TSD Sync endpoints
+        if path == "/api/v1/sync/bootstrap":
+            device, _ = self._require_auth()
+            wh = qs.get("warehouseId", [device["warehouse_id"]])[0]
+            self._send_json(200, self.server.store.get_bootstrap(wh))
+            return
+
+        if path == "/api/v1/sync/delta":
+            device, op = self._require_auth()
+            wh = qs.get("warehouseId", [device["warehouse_id"]])[0]
+            since = int(qs.get("sinceCursor", ["0"])[0])
+            self.server.store.touch_operator_presence(op["operatorId"])
+            self._send_json(200, self.server.store.get_delta(wh, since))
+            return
+
+        if path == "/api/v1/docs":
+            device, _ = self._require_auth()
+            wh = qs.get("warehouseId", [device["warehouse_id"]])[0]
+            self._send_json(200, {"documents": self.server.store.list_documents(wh)})
+            return
+
+        if path.startswith("/api/v1/docs/"):
+            parts = path.split("/")
+            if len(parts) == 5:
+                self._require_auth()
+                doc_id = unquote(parts[4])
+                self._send_json(200, self.server.store.get_document_detail(doc_id))
+                return
+
+        # Admin API endpoints
+        if path == "/api/v1/admin/overview":
+            self._send_json(
+                200,
+                {
+                    "warehouseId": self.server.config.default_warehouse_id,
+                    "defaultDeviceToken": self.server.config.default_device_token,
+                    "operators": self.server.store.list_operators(),
+                    "devices": self.server.store.list_devices(),
+                    "products": self.server.store.list_products(),
+                    "documents": self.server.store.list_documents(),
+                    "recentEvents": self.server.store.list_scan_events(limit=60),
+                    "onecCommits": self.server.store.list_onec_commits(limit=20),
+                },
+            )
+            return
+
+        if path == "/api/v1/admin/operators":
+            self._send_json(200, {"operators": self.server.store.list_operators()})
+            return
+
+        if path == "/api/v1/admin/devices":
+            self._send_json(200, {"devices": self.server.store.list_devices()})
+            return
+
+        if path == "/api/v1/admin/products":
+            self._send_json(200, {"products": self.server.store.list_products()})
+            return
+
+        if path == "/api/v1/admin/documents":
+            self._send_json(200, {"documents": self.server.store.list_documents()})
+            return
+
+        if path == "/api/v1/admin/events":
+            doc_id = qs.get("docId", [None])[0]
+            self._send_json(200, {"events": self.server.store.list_scan_events(doc_id=doc_id, limit=150)})
+            return
+
+        if path == "/api/v1/admin/onec-commits":
+            self._send_json(200, {"commits": self.server.store.list_onec_commits(limit=30)})
+            return
+
+        self._send_json(404, {"code": "NOT_FOUND", "message": f"Маршрут не найден: {path}"})
+
+    def _route_post(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+
+        # --- TSD Auth ---
+        if path == "/api/v1/auth/badge-login":
+            device = self._require_device()
+            body = self._read_json()
+            badge_code = str(body.get("badgeCode", ""))
+            pin = str(body.get("pin", ""))
+            op = self.server.store.authenticate_operator(badge_code, pin)
+            access_tok, exp = create_jwt(
+                {"sub": op["operatorId"], "role": op["role"], "deviceId": device["device_id"], "type": "access"},
+                self.server.config.jwt_secret,
+                self.server.config.access_token_ttl_sec,
+            )
+            refresh_tok, _ = create_jwt(
+                {"sub": op["operatorId"], "deviceId": device["device_id"], "type": "refresh"},
+                self.server.config.jwt_secret,
+                self.server.config.refresh_token_ttl_sec,
+            )
+            expires_iso = datetime.fromtimestamp(exp, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self._send_json(
+                200,
+                {
+                    "accessToken": access_tok,
+                    "refreshToken": refresh_tok,
+                    "expiresAt": expires_iso,
+                    "operator": op,
+                },
+            )
+            return
+
+        if path == "/api/v1/auth/refresh":
+            device = self._require_device()
+            body = self._read_json()
+            claims = verify_jwt(str(body.get("refreshToken", "")), self.server.config.jwt_secret)
+            if not claims or claims.get("type") != "refresh":
+                raise DomainError(401, "INVALID_REFRESH", "Refresh-токен недействителен")
+            op = self.server.store.get_operator_by_id(str(claims["sub"]))
+            if not op:
+                raise DomainError(401, "OPERATOR_INACTIVE", "Оператор заблокирован")
+            access_tok, exp = create_jwt(
+                {"sub": op["operatorId"], "role": op["role"], "deviceId": device["device_id"], "type": "access"},
+                self.server.config.jwt_secret,
+                self.server.config.access_token_ttl_sec,
+            )
+            refresh_tok, _ = create_jwt(
+                {"sub": op["operatorId"], "deviceId": device["device_id"], "type": "refresh"},
+                self.server.config.jwt_secret,
+                self.server.config.refresh_token_ttl_sec,
+            )
+            expires_iso = datetime.fromtimestamp(exp, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self._send_json(
+                200,
+                {
+                    "accessToken": access_tok,
+                    "refreshToken": refresh_tok,
+                    "expiresAt": expires_iso,
+                    "operator": op,
+                },
+            )
+            return
+
+        # --- TSD Sync & Document actions ---
+        if path == "/api/v1/sync/events":
+            device, op = self._require_auth()
+            body = self._read_json()
+            events = body.get("events")
+            if not isinstance(events, list) or not events:
+                raise DomainError(400, "EMPTY_EVENTS", "Передайте непустой массив events")
+            res = self.server.store.push_scan_events(events, op["operatorId"], device["device_id"])
+            for doc in res["updatedDocuments"]:
+                self.server.broker.publish("document_updated", {"docId": doc["docId"], "version": doc["version"]})
+            self._send_json(200, res)
+            return
+
+        if path.startswith("/api/v1/docs/") and path.endswith("/join"):
+            parts = path.split("/")
+            if len(parts) == 6:
+                _, op = self._require_auth()
+                doc_id = unquote(parts[4])
+                doc = self.server.store.join_document(doc_id, op["operatorId"])
+                self.server.broker.publish("document_updated", {"docId": doc["docId"], "version": doc["version"]})
+                self._send_json(200, doc)
+                return
+
+        if path.startswith("/api/v1/docs/") and path.endswith("/complete"):
+            parts = path.split("/")
+            if len(parts) == 6:
+                _, op = self._require_auth()
+                doc_id = unquote(parts[4])
+                body = self._read_json()
+                res = self.server.store.complete_document(
+                    doc_id=doc_id,
+                    operator_id=op["operatorId"],
+                    accept_discrepancies=bool(body.get("acceptDiscrepancies", False)),
+                    force_with_stale_participants=bool(body.get("forceWithStaleParticipants", False)),
+                    stale_threshold_sec=int(body.get("staleThresholdSec", 120)),
+                    comment=str(body.get("comment", "")),
+                )
+                self.server.broker.publish("document_completed", {"docId": doc_id, "status": "COMPLETED"})
+                self._send_json(200, res)
+                return
+
+        # --- Admin API ---
+        if path == "/api/v1/admin/operators":
+            body = self._read_json()
+            op = self.server.store.create_operator(
+                display_name=str(body.get("displayName", "")),
+                role=str(body.get("role", "RECEIVER")),
+                badge_code=str(body.get("badgeCode", "")),
+                pin=str(body.get("pin", "")),
+                external_1c_id=body.get("external1cId"),
+            )
+            self.server.broker.publish("catalog_updated", {"entity": "operator"})
+            self._send_json(201, op)
+            return
+
+        if path == "/api/v1/admin/devices":
+            body = self._read_json()
+            dev = self.server.store.register_device(
+                serial_number=str(body.get("serialNumber", "")),
+                model=str(body.get("model", "Android TSD")),
+                warehouse_id=body.get("warehouseId"),
+                device_id=body.get("deviceId"),
+                device_token=body.get("deviceToken"),
+            )
+            self._send_json(201, dev)
+            return
+
+        if path == "/api/v1/admin/products":
+            body = self._read_json()
+            prod = self.server.store.upsert_product(
+                sku_id=str(body.get("skuId", "")),
+                article=str(body.get("article", "")),
+                name=str(body.get("name", "")),
+                base_unit=str(body.get("baseUnit", "шт")),
+                track_expiry=bool(body.get("trackExpiry", False)),
+                track_marking=bool(body.get("trackMarking", False)),
+                series_policy=str(body.get("seriesPolicy", "NONE")),
+                characteristics=body.get("characteristics") or [],
+                packages=body.get("packages") or [],
+                barcodes=body.get("barcodes") or [],
+            )
+            self.server.broker.publish("catalog_updated", {"entity": "product", "skuId": prod["skuId"]})
+            self._send_json(201, prod)
+            return
+
+        if path.startswith("/api/v1/admin/products/") and path.endswith("/characteristics"):
+            parts = path.split("/")
+            if len(parts) == 7:
+                sku_id = unquote(parts[5])
+                body = self._read_json()
+                prod = self.server.store.add_characteristic(
+                    sku_id=sku_id,
+                    name=str(body.get("name", "")),
+                    code=body.get("code"),
+                    characteristic_id=body.get("characteristicId"),
+                )
+                self.server.broker.publish("catalog_updated", {"entity": "characteristic", "skuId": sku_id})
+                self._send_json(201, prod)
+                return
+
+        if path.startswith("/api/v1/admin/products/") and path.endswith("/packages"):
+            parts = path.split("/")
+            if len(parts) == 7:
+                sku_id = unquote(parts[5])
+                body = self._read_json()
+                prod = self.server.store.add_package(
+                    sku_id=sku_id,
+                    name=str(body.get("name", "")),
+                    multiplier=float(body.get("multiplier", 1.0)),
+                    is_default=bool(body.get("isDefault", False)),
+                    package_id=body.get("packageId"),
+                )
+                self.server.broker.publish("catalog_updated", {"entity": "package", "skuId": sku_id})
+                self._send_json(201, prod)
+                return
+
+        if path.startswith("/api/v1/admin/products/") and path.endswith("/image"):
+            parts = path.split("/")
+            if len(parts) == 7:
+                sku_id = unquote(parts[5])
+                content_type = self.headers.get("Content-Type", "")
+                if "application/json" in content_type:
+                    body = self._read_json()
+                    b64 = str(body.get("imageBase64", ""))
+                    if "," in b64:
+                        b64 = b64.split(",", 1)[1]
+                    raw_img = base64.b64decode(b64)
+                else:
+                    raw_img = self._read_body()
+                if not raw_img:
+                    raise DomainError(400, "EMPTY_IMAGE", "Передайте изображение товара")
+                img_hash = self.server.media.save_product_image(sku_id, raw_img)
+                prod = self.server.store.update_product_image_hash(sku_id, img_hash)
+                self.server.broker.publish("catalog_updated", {"entity": "image", "skuId": sku_id})
+                self._send_json(200, prod)
+                return
+
+        if path == "/api/v1/admin/receiving/import":
+            body = self._read_json()
+            doc = self.server.store.import_receiving_document(body)
+            self.server.broker.publish("document_updated", {"docId": doc["docId"], "version": doc["version"]})
+            self._send_json(201, doc)
+            return
+
+        if path == "/api/v1/admin/receiving/import-csv":
+            body = self._read_json()
+            parsed_doc = parse_receiving_csv(
+                csv_text=str(body.get("csvText", "")),
+                doc_number=str(body.get("docNumber", "")),
+                counterparty_name=str(body.get("counterpartyName", "Импорт CSV")),
+                warehouse_id=str(body.get("warehouseId", self.server.config.default_warehouse_id)),
+                allow_unexpected_sku=bool(body.get("allowUnexpectedSku", True)),
+                allow_over_receipt=bool(body.get("allowOverReceipt", False)),
+            )
+            doc = self.server.store.import_receiving_document(parsed_doc)
+            self.server.broker.publish("document_updated", {"docId": doc["docId"], "version": doc["version"]})
+            self._send_json(201, doc)
+            return
+
+        self._send_json(404, {"code": "NOT_FOUND", "message": f"Маршрут не найден: {path}"})
+
+    def _route_patch(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        if path.startswith("/api/v1/admin/operators/"):
+            parts = path.split("/")
+            if len(parts) == 6:
+                op_id = unquote(parts[5])
+                body = self._read_json()
+                op = self.server.store.update_operator(op_id, body)
+                self.server.broker.publish("catalog_updated", {"entity": "operator"})
+                self._send_json(200, op)
+                return
+        self._send_json(404, {"code": "NOT_FOUND", "message": f"Маршрут не найден: {path}"})
+
+    def _handle_sse_stream(self) -> None:
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+
+        q = self.server.broker.subscribe()
+        try:
+            self.wfile.write(b"event: connected\ndata: {\"status\":\"ok\"}\n\n")
+            self.wfile.flush()
+            while True:
+                try:
+                    msg = q.get(timeout=15.0)
+                    self.wfile.write(msg.encode("utf-8"))
+                    self.wfile.flush()
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            self.server.broker.unsubscribe(q)

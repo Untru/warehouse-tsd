@@ -1,0 +1,31 @@
+{
+  "docNumber": "ПР-1С-2026-099",
+  "warehouseId": "MAIN-WH-01",
+  "counterpartyName": "ООО СтройКомплект (из 1С)",
+  "allowUnexpectedSku": true,
+  "allowOverReceipt": false,
+  "lines": [
+    {
+      "lineId": "1",
+      "skuId": "SKU-001",
+      "expectedCellId": "CELL-A01",
+      "plannedQty": 20
+    },
+    {
+      "lineId": "2",
+      "skuId": "SKU-002",
+      "expectedCellId": "CELL-B03",
+      "plannedQty": 4
+    },
+    {
+      "lineId": "3",
+      "skuId": "SKU-006",
+      "article": "ART-6001",
+      "name": "Рулетка измерительная 5м стальная",
+      "barcode": "4607006660003",
+      "baseUnit": "шт",
+      "expectedCellId": "CELL-C02",
+      "plannedQty": 10
+    }
+  ]
+}

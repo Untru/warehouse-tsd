@@ -1,0 +1,490 @@
+from __future__ import annotations
+
+import base64
+import io
+import json
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PIL import Image
+
+from bff.config import BffConfig
+from bff.security import offline_pin_digest, sha256_hex
+from bff.server import WarehouseBffServer
+
+
+class EndToEndReceivingTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        root = Path(self.tmpdir.name)
+        self.config = BffConfig(
+            host="127.0.0.1",
+            port=0,
+            db_path=root / "test_warehouse.db",
+            media_dir=root / "media",
+            static_dir=Path(__file__).resolve().parent.parent / "static",
+            default_device_token="TEST-DEV-TOKEN",
+            default_warehouse_id="MAIN-WH-01",
+        )
+        self.server = WarehouseBffServer(self.config, seed_demo=True)
+        self.port = self.server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)
+        self.tmpdir.cleanup()
+
+    def _req(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        token: str | None = None,
+        device_token: str | None = "TEST-DEV-TOKEN",
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, dict, bytes]:
+        hdrs = dict(headers or {})
+        if device_token is not None:
+            hdrs["X-Device-Token"] = device_token
+        if token is not None:
+            hdrs["Authorization"] = f"Bearer {token}"
+        data = None
+        if body is not None:
+            hdrs["Content-Type"] = "application/json"
+            data = json.dumps(body).encode("utf-8")
+
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=hdrs, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, dict(resp.headers), resp.read()
+        except urllib.error.HTTPError as err:
+            return err.code, dict(err.headers), err.read()
+
+    def _json(self, *args, **kwargs) -> tuple[int, dict]:
+        status, _, raw = self._req(*args, **kwargs)
+        return status, json.loads(raw.decode("utf-8")) if raw else {}
+
+    def test_01_ui_and_health_endpoints(self) -> None:
+        status, _, body = self._req("GET", "/health", device_token=None)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+
+        status_admin, _, admin_html = self._req("GET", "/admin", device_token=None)
+        self.assertEqual(status_admin, 200)
+        self.assertIn("Загрузить приёмку", admin_html.decode("utf-8"))
+
+        status_tsd, _, tsd_html = self._req("GET", "/tsd", device_token=None)
+        self.assertEqual(status_tsd, 200)
+        self.assertIn("Вход на смену", tsd_html.decode("utf-8"))
+
+    def test_02_create_users_login_refresh_and_block(self) -> None:
+        # 1. Заводим нового пользователя
+        st, op = self._json(
+            "POST",
+            "/api/v1/admin/operators",
+            {
+                "displayName": "Смирнова Анна",
+                "role": "RECEIVER",
+                "badgeCode": "EMP-77701",
+                "pin": "4321",
+                "external1cId": "1C-SMIRNOVA",
+            },
+        )
+        self.assertEqual(st, 201)
+        self.assertEqual(op["badgeCode"], "EMP-77701")
+
+        # Дубль бейджа запрещён
+        st_dup, _ = self._json(
+            "POST",
+            "/api/v1/admin/operators",
+            {"displayName": "Дубль", "role": "RECEIVER", "badgeCode": "EMP-77701", "pin": "1111"},
+        )
+        self.assertEqual(st_dup, 409)
+
+        # Неверный Device Token -> 401
+        st_bad_dev, _ = self._json(
+            "POST",
+            "/api/v1/auth/badge-login",
+            {"badgeCode": "EMP-77701", "pin": "4321", "deviceId": "TSD-X"},
+            device_token="WRONG-TOKEN",
+        )
+        self.assertEqual(st_bad_dev, 401)
+
+        # Неверный PIN -> 401
+        st_bad_pin, _ = self._json(
+            "POST",
+            "/api/v1/auth/badge-login",
+            {"badgeCode": "EMP-77701", "pin": "0000", "deviceId": "TSD-01"},
+        )
+        self.assertEqual(st_bad_pin, 401)
+
+        # Корректный вход -> JWT + refresh
+        st_ok, auth = self._json(
+            "POST",
+            "/api/v1/auth/badge-login",
+            {"badgeCode": "EMP-77701", "pin": "4321", "deviceId": "TSD-01"},
+        )
+        self.assertEqual(st_ok, 200)
+        self.assertTrue(auth["accessToken"])
+        self.assertEqual(auth["operator"]["external1cId"], "1C-SMIRNOVA")
+
+        # Refresh токена
+        st_ref, refreshed = self._json("POST", "/api/v1/auth/refresh", {"refreshToken": auth["refreshToken"]})
+        self.assertEqual(st_ref, 200)
+        self.assertTrue(refreshed["accessToken"])
+
+        # Блокировка пользователя мгновенно отзывает доступ
+        st_blk, _ = self._json("PATCH", f"/api/v1/admin/operators/{op['operatorId']}", {"active": False})
+        self.assertEqual(st_blk, 200)
+        st_after, _ = self._json("GET", "/api/v1/docs", token=refreshed["accessToken"])
+        self.assertEqual(st_after, 401)
+
+    def test_03_product_webp_image_upload_and_etag(self) -> None:
+        # Генерируем тестовый PNG 600x600 и загружаем на товар
+        img = Image.new("RGB", (600, 600), color=(40, 120, 210))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+        st, prod = self._json("POST", "/api/v1/admin/products/SKU-001/image", {"imageBase64": b64})
+        self.assertEqual(st, 200)
+        self.assertTrue(prod["imageHash"])
+
+        st_img, hdrs, webp_bytes = self._req("GET", "/api/v1/media/SKU-001/thumb.webp", device_token=None)
+        self.assertEqual(st_img, 200)
+        self.assertEqual(webp_bytes[:4], b"RIFF")
+        self.assertEqual(webp_bytes[8:12], b"WEBP")
+        etag = hdrs["ETag"]
+
+        # Повторный запрос с ETag -> 304 Not Modified
+        st_304, _, empty_body = self._req(
+            "GET",
+            "/api/v1/media/SKU-001/thumb.webp",
+            device_token=None,
+            headers={"If-None-Match": etag},
+        )
+        self.assertEqual(st_304, 304)
+        self.assertEqual(empty_body, b"")
+
+    def test_04_full_multiuser_receiving_csv_json_offline_gs1_and_commit(self) -> None:
+        # 1. Заводим двух новых кладовщиков
+        _, u1 = self._json(
+            "POST",
+            "/api/v1/admin/operators",
+            {"displayName": "Оператор Один", "role": "RECEIVER", "badgeCode": "EMP-90001", "pin": "1111", "external1cId": "1C-OP1"},
+        )
+        _, u2 = self._json(
+            "POST",
+            "/api/v1/admin/operators",
+            {"displayName": "Оператор Два", "role": "SHIFT_LEAD", "badgeCode": "EMP-90002", "pin": "2222", "external1cId": "1C-OP2"},
+        )
+        _, auth1 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-90001", "pin": "1111", "deviceId": "TSD-01"})
+        _, auth2 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-90002", "pin": "2222", "deviceId": "TSD-02"})
+        tok1, tok2 = auth1["accessToken"], auth2["accessToken"]
+
+        # 2. Загружаем приёмку через CSV
+        csv_text = (
+            "skuId;article;name;barcode;baseUnit;plannedQty;cellCode\n"
+            "SKU-CSV-1;ART-CSV-1;Кабель ВВГ 3х2.5;4607008880001;м;25;E-01-01\n"
+        )
+        st_csv, csv_doc = self._json(
+            "POST",
+            "/api/v1/admin/receiving/import-csv",
+            {"docNumber": "ПР-CSV-TEST", "counterpartyName": "ООО Кабель", "csvText": csv_text},
+        )
+        self.assertEqual(st_csv, 201)
+        self.assertEqual(len(csv_doc["lines"]), 1)
+
+        # 3. Загружаем приёмку через JSON (формат 1С) с новым товаром внутри
+        st_json, doc = self._json(
+            "POST",
+            "/api/v1/admin/receiving/import",
+            {
+                "docNumber": "ПР-E2E-100",
+                "counterpartyName": "ООО СтройКомплект",
+                "allowUnexpectedSku": True,
+                "allowOverReceipt": False,
+                "lines": [
+                    {"skuId": "SKU-001", "plannedQty": 20, "expectedCellId": "CELL-A01"},
+                    {"skuId": "SKU-002", "plannedQty": 2, "expectedCellId": "CELL-B03"},
+                    {
+                        "skuId": "SKU-NEW-9",
+                        "article": "ART-9009",
+                        "name": "Рулетка 5м",
+                        "barcode": "4607009990009",
+                        "baseUnit": "шт",
+                        "plannedQty": 5,
+                    },
+                ],
+            },
+        )
+        self.assertEqual(st_json, 201)
+        doc_id = doc["docId"]
+
+        # 4. Проверяем bootstrap (включая оффлайн-хеши новых операторов!)
+        st_boot, boot = self._json("GET", "/api/v1/sync/bootstrap?warehouseId=MAIN-WH-01", token=tok1)
+        self.assertEqual(st_boot, 200)
+        cursor1 = boot["cursor"]
+        op1_offline = next(o for o in boot["operators"] if o["operatorId"] == u1["operatorId"])
+        self.assertEqual(op1_offline["badgeSha256"], sha256_hex("EMP-90001"))
+        self.assertEqual(op1_offline["pinArgon2Hash"], offline_pin_digest("EMP-90001", "1111"))
+
+        # 5. Оба кладовщика подключаются к совместной приёмке
+        st_j1, _ = self._json("POST", f"/api/v1/docs/{doc_id}/join", {}, token=tok1)
+        st_j2, joined = self._json("POST", f"/api/v1/docs/{doc_id}/join", {}, token=tok2)
+        self.assertEqual(st_j1, 200)
+        self.assertEqual(st_j2, 200)
+        self.assertEqual(len(joined["activeOperators"]), 2)
+
+        # 6. Кладовщик 1 сканирует коробку SKU-001 (штрихкод 14607001234564 -> multiplier 10) через Broadcast
+        ev1_id = str(uuid.uuid4())
+        ev1 = {
+            "eventId": ev1_id,
+            "docId": doc_id,
+            "rawBarcode": "14607001234564",
+            "source": "BROADCAST_INTENT",
+        }
+        st_p1, p1 = self._json("POST", "/api/v1/sync/events", {"events": [ev1]}, token=tok1)
+        self.assertEqual(st_p1, 200)
+        self.assertEqual(p1["acks"][0]["status"], "ACCEPTED")
+
+        # Повторная отправка того же eventId (имитация обрыва Wi-Fi) -> DUPLICATE, количество не задваивается!
+        st_dup_ev, p1_dup = self._json("POST", "/api/v1/sync/events", {"events": [ev1]}, token=tok1)
+        self.assertEqual(st_dup_ev, 200)
+        self.assertEqual(p1_dup["acks"][0]["status"], "DUPLICATE")
+        sku1_line = next(l for l in p1_dup["updatedDocuments"][0]["lines"] if l["skuId"] == "SKU-001")
+        self.assertEqual(sku1_line["actualQty"], 10.0)
+
+        # 7. Кладовщик 2 в оффлайне добирает остаток:
+        #    - 10 шт SKU-001 через Keyboard Wedge (в сумме 10 + 10 = 20)
+        #    - 2 шт SKU-002 через GS1 DataMatrix «Честный ЗНАК»
+        #    - 7 шт SKU-NEW-9 через ручной ввод (перебор 7 > 5 -> CONFLICT_OVER_RECEIPT!)
+        gs = "\u001D"
+        batch_u2 = [
+            {"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": "4607001234567", "qtyDelta": 10.0, "source": "KEYBOARD_WEDGE"},
+            {"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": f"]d2010460700987654321SN001{gs}91EE06", "source": "BROADCAST_INTENT"},
+            {"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": f"]d2010460700987654321SN002{gs}91EE06", "source": "BROADCAST_INTENT"},
+            {"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": "ART-9009", "qtyDelta": 7.0, "source": "MANUAL_INPUT"},
+        ]
+        st_p2, p2 = self._json("POST", "/api/v1/sync/events", {"events": batch_u2}, token=tok2)
+        self.assertEqual(st_p2, 200)
+        self.assertEqual(
+            [a["status"] for a in p2["acks"]],
+            ["ACCEPTED", "ACCEPTED", "ACCEPTED", "CONFLICT_OVER_RECEIPT"],
+        )
+
+        # 8. Попытка закрыть документ с неразрешённым перебором -> 409
+        st_c_fail, c_fail = self._json("POST", f"/api/v1/docs/{doc_id}/complete", {"acceptDiscrepancies": False}, token=tok2)
+        self.assertEqual(st_c_fail, 409)
+        self.assertEqual(c_fail["code"], "DISCREPANCIES_REQUIRE_CONFIRMATION")
+
+        # 9. Корректируем перебор отрицательным событием (−2 шт) -> конфликт снимается!
+        st_fix, fix_res = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {"events": [{"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": "4607009990009", "qtyDelta": -2.0, "source": "MANUAL_INPUT"}]},
+            token=tok2,
+        )
+        self.assertEqual(st_fix, 200)
+        self.assertEqual(fix_res["acks"][0]["status"], "ACCEPTED")
+
+        # 10. Теперь строгое завершение проходит -> 200 OK + комит в 1С с обоими кладовщиками!
+        st_done, done = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_id}/complete",
+            {"acceptDiscrepancies": False, "comment": "Принято полностью двумя кладовщиками"},
+            token=tok2,
+        )
+        self.assertEqual(st_done, 200)
+        self.assertEqual(done["status"], "COMPLETED")
+        self.assertTrue(done["external1cDocRef"].startswith("1C-ПР-E2E-100"))
+        self.assertEqual(set(done["onecCommitPayload"]["participants"]), {"1C-OP1", "1C-OP2"})
+
+        # 11. Запоздавший оффлайн-скан после закрытия документа -> QUARANTINED_DOC_CLOSED (не потерян!)
+        st_late, late = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {"events": [{"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": "4607001234567", "source": "BROADCAST_INTENT"}]},
+            token=tok1,
+        )
+        self.assertEqual(st_late, 200)
+        self.assertEqual(late["acks"][0]["status"], "QUARANTINED_DOC_CLOSED")
+        self.assertEqual(late["updatedDocuments"][0]["quarantinedCount"], 1)
+
+        # 12. Проверяем дельта-синк с cursor1 -> вернул обновлённый документ
+        st_delta, delta = self._json("GET", f"/api/v1/sync/delta?warehouseId=MAIN-WH-01&sinceCursor={cursor1}", token=tok1)
+        self.assertEqual(st_delta, 200)
+        self.assertGreater(delta["cursor"], cursor1)
+        self.assertTrue(any(d["docId"] == doc_id and d["status"] == "COMPLETED" for d in delta["documents"]))
+
+    def test_05_characteristics_packages_series_duplicate_cis_pallets_and_stale_guard(self) -> None:
+        _, auth1 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})
+        _, auth2 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00002", "pin": "1234", "deviceId": "TSD-02"})
+        tok1, tok2 = auth1["accessToken"], auth2["accessToken"]
+        op2_id = auth2["operator"]["operatorId"]
+
+        # Загружаем приёмку с характеристиками одного SKU, товаром с политикой серий и маркируемым товаром
+        st_doc, doc = self._json(
+            "POST",
+            "/api/v1/admin/receiving/import",
+            {
+                "docNumber": "ПР-V2-001",
+                "counterpartyName": "ООО СложнаяНоменклатура",
+                "allowUnexpectedSku": True,
+                "allowOverReceipt": False,
+                "lines": [
+                    {"lineId": "L1", "skuId": "SKU-001", "characteristicId": "CHAR-M8-40", "plannedQty": 5},
+                    {"lineId": "L2", "skuId": "SKU-001", "characteristicId": "CHAR-M8-60", "plannedQty": 3},
+                    {"lineId": "L3", "skuId": "SKU-007", "plannedQty": 14},  # Клей: REQUIRED_BATCH_AND_EXPIRY
+                    {"lineId": "L4", "skuId": "SKU-002", "plannedQty": 1},   # Шуруповёрт: КИЗ
+                ],
+            },
+        )
+        self.assertEqual(st_doc, 201)
+        doc_id = doc["docId"]
+
+        # 1. Проверяем, что bootstrap отдаёт характеристики и упаковки
+        _, boot = self._json("GET", "/api/v1/sync/bootstrap?warehouseId=MAIN-WH-01", token=tok1)
+        self.assertTrue(any(c["characteristicId"] == "CHAR-M8-60" for c in boot["characteristics"]))
+        self.assertTrue(any(p["packageId"] == "PKG-GLUE-12" and p["multiplier"] == 12.0 for p in boot["packages"]))
+
+        # 2. Оба оператора входят в совместную приёмку
+        self._json("POST", f"/api/v1/docs/{doc_id}/join", {}, token=tok1)
+        self._json("POST", f"/api/v1/docs/{doc_id}/join", {}, token=tok2)
+
+        # 3. Характеристики: разные характеристики SKU-001 ложатся в разные строки и разные палеты
+        st_ch, ch_res = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {
+                "events": [
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "skuId": "SKU-001",
+                        "characteristicId": "CHAR-M8-40",
+                        "rawBarcode": "4607001234567",
+                        "qtyDelta": 5.0,
+                        "containerId": "PALLET-01",
+                        "source": "BROADCAST_INTENT",
+                    },
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607001234581",  # ШК привязан к CHAR-M8-60!
+                        "qtyDelta": 3.0,
+                        "containerId": "PALLET-02",
+                        "source": "BROADCAST_INTENT",
+                    },
+                ]
+            },
+            token=tok1,
+        )
+        self.assertEqual(st_ch, 200)
+        self.assertEqual([a["status"] for a in ch_res["acks"]], ["ACCEPTED", "ACCEPTED"])
+
+        # 4. Серии и упаковки: скан клея SKU-007 БЕЗ партии/срока отклоняется (SERIES_REQUIRED)
+        st_no_ser, no_ser = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {
+                "events": [
+                    {"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": "4607007770001", "source": "BROADCAST_INTENT"}
+                ]
+            },
+            token=tok1,
+        )
+        self.assertEqual(st_no_ser, 200)
+        self.assertEqual(no_ser["acks"][0]["status"], "REJECTED")
+        self.assertIn("SERIES_REQUIRED", no_ser["acks"][0]["message"])
+
+        # Принимаем 1 коробку (PKG-GLUE-12 -> x12) партии B1 + 2 тубы через GS1-128 партии B2
+        st_ser, ser_res = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {
+                "events": [
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "4607007770001",
+                        "packageId": "PKG-GLUE-12",
+                        "packageQty": 1.0,
+                        "batchNumber": "B-2026-11",
+                        "expiryDate": "2027-06-01",
+                        "containerId": "PALLET-01",
+                        "source": "MANUAL_INPUT",
+                    },
+                    {
+                        "eventId": str(uuid.uuid4()),
+                        "docId": doc_id,
+                        "rawBarcode": "]C101046070077700011727100110B-2026-12",
+                        "qtyDelta": 2.0,
+                        "containerId": "PALLET-02",
+                        "source": "BROADCAST_INTENT",
+                    },
+                ]
+            },
+            token=tok2,
+        )
+        self.assertEqual(st_ser, 200)
+        self.assertEqual([a["status"] for a in ser_res["acks"]], ["ACCEPTED", "ACCEPTED"])
+
+        # 5. Защита от дублей КИЗ («Честный ЗНАК») в оффлайне двумя операторами
+        gs = "\u001D"
+        same_cis_bc = f"]d2010460700987654321SAME-CIS-99{gs}91EE06"
+        _, cis1 = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {"events": [{"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": same_cis_bc, "source": "BROADCAST_INTENT"}]},
+            token=tok1,
+        )
+        _, cis2 = self._json(
+            "POST",
+            "/api/v1/sync/events",
+            {"events": [{"eventId": str(uuid.uuid4()), "docId": doc_id, "rawBarcode": same_cis_bc, "source": "BROADCAST_INTENT"}]},
+            token=tok2,
+        )
+        self.assertEqual(cis1["acks"][0]["status"], "ACCEPTED")
+        self.assertEqual(cis2["acks"][0]["status"], "DUPLICATE_CIS")
+
+        # 6. Имитируем, что Оператор 2 ушёл в оффлайн 10 минут назад -> попытка закрытия выдаёт 409 STALE_PARTICIPANTS_WARNING
+        self.server.store.touch_operator_presence(op2_id, doc_id=doc_id, timestamp_iso="2020-01-01T00:00:00Z")
+        st_stale, stale_err = self._json("POST", f"/api/v1/docs/{doc_id}/complete", {}, token=tok1)
+        self.assertEqual(st_stale, 409)
+        self.assertEqual(stale_err["code"], "STALE_PARTICIPANTS_WARNING")
+        self.assertEqual(stale_err["details"]["staleParticipants"][0]["operatorId"], op2_id)
+
+        # 7. Принудительное закрытие старшим смены проходит и пишет серии, упаковки, характеристики и палеты в 1С-комит!
+        st_ok, done = self._json(
+            "POST",
+            f"/api/v1/docs/{doc_id}/complete",
+            {"forceWithStaleParticipants": True, "comment": "Оператор 2 подтвердил отсутствие хвостов"},
+            token=tok1,
+        )
+        self.assertEqual(st_ok, 200)
+        commit_lines = done["onecCommitPayload"]["lines"]
+        glue_line = next(l for l in commit_lines if l["skuId"] == "SKU-007")
+        self.assertEqual(glue_line["actualQty"], 14.0)
+        self.assertEqual(len(glue_line["seriesBreakdown"]), 2)
+        self.assertEqual(glue_line["containerBreakdown"], {"PALLET-01": 12.0, "PALLET-02": 2.0})
+        self.assertEqual(glue_line["packageBreakdown"][0]["packageId"], "PKG-GLUE-12")
+        drill_line = next(l for l in commit_lines if l["skuId"] == "SKU-002")
+        self.assertEqual(drill_line["actualQty"], 1.0)
+        self.assertEqual(drill_line["markingCodes"], ["SAME-CIS-99"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
