@@ -1,9 +1,14 @@
 package com.warehouse.tsd
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +62,7 @@ import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.DocumentLineWithProduct
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.ScannerInputMode
+import com.warehouse.tsd.feature.receiving.CameraScannerOverlay
 import com.warehouse.tsd.feature.receiving.LastScanBanner
 import com.warehouse.tsd.feature.receiving.ReceivingUiState
 import com.warehouse.tsd.feature.receiving.ReceivingViewModel
@@ -96,14 +102,42 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
+                var showCameraScanner by remember { mutableStateOf(false) }
+                val cameraPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) {
+                        showCameraScanner = true
+                    }
+                }
+                val openCamera: () -> Unit = {
+                    val granted = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        showCameraScanner = true
+                    } else {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                }
+
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    when {
+                    if (showCameraScanner) {
+                        CameraScannerOverlay(
+                            onBarcodeScanned = { raw, sym ->
+                                viewModel.submitCameraBarcode(raw, sym)
+                            },
+                            onClose = { showCameraScanner = false },
+                        )
+                    } else when {
                         state.session == null -> BadgeLoginScreen(
                             config = state.mdmConfig,
                             scannedBadge = state.scannedBadge,
                             loginError = state.loginError,
                             isBusy = state.isBusy,
                             onLogin = viewModel::loginByBadge,
+                            onOpenCamera = openCamera,
                             onSaveSettings = viewModel::updateServerSettings,
                             onInputFocusChanged = viewModel::setManualInputFocused,
                         )
@@ -122,6 +156,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onBack = viewModel::closeDocumentScreen,
                             onSync = viewModel::syncNow,
+                            onOpenCamera = openCamera,
                             onContainerChanged = viewModel::setActiveContainerId,
                             onManualBarcodeSubmit = viewModel::submitManualBarcode,
                             onInputFocusChanged = viewModel::setManualInputFocused,
@@ -184,6 +219,7 @@ private fun BadgeLoginScreen(
     loginError: String?,
     isBusy: Boolean,
     onLogin: (badge: String, pin: String) -> Unit,
+    onOpenCamera: () -> Unit,
     onSaveSettings: (url: String, token: String, mode: ScannerInputMode) -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
 ) {
@@ -237,14 +273,25 @@ private fun BadgeLoginScreen(
             Text(loginError, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = { onLogin(badge, pin) },
-            enabled = !isBusy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(if (isBusy) "Подключение..." else "Начать смену")
+            Button(
+                onClick = { onLogin(badge, pin) },
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(56.dp),
+            ) {
+                Text(if (isBusy) "Подключение..." else "Начать смену")
+            }
+            OutlinedButton(
+                onClick = onOpenCamera,
+                modifier = Modifier.height(56.dp),
+            ) {
+                Text("Камера")
+            }
         }
         Spacer(Modifier.height(12.dp))
         if (!config.isManagedByMdm) {
@@ -454,6 +501,7 @@ private fun ReceivingScreen(
     state: ReceivingUiState,
     onBack: () -> Unit,
     onSync: () -> Unit,
+    onOpenCamera: () -> Unit,
     onContainerChanged: (String) -> Unit,
     onManualBarcodeSubmit: (String, Double?) -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
@@ -667,6 +715,13 @@ private fun ReceivingScreen(
                         .weight(1f)
                         .onFocusChanged { onInputFocusChanged(it.isFocused) },
                 )
+                Spacer(Modifier.width(6.dp))
+                OutlinedButton(
+                    onClick = onOpenCamera,
+                    modifier = Modifier.height(54.dp),
+                ) {
+                    Text("Камера")
+                }
                 Spacer(Modifier.width(6.dp))
                 OutlinedButton(
                     onClick = onPrintPalletZpl,

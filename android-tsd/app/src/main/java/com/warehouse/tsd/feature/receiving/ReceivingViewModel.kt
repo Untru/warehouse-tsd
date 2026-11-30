@@ -494,6 +494,11 @@ class ReceivingViewModel(
         scanRouter.submitManualInput(rawBarcode)
     }
 
+    fun submitCameraBarcode(rawBarcode: String, symbology: String?) {
+        recordUserActivity()
+        scanRouter.submitCameraScan(rawBarcode, symbology)
+    }
+
     fun setManualInputFocused(focused: Boolean) {
         scanRouter.setManualInputFocused(focused)
     }

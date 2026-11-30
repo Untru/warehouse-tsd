@@ -214,6 +214,31 @@ class BffRequestHandler(BaseHTTPRequestHandler):
         if path == "/tsd":
             self._serve_static_html("tsd.html")
             return
+        if parsed.path == "/concepts":
+            self.send_response(302)
+            self.send_header("Location", "/concepts/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path == "/concepts" or path.startswith("/concepts/"):
+            concepts_dir = self.server.config.static_dir.parent.parent / "ui-concepts"
+            rel = path[len("/concepts"):].lstrip("/") or "index.html"
+            target = (concepts_dir / rel).resolve()
+            if not str(target).startswith(str(concepts_dir.resolve())) or not target.is_file():
+                self._send_json(404, {"code": "NOT_FOUND", "message": "Концепт не найден"})
+                return
+            ext = target.suffix.lower()
+            ctype = {
+                ".html": "text/html; charset=utf-8",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".png": "image/png",
+                ".webp": "image/webp",
+                ".css": "text/css; charset=utf-8",
+                ".js": "application/javascript; charset=utf-8",
+            }.get(ext, "application/octet-stream")
+            self._send_bytes(200, target.read_bytes(), ctype, {"Cache-Control": "public, max-age=3600"})
+            return
         if path == "/health":
             self._send_json(200, {"status": "ok", "warehouseId": self.server.config.default_warehouse_id})
             return

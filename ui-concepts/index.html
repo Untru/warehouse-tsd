@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Warehouse TSD — 10 UI-концепций экрана приёмки товаров</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #263449;
+      --ink: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --ok: #10b981;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 42%);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 17, 32, 0.85);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    header h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+    header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s ease;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill-btn:hover { border-color: var(--accent); background: #172554; }
+    .pill-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .pill-btn.compare-ready { background: var(--ok); border-color: var(--ok); color: #052e16; }
+
+    main { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 22px;
+      align-items: center;
+    }
+    .filters .count {
+      margin-left: auto;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 22px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+    }
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: #475569;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, .45);
+    }
+    .card.selected-compare {
+      border-color: var(--ok);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, .35);
+    }
+    .phone-stage {
+      background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+      padding: 18px 18px 14px;
+      display: flex;
+      justify-content: center;
+      position: relative;
+      cursor: zoom-in;
+    }
+    .phone-frame {
+      width: 230px;
+      aspect-ratio: 9 / 16;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 5px solid #020617;
+      box-shadow: 0 16px 32px rgba(0, 0, 0, .55);
+      background: #020617;
+    }
+    .phone-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .num-badge {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      background: rgba(15, 23, 42, .88);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .fav-btn {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      background: rgba(15, 23, 42, .85);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 16px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .fav-btn.is-fav { color: #fbbf24; border-color: #fbbf24; background: rgba(120, 53, 15, .45); }
+
+    .card-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    .card-title { margin: 0; font-size: 16px; font-weight: 700; }
+    .card-sub { font-size: 12px; color: #60a5fa; font-weight: 600; }
+    .card-desc { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.48; }
+    .pros { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+    .tag {
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+    }
+    .card-actions {
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px 16px;
+      border-top: 1px solid rgba(38, 52, 73, .6);
+    }
+    .card-actions button {
+      flex: 1;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .card-actions button:hover { border-color: var(--accent); }
+    .card-actions button.primary { background: var(--accent); border-color: var(--accent); }
+    .card-actions button.comparing { background: var(--ok); border-color: var(--ok); color: #052e16; }
+
+    /* Lightbox & Compare Modal */
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(2, 6, 23, .92);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal.open { display: flex; }
+    .lightbox-box {
+      max-width: 1080px;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      display: grid;
+      grid-template-columns: minmax(280px, 420px) 1fr;
+      overflow: hidden;
+      max-height: 92vh;
+    }
+    @media (max-width: 820px) {
+      .lightbox-box { grid-template-columns: 1fr; overflow-y: auto; }
+    }
+    .lb-media {
+      background: #020617;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .lb-media img {
+      max-height: 82vh;
+      max-width: 100%;
+      border-radius: 18px;
+      box-shadow: 0 20px 50px rgba(0,0,0,.6);
+    }
+    .lb-info {
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    .lb-info h2 { margin: 0; font-size: 22px; }
+    .lb-info ul { margin: 0; padding-left: 18px; color: #cbd5e1; font-size: 14px; line-height: 1.6; }
+    .note-area {
+      width: 100%;
+      min-height: 84px;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font: inherit;
+      font-size: 13px;
+      resize: vertical;
+    }
+
+    .compare-box {
+      max-width: 1200px;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px;
+      max-height: 94vh;
+      overflow-y: auto;
+    }
+    .compare-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-top: 16px;
+    }
+    @media (max-width: 780px) { .compare-cols { grid-template-columns: 1fr; } }
+    .compare-col {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      text-align: center;
+    }
+    .compare-col img {
+      max-height: 62vh;
+      max-width: 100%;
+      border-radius: 16px;
+      border: 4px solid #020617;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Warehouse TSD — 10 UI-концепций экрана приёмки</h1>
+    <p>Интерактивная витрина референсов: кликните по макету для увеличения, выберите 2 варианта для сравнения бок-о-бок или отметьте избранные ★</p>
+  </div>
+  <div class="toolbar">
+    <button class="pill-btn" id="btn-compare" onclick="openCompare()">Сравнить (0/2)</button>
+    <a class="pill-btn" href="/admin" target="_blank">Админка BFF ↗</a>
+    <a class="pill-btn" href="/tsd" target="_blank">Текущий Web-ТСД ↗</a>
+  </div>
+</header>
+
+<main>
+  <div class="filters">
+    <button class="pill-btn active" data-filter="all" onclick="setFilter('all', this)">Все (10)</button>
+    <button class="pill-btn" data-filter="speed" onclick="setFilter('speed', this)">Скорость и перчатки</button>
+    <button class="pill-btn" data-filter="visual" onclick="setFilter('visual', this)">Фото и камера</button>
+    <button class="pill-btn" data-filter="pro" onclick="setFilter('pro', this)">Сложный учёт (WMS / ЧЗ / Команда)</button>
+    <button class="pill-btn" data-filter="fav" onclick="setFilter('fav', this)">★ Избранное (<span id="fav-count">0</span>)</button>
+    <span class="count" id="visible-count">Показано: 10 концепций</span>
+  </div>
+
+  <div class="grid" id="gallery"></div>
+</main>
+
+<!-- Lightbox -->
+<div class="modal" id="lightbox" onclick="if(event.target===this) closeLightbox()">
+  <div class="lightbox-box">
+    <div class="lb-media"><img id="lb-img" src="" alt="" /></div>
+    <div class="lb-info">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span class="card-sub" id="lb-num"></span>
+        <button class="pill-btn" onclick="closeLightbox()">✕ Закрыть (Esc)</button>
+      </div>
+      <h2 id="lb-title"></h2>
+      <p class="card-desc" id="lb-desc" style="font-size:14px"></p>
+      <div>
+        <div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px">ГДЕ ЛУЧШЕ ВСЕГО ПОДХОДИТ:</div>
+        <ul id="lb-bullets"></ul>
+      </div>
+      <div>
+        <div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px">ВАШИ ЗАМЕТКИ ПО КОНЦЕПЦИИ (сохраняются в браузере):</div>
+        <textarea class="note-area" id="lb-note" placeholder="Например: нравится прогресс-бар и размер шрифта, но кнопку Завершить перенести вниз..."></textarea>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:auto">
+        <button class="pill-btn" onclick="stepLightbox(-1)">← Предыдущий</button>
+        <button class="pill-btn" onclick="stepLightbox(1)">Следующий →</button>
+        <button class="pill-btn active" style="margin-left:auto" id="lb-fav-btn" onclick="toggleFavCurrent()">★ В избранное</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Compare Modal -->
+<div class="modal" id="compare-modal" onclick="if(event.target===this) closeCompare()">
+  <div class="compare-box">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="margin:0;font-size:20px">Сравнение двух концепций бок-о-бок</h2>
+      <div style="display:flex;gap:8px">
+        <button class="pill-btn" onclick="clearCompare()">Сбросить выбор</button>
+        <button class="pill-btn active" onclick="closeCompare()">✕ Закрыть</button>
+      </div>
+    </div>
+    <div class="compare-cols" id="compare-cols"></div>
+  </div>
+</div>
+
+<script>
+const CONCEPTS = [
+  {
+    id: 1,
+    img: 'images/concept-01.jpg',
+    title: 'Industrial Dark High-Contrast',
+    subtitle: 'Тёмная тема для плохо освещённых зон',
+    category: 'speed',
+    desc: 'Высококонтрастный тёмный интерфейс: не слепит в полутёмном складе/фуре, экономит заряд OLED-экрана, выделяет последний скан и прогресс неоново-изумрудным.',
+    tags: ['Тёмная тема', 'Экономия батареи', 'Крупные цифры'],
+    bullets: [
+      'Идеален для рамп, холодных складов и ночных смен',
+      'Мгновенно считывается статус ONLINE / Outbox и факт/план (18 / 20)',
+      'Минимум визуального шума — взгляд сразу падает на последний принятый товар'
+    ]
+  },
+  {
+    id: 2,
+    img: 'images/concept-02.jpg',
+    title: 'Glove-First Big-Tiles',
+    subtitle: 'Крупные плитки для работы в толстых перчатках',
+    category: 'speed',
+    desc: 'Гигантские тактильные кнопки (-1 / +1 / +10), минимум мелкого текста и крупная карточка активного товара — невозможно промахнуться даже в зимних перчатках.',
+    tags: ['В перчатках', 'Крупный степпер', 'Светлая тема'],
+    bullets: [
+      'Спроектирован для холодных и строительных складов (толстые перчатки)',
+      'Быстрая корректировка коробами (+10) и штуками (+1 / -1) в одно касание',
+      'Яркие цветовые чипы статусов: DONE (зелёный) и OVER-RECEIPT (янтарный)'
+    ]
+  },
+  {
+    id: 3,
+    img: 'images/concept-03.jpg',
+    title: 'Photo-Centric Split View',
+    subtitle: 'Акцент на визуальную сверку по фото товара',
+    category: 'visual',
+    desc: 'Верхние 45% экрана занимает крупное студийное фото товара, характеристика (цвет/литраж), упаковка и целевая ячейка; ниже — компактная очередь оставшихся позиций.',
+    tags: ['Крупное фото', 'Характеристики', 'Новые кладовщики'],
+    bullets: [
+      'Снижает пересорт на 70–80%, когда товары похожи по названию, но различаются внешне',
+      'Отлично подходит для быстрой адаптации новичков и складов запчастей/стройматериалов',
+      'Явно подсвечивает характеристики (White 10L) и коэффициент упаковки (Box ×12)'
+    ]
+  },
+  {
+    id: 4,
+    img: 'images/concept-04.jpg',
+    title: 'Ultra-Compact High-Density WMS Table',
+    subtitle: 'Плотная таблица для опытных кладовщиков',
+    category: 'pro',
+    desc: 'Утилитарный табличный стиль в духе классических WMS/1С-терминалов: одновременно на экране 8–10 строк с артикулами, ячейками, фактом/планом и цветовыми точками.',
+    tags: ['Максимум строк', '1С / WMS стиль', 'Опытные операторы'],
+    bullets: [
+      'Минимум прокрутки на больших накладных по 50–200 позиций',
+      'Чёткая колоночная сетка: Артикул, Ячейка, Факт/План, Статус',
+      'Закреплённая шапка с номером накладной и активной палетой PALLET-01'
+    ]
+  },
+  {
+    id: 5,
+    img: 'images/concept-05.jpg',
+    title: 'One-Handed Bottom-Sheet Ergonomics',
+    subtitle: 'Управление одной рукой (зона большого пальца)',
+    category: 'speed',
+    desc: 'Верхняя половина экрана — только чтение списка, а все интерактивные элементы (палета, +/-, камера, свайп завершения) вынесены в нижнюю шторку под большой палец.',
+    tags: ['Одна рука', 'Bottom Sheet', 'Свайп завершения'],
+    bullets: [
+      'Кладовщик держит ТСД одной рукой, а второй перекладывает коробки',
+      'Свайп-слайдер завершения защищает от случайного закрытия накладной',
+      'Чистая скандинавская типографика без перегрузки экрана'
+    ]
+  },
+  {
+    id: 6,
+    img: 'images/concept-06.jpg',
+    title: 'Camera-First Live AR Overlay',
+    subtitle: 'Встроенная камера с AR-подсветкой штрихкода',
+    category: 'visual',
+    desc: 'Верхняя половина экрана — живой видоискатель камеры с AR-рамкой, фонариком и мгновенным тегом «+1 Box ×12», нижняя — карточка подтверждения и прогресс.',
+    tags: ['AR-камера', 'Без лазера', 'Смартфоны / BYOD'],
+    bullets: [
+      'Идеально, если на складе используют обычные Android-смартфоны или сломан лазерный сканер',
+      'Не нужно переключаться между экраном камеры и списком накладной',
+      'Мгновенная визуальная обратная связь прямо поверх коробки'
+    ]
+  },
+  {
+    id: 7,
+    img: 'images/concept-07.jpg',
+    title: 'Multi-User Live Collaboration',
+    subtitle: 'Фокус на совместную приёмку несколькими людьми',
+    category: 'pro',
+    desc: 'Показывает живые аватарки коллег (LIVE SSE), многоцветные полосы прогресса с вкладом каждого кладовщика и переключение палет (PALLET-01 / PALLET-02).',
+    tags: ['Совместная приёмка', 'Live SSE', 'Палеты'],
+    bullets: [
+      'Незаменим при разгрузке больших фур бригадой из 2–5 человек',
+      'Сразу видно, какую часть строки уже принял напарник (синий = Иванов, фиолетовый = Петров)',
+      'Явный индикатор оффлайн-синхронизации (OFFLINE SYNC • OK)'
+    ]
+  },
+  {
+    id: 8,
+    img: 'images/concept-08.jpg',
+    title: 'Series, Expiry & Honest Sign Compliance',
+    subtitle: 'Фарма, продукты, партии и «Честный ЗНАК»',
+    category: 'pro',
+    desc: 'Специализированный экран для строгого учёта серий и маркировки: светофор остаточного срока годности (>180д зелёный / <30д янтарный), переключатель партий и счётчик КИЗ.',
+    tags: ['Серии и сроки', 'Честный ЗНАК', 'FEFO светофор'],
+    bullets: [
+      'Спроектирован для товаров с обязательными сроками годности, партиями и DataMatrix КИЗ',
+      'Светофор срока годности мгновенно предупреждает о «короткой» партии',
+      'Бейджи аудита (FEFO Active, 14/14 CIS verified) снижают риск штрафов'
+    ]
+  },
+  {
+    id: 9,
+    img: 'images/concept-09.jpg',
+    title: 'Speed-Scan Blind Feedback Minimalist',
+    subtitle: 'Сверхбыстрый «слепой» режим с экраном-светофором',
+    category: 'speed',
+    desc: '65% экрана — гигантский цветовой индикатор результата скана (зелёный ОК / жёлтый излишек / красный ошибка), который считывается боковым зрением с расстояния вытянутой руки.',
+    tags: ['Слепой скан', 'Боковое зрение', 'Минимализм'],
+    bullets: [
+      'Максимальная скорость потокового сканирования на конвейере/палете',
+      'Оператор не вчитывается в экран — цвет и огромные цифры видны периферийным зрением',
+      'Кнопка быстрого отката «Undo -1» всегда под рукой'
+    ]
+  },
+  {
+    id: 10,
+    img: 'images/concept-10.jpg',
+    title: 'Modern Material 3 Soft Enterprise',
+    subtitle: 'Флагманский Material You с фильтрами и кольцом прогресса',
+    category: 'visual',
+    desc: 'Современный Material 3: радиальное кольцо прогресса накладной (78%), вкладки-фильтры «Осталось / Принято / Конфликты», мягкие карточки и FAB-кнопки камеры и ZPL.',
+    tags: ['Material 3', 'Табы-фильтры', 'Кольцо прогресса'],
+    bullets: [
+      'Привычная эргономика современных Android-приложений с нулевым порогом входа',
+      'Удобная фильтрация: в один клик видны только оставшиеся строки или конфликты',
+      'Плавающие кнопки быстрого доступа к камере и печати ZPL-этикеток'
+    ]
+  }
+];
+
+const LS_FAV = 'tsd_ui_concepts_fav_v1';
+const LS_NOTES = 'tsd_ui_concepts_notes_v1';
+let favs = new Set(JSON.parse(localStorage.getItem(LS_FAV) || '[]'));
+let notes = JSON.parse(localStorage.getItem(LS_NOTES) || '{}');
+let compareIds = [];
+let currentFilter = 'all';
+let lbIndex = 0;
+
+function saveMeta() {
+  localStorage.setItem(LS_FAV, JSON.stringify([...favs]));
+  localStorage.setItem(LS_NOTES, JSON.stringify(notes));
+}
+
+function setFilter(f, btn) {
+  currentFilter = f;
+  document.querySelectorAll('.filters .pill-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+
+function toggleFav(id, ev) {
+  if (ev) ev.stopPropagation();
+  if (favs.has(id)) favs.delete(id);
+  else favs.add(id);
+  saveMeta();
+  render();
+  if (document.getElementById('lightbox').classList.contains('open')) updateLbFavBtn();
+}
+
+function toggleCompare(id) {
+  const idx = compareIds.indexOf(id);
+  if (idx >= 0) {
+    compareIds.splice(idx, 1);
+  } else {
+    if (compareIds.length >= 2) compareIds.shift();
+    compareIds.push(id);
+  }
+  updateCompareBtn();
+  render();
+}
+
+function updateCompareBtn() {
+  const btn = document.getElementById('btn-compare');
+  btn.textContent = `Сравнить (${compareIds.length}/2)`;
+  btn.classList.toggle('compare-ready', compareIds.length === 2);
+}
+
+function openCompare() {
+  if (compareIds.length < 2) {
+    alert('Выберите 2 концепции кнопкой «В сравнение», чтобы сравнить их бок-о-бок.');
+    return;
+  }
+  const cols = document.getElementById('compare-cols');
+  cols.innerHTML = compareIds.map(id => {
+    const c = CONCEPTS.find(x => x.id === id);
+    return `<div class="compare-col">
+      <div class="card-sub">Концепция #${String(c.id).padStart(2, '0')} • ${c.subtitle}</div>
+      <h3 style="margin:6px 0 12px">${c.title}</h3>
+      <img src="${c.img}" alt="${c.title}" />
+      <p class="card-desc" style="margin-top:12px;text-align:left">${c.desc}</p>
+      <div class="pros" style="justify-content:center">${c.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+  document.getElementById('compare-modal').classList.add('open');
+}
+
+function closeCompare() {
+  document.getElementById('compare-modal').classList.remove('open');
+}
+
+function clearCompare() {
+  compareIds = [];
+  updateCompareBtn();
+  closeCompare();
+  render();
+}
+
+function openLightbox(id) {
+  lbIndex = CONCEPTS.findIndex(c => c.id === id);
+  showLightboxItem();
+  document.getElementById('lightbox').classList.add('open');
+}
+
+function showLightboxItem() {
+  const c = CONCEPTS[lbIndex];
+  document.getElementById('lb-img').src = c.img;
+  document.getElementById('lb-num').textContent = `Концепция #${String(c.id).padStart(2, '0')} из ${CONCEPTS.length} • ${c.subtitle}`;
+  document.getElementById('lb-title').textContent = c.title;
+  document.getElementById('lb-desc').textContent = c.desc;
+  document.getElementById('lb-bullets').innerHTML = c.bullets.map(b => `<li>${b}</li>`).join('');
+  const noteEl = document.getElementById('lb-note');
+  noteEl.value = notes[c.id] || '';
+  noteEl.oninput = () => { notes[c.id] = noteEl.value; saveMeta(); };
+  updateLbFavBtn();
+}
+
+function updateLbFavBtn() {
+  const c = CONCEPTS[lbIndex];
+  const btn = document.getElementById('lb-fav-btn');
+  btn.textContent = favs.has(c.id) ? '★ В избранном' : '☆ В избранное';
+}
+
+function toggleFavCurrent() {
+  toggleFav(CONCEPTS[lbIndex].id);
+}
+
+function stepLightbox(dir) {
+  lbIndex = (lbIndex + dir + CONCEPTS.length) % CONCEPTS.length;
+  showLightboxItem();
+}
+
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!document.getElementById('lightbox').classList.contains('open')) return;
+  if (e.key === 'Escape') closeLightbox();
+  if (e.key === 'ArrowRight') stepLightbox(1);
+  if (e.key === 'ArrowLeft') stepLightbox(-1);
+});
+
+function render() {
+  document.getElementById('fav-count').textContent = favs.size;
+  const filtered = CONCEPTS.filter(c => {
+    if (currentFilter === 'all') return true;
+    if (currentFilter === 'fav') return favs.has(c.id);
+    return c.category === currentFilter;
+  });
+  document.getElementById('visible-count').textContent = `Показано: ${filtered.length} из ${CONCEPTS.length}`;
+
+  const grid = document.getElementById('gallery');
+  if (!filtered.length) {
+    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:#94a3b8;padding:48px">В избранном пока нет концепций. Нажмите ★ на понравившихся вариантах.</div>';
+    return;
+  }
+
+  grid.innerHTML = filtered.map(c => {
+    const isFav = favs.has(c.id);
+    const isCmp = compareIds.includes(c.id);
+    return `<article class="card ${isCmp ? 'selected-compare' : ''}">
+      <div class="phone-stage" onclick="openLightbox(${c.id})">
+        <span class="num-badge">#${String(c.id).padStart(2, '0')}</span>
+        <button class="fav-btn ${isFav ? 'is-fav' : ''}" onclick="toggleFav(${c.id}, event)" title="В избранное">${isFav ? '★' : '☆'}</button>
+        <div class="phone-frame">
+          <img src="${c.img}" alt="${c.title}" loading="lazy" />
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="card-sub">${c.subtitle}</div>
+        <h3 class="card-title">${c.title}</h3>
+        <p class="card-desc">${c.desc}</p>
+        <div class="pros">${c.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>
+      </div>
+      <div class="card-actions">
+        <button class="primary" onclick="openLightbox(${c.id})">Открыть крупно</button>
+        <button class="${isCmp ? 'comparing' : ''}" onclick="toggleCompare(${c.id})">${isCmp ? '✓ В сравнении' : 'Сравнить'}</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+render();
+updateCompareBtn();
+</script>
+</body>
+</html>
