@@ -97,6 +97,7 @@ import com.warehouse.tsd.ui.components.DarkBottomMenuSheet
 import com.warehouse.tsd.ui.components.DarkIndustrialDock
 import com.warehouse.tsd.ui.components.DockAction
 import com.warehouse.tsd.ui.components.DockIcon
+import com.warehouse.tsd.ui.components.MinimalVectorIcon
 import com.warehouse.tsd.ui.components.SheetMenuItem
 import kotlinx.coroutines.launch
 
@@ -428,24 +429,26 @@ private fun BadgeLoginScreen(
             .fillMaxSize()
             .background(Color(0xFFF8FAFC))
     ) {
-        // Тёмная шапка, чтобы системные часы/батарея были чётко видны и на 4" экране ТСД
-        Column(
+        // Компактная тёмная шапка в едином стиле со всеми экранами приложения
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.primaryContainer)
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Склад ТСД v${BuildConfig.VERSION_NAME} — Вход",
+                "Склад ТСД · Вход",
                 color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                "Отсканируйте бейдж (Urovo/Zebra/HID) или введите вручную",
-                color = Color(0xFFCBD5E1),
-                style = MaterialTheme.typography.bodySmall,
+                "v${BuildConfig.VERSION_NAME}",
+                color = Color(0xFF94A3B8),
+                style = MaterialTheme.typography.labelSmall,
             )
         }
 
@@ -496,25 +499,49 @@ private fun BadgeLoginScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(loginError, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
                     onClick = { onLogin(badge, pin) },
                     enabled = !isBusy,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF0F172A),
+                        contentColor = Color.White,
+                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .height(46.dp),
                 ) {
-                    Text(if (isBusy) "Подключение..." else "Начать смену")
+                    MinimalVectorIcon(
+                        icon = DockIcon.CHECK,
+                        color = Color(0xFF10B981),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (isBusy) "Подключение..." else "Начать смену",
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
-                OutlinedButton(
+                Surface(
                     onClick = onOpenCamera,
-                    modifier = Modifier.height(52.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                    modifier = Modifier.size(46.dp),
                 ) {
-                    Text("Камера")
+                    Box(contentAlignment = Alignment.Center) {
+                        MinimalVectorIcon(
+                            icon = DockIcon.CAMERA,
+                            color = Color(0xFF0F172A),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -620,23 +647,31 @@ private fun BadgeLoginScreen(
                             onSaveSettings(serverUrl, devToken, inputMode, intentAction, dataExtra)
                             showSettings = false
                         },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0F172A),
+                            contentColor = Color.White,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
+                            .height(44.dp),
                     ) {
-                        Text("Сохранить настройки")
+                        Text("Сохранить настройки", fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = onCheckOta,
                         enabled = !otaState.isChecking && otaState.downloadProgress == null,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp),
+                            .height(44.dp),
                     ) {
                         Text(
                             if (otaState.isChecking) "Проверка..."
-                            else "Проверить обновление (v${BuildConfig.VERSION_NAME})"
+                            else "Проверить обновление (v${BuildConfig.VERSION_NAME})",
+                            color = Color(0xFF0F172A),
                         )
                     }
                 }
