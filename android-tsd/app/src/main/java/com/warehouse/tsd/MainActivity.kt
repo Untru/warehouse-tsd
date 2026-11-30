@@ -20,20 +20,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +60,7 @@ import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.feature.receiving.SeriesOverride
 import java.time.LocalDate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -273,112 +280,146 @@ private fun BadgeLoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.Center,
+            .background(Color(0xFFF8FAFC))
     ) {
-        Text("Вход на смену (ТСД)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Отсканируйте бейдж (Broadcast / HID) или введите вручную:",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(Modifier.height(14.dp))
-        OutlinedTextField(
-            value = badge,
-            onValueChange = { badge = it },
-            label = { Text("Код бейджа") },
-            singleLine = true,
+        // Тёмная шапка, чтобы системные часы/батарея были чётко видны и на 4" экране ТСД
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .onFocusChanged { onInputFocusChanged(it.isFocused) },
-        )
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = pin,
-            onValueChange = { pin = it },
-            label = { Text("PIN-код") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.NumberPassword,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { onLogin(badge, pin) }),
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { onInputFocusChanged(it.isFocused) },
-        )
-        if (!loginError.isNullOrBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(loginError, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Button(
-                onClick = { onLogin(badge, pin) },
-                enabled = !isBusy,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp),
-            ) {
-                Text(if (isBusy) "Подключение..." else "Начать смену")
-            }
-            OutlinedButton(
-                onClick = onOpenCamera,
-                modifier = Modifier.height(56.dp),
-            ) {
-                Text("Камера")
+            Text(
+                "Склад ТСД — Вход на смену",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Отсканируйте бейдж или введите код вручную",
+                color = Color(0xFFCBD5E1),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        val scrollState = rememberScrollState()
+        LaunchedEffect(showSettings) {
+            if (showSettings) {
+                scrollState.animateScrollTo(scrollState.maxValue)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        if (!config.isManagedByMdm) {
-            TextButton(onClick = { showSettings = !showSettings }) {
-                Text(if (showSettings) "Скрыть настройки сервера" else "Настройки сервера / сканера")
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .verticalScroll(scrollState)
+                .padding(16.dp),
+        ) {
+            OutlinedTextField(
+                value = badge,
+                onValueChange = { badge = it },
+                label = { Text("Код бейджа") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onInputFocusChanged(it.isFocused) },
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = pin,
+                onValueChange = { pin = it },
+                label = { Text("PIN-код") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onLogin(badge, pin) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onInputFocusChanged(it.isFocused) },
+            )
+            if (!loginError.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(loginError, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
             }
-            if (showSettings) {
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text("URL Warehouse BFF") },
-                    singleLine = true,
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { onLogin(badge, pin) },
+                    enabled = !isBusy,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = devToken,
-                    onValueChange = { devToken = it },
-                    label = { Text("X-Device-Token") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ScannerInputMode.entries.forEach { mode ->
-                        OutlinedButton(onClick = { inputMode = mode }) {
-                            Text(if (mode == inputMode) "✓ ${mode.name}" else mode.name)
+                        .weight(1f)
+                        .height(52.dp),
+                ) {
+                    Text(if (isBusy) "Подключение..." else "Начать смену")
+                }
+                OutlinedButton(
+                    onClick = onOpenCamera,
+                    modifier = Modifier.height(52.dp),
+                ) {
+                    Text("Камера")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (!config.isManagedByMdm) {
+                TextButton(onClick = { showSettings = !showSettings }) {
+                    Text(if (showSettings) "Скрыть настройки сервера ▲" else "Настройки сервера / сканера ▼")
+                }
+                if (showSettings) {
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text("URL сервера (http://IP:8080/api/v1)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = devToken,
+                        onValueChange = { devToken = it },
+                        label = { Text("X-Device-Token") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ScannerInputMode.entries.forEach { mode ->
+                            OutlinedButton(onClick = { inputMode = mode }) {
+                                Text(if (mode == inputMode) "✓ ${mode.name}" else mode.name)
+                            }
                         }
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        onSaveSettings(serverUrl, devToken, inputMode)
-                        showSettings = false
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Сохранить настройки")
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            onSaveSettings(serverUrl, devToken, inputMode)
+                            showSettings = false
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                    ) {
+                        Text("Сохранить настройки")
+                    }
                 }
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -401,7 +442,7 @@ private fun DocumentListScreen(
             onDismissRequest = { onOpenTool(null) },
             title = { Text("Инфо-экран (Lookup)") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
@@ -431,7 +472,7 @@ private fun DocumentListScreen(
             onDismissRequest = { onOpenTool(null) },
             title = { Text("Перемещение между ячейками") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(value = fromCell, onValueChange = { fromCell = it }, label = { Text("Откуда") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(value = bc, onValueChange = { bc = it }, label = { Text("ШК / артикул") }, singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
@@ -636,7 +677,10 @@ private fun ReceivingScreen(
             onDismissRequest = onDismissManualSeries,
             title = { Text("Серия / партия товара") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(activeLine.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     if (!activeLine.plannedBatchNumber.isNullOrBlank() || !activeLine.plannedExpiryDate.isNullOrBlank()) {
                         OutlinedButton(
@@ -694,7 +738,7 @@ private fun ReceivingScreen(
             onDismissRequest = onDismissRecount,
             title = { Text("Контрольный пересчёт (Recount)") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(rp.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
@@ -725,7 +769,9 @@ private fun ReceivingScreen(
             onDismissRequest = onDismissZpl,
             title = { Text(state.phase4Overlay.zplPreviewTitle ?: "Этикетка ZPL") },
             text = {
-                Text(zplText, style = MaterialTheme.typography.labelSmall)
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(zplText, style = MaterialTheme.typography.labelSmall)
+                }
             },
             confirmButton = {
                 Button(onClick = onDismissZpl) { Text("Готово") }
@@ -741,7 +787,10 @@ private fun ReceivingScreen(
             onDismissRequest = onCancelSeries,
             title = { Text("Серия не задана — создайте или введите") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(prompt.lookup.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     OutlinedButton(
                         onClick = {
@@ -791,7 +840,7 @@ private fun ReceivingScreen(
                 )
             },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     warn.staleParticipants.forEach { p ->
                         Text(
                             "• ${p.displayName} не был в сети ${p.offlineSeconds} сек",
@@ -828,6 +877,7 @@ private fun ReceivingScreen(
 
     Scaffold(
         containerColor = Color(0xFFF1F5F9),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
                 modifier = Modifier
@@ -887,132 +937,140 @@ private fun ReceivingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Палета показывается ТОЛЬКО если исходная система/документ передала usePallets = true
-            if (doc.usePallets) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = state.activeContainerId,
-                        onValueChange = onContainerChanged,
-                        label = { Text("Палета / тара (напр. PALLET-01)") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    OutlinedButton(
-                        onClick = onPrintPalletZpl,
-                        modifier = Modifier.height(52.dp),
-                    ) { Text("ZPL") }
-                }
-            }
-
-            // Компактный баннер ошибок / предупреждений (если был конфликт или неизвестный ШК)
-            state.lastScan?.takeIf { it.isError || it.isWarning }?.let { banner ->
-                ScanResultCard(
-                    banner = banner,
-                    mediaBaseUrl = state.mdmConfig.apiBaseUrl,
-                )
-            }
-
-            // Концепт #03 (Photo-Centric Split View): верхняя Hero-карточка активной позиции
-            if (activeLine != null) {
-                HeroActiveLineCard(
-                    line = activeLine,
-                    packages = state.activeSelection.availablePackages,
-                    selectedPackage = activePkg,
-                    seriesOverride = state.activeSelection.seriesOverride,
-                    isShipping = doc.docType == "SHIPPING",
-                    mediaBaseUrl = state.mdmConfig.apiBaseUrl,
-                    onSelectPackage = onSelectPackage,
-                    onOpenManualSeries = onOpenManualSeries,
-                    onQuickAdjust = onQuickAdjust,
-                    onOpenRecount = { onOpenRecount(activeLine) },
-                    onReportShortage = { onReportShortage(activeLine.lineId) },
-                    onPrintZpl = { onPrintProductZpl(activeLine) },
-                )
-            } else {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("В документе пока нет строк", fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedButton(onClick = onSync) { Text("Обновить с сервера") }
-                    }
-                }
-            }
-
-            // Компактная строка ручного ввода ШК (физическая клавиатура / артикул)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = manualBarcode,
-                    onValueChange = { manualBarcode = it },
-                    label = { Text("Скан или ШК / артикул вручную") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (manualBarcode.isNotBlank()) {
-                                onManualBarcodeSubmit(manualBarcode, null)
-                                manualBarcode = ""
-                            }
-                        }
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                )
-                Spacer(Modifier.width(6.dp))
-                Button(
-                    onClick = {
-                        if (manualBarcode.isNotBlank()) {
-                            onManualBarcodeSubmit(manualBarcode, null)
-                            manualBarcode = ""
-                        }
-                    },
-                    modifier = Modifier.height(52.dp),
-                ) { Text("OK") }
-            }
-
-            // Заголовок очереди позиций (как в Концепте #03)
             val remainingCount = state.lines.count { !it.plannedQtyHidden && it.actualQty < it.plannedQty }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "ОЧЕРЕДЬ • ПОЗИЦИЙ (${state.lines.size}, осталось $remainingCount)",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF475569),
-                )
-                TextButton(onClick = onSync, enabled = !state.isBusy) {
-                    Text("↻ Синк", style = MaterialTheme.typography.labelMedium)
-                }
-            }
 
+            // Единый LazyColumn гарантирует, что на 4" экране (Urovo DT40) при открытой клавиатуре
+            // любое поле ввода (Палета, ШК) поднимается над клавиатурой и вся карточка прокручивается.
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (doc.usePallets) {
+                    item(key = "pallet-strip") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = state.activeContainerId,
+                                onValueChange = onContainerChanged,
+                                label = { Text("Палета / тара (напр. PALLET-01)") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            OutlinedButton(
+                                onClick = onPrintPalletZpl,
+                                modifier = Modifier.height(52.dp),
+                            ) { Text("ZPL") }
+                        }
+                    }
+                }
+
+                state.lastScan?.takeIf { it.isError || it.isWarning }?.let { banner ->
+                    item(key = "scan-alert") {
+                        ScanResultCard(
+                            banner = banner,
+                            mediaBaseUrl = state.mdmConfig.apiBaseUrl,
+                        )
+                    }
+                }
+
+                item(key = "hero-card") {
+                    if (activeLine != null) {
+                        HeroActiveLineCard(
+                            line = activeLine,
+                            packages = state.activeSelection.availablePackages,
+                            selectedPackage = activePkg,
+                            seriesOverride = state.activeSelection.seriesOverride,
+                            isShipping = doc.docType == "SHIPPING",
+                            mediaBaseUrl = state.mdmConfig.apiBaseUrl,
+                            onSelectPackage = onSelectPackage,
+                            onOpenManualSeries = onOpenManualSeries,
+                            onQuickAdjust = onQuickAdjust,
+                            onOpenRecount = { onOpenRecount(activeLine) },
+                            onReportShortage = { onReportShortage(activeLine.lineId) },
+                            onPrintZpl = { onPrintProductZpl(activeLine) },
+                        )
+                    } else {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("В документе пока нет строк", fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(onClick = onSync) { Text("Обновить с сервера") }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "manual-barcode-row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = manualBarcode,
+                            onValueChange = { manualBarcode = it },
+                            label = { Text("Скан или ШК / артикул вручную") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (manualBarcode.isNotBlank()) {
+                                        onManualBarcodeSubmit(manualBarcode, null)
+                                        manualBarcode = ""
+                                    }
+                                }
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Button(
+                            onClick = {
+                                if (manualBarcode.isNotBlank()) {
+                                    onManualBarcodeSubmit(manualBarcode, null)
+                                    manualBarcode = ""
+                                }
+                            },
+                            modifier = Modifier.height(52.dp),
+                        ) { Text("OK") }
+                    }
+                }
+
+                item(key = "queue-header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "ОЧЕРЕДЬ • ПОЗИЦИЙ (${state.lines.size}, осталось $remainingCount)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF475569),
+                        )
+                        TextButton(onClick = onSync, enabled = !state.isBusy) {
+                            Text("↻ Синк", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
                 items(state.lines, key = { it.lineId }) { line ->
                     QueueLineCard(
                         line = line,
