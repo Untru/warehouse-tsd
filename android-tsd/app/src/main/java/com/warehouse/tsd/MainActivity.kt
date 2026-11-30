@@ -14,7 +14,9 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -44,6 +48,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import com.warehouse.tsd.core.database.PackageEntity
+import com.warehouse.tsd.feature.receiving.SeriesOverride
+import java.time.LocalDate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -185,6 +194,12 @@ class MainActivity : ComponentActivity() {
                             onContainerChanged = viewModel::setActiveContainerId,
                             onManualBarcodeSubmit = viewModel::submitManualBarcode,
                             onInputFocusChanged = viewModel::setManualInputFocused,
+                            onSelectLine = viewModel::selectLine,
+                            onSelectPackage = viewModel::selectPackage,
+                            onQuickAdjust = viewModel::quickAdjustActiveLine,
+                            onOpenManualSeries = viewModel::openManualSeriesDialog,
+                            onDismissManualSeries = viewModel::dismissManualSeriesDialog,
+                            onApplyManualSeries = viewModel::applyManualSeries,
                             onConfirmSeries = viewModel::confirmSeriesPrompt,
                             onCancelSeries = viewModel::cancelSeriesPrompt,
                             onReportShortage = viewModel::reportShortage,
@@ -584,6 +599,12 @@ private fun ReceivingScreen(
     onContainerChanged: (String) -> Unit,
     onManualBarcodeSubmit: (String, Double?) -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
+    onSelectLine: (String) -> Unit,
+    onSelectPackage: (String?) -> Unit,
+    onQuickAdjust: (Double) -> Unit,
+    onOpenManualSeries: () -> Unit,
+    onDismissManualSeries: () -> Unit,
+    onApplyManualSeries: (batch: String?, expiry: String?) -> Unit,
     onConfirmSeries: (batch: String?, expiry: String?) -> Unit,
     onCancelSeries: () -> Unit,
     onReportShortage: (lineId: String) -> Unit,
@@ -597,9 +618,75 @@ private fun ReceivingScreen(
     onDismissDiscrepancies: () -> Unit,
 ) {
     val doc = state.activeDocument ?: return
+    val activeLine = state.activeLine
+    val activePkg = state.activePackage
     var manualBarcode by remember { mutableStateOf("") }
-    var manualQty by remember { mutableStateOf("1") }
     var discrepancyComment by remember { mutableStateOf("") }
+
+    // Диалог выбора плановой или создания новой серии для активной позиции
+    if (state.phase4Overlay.showManualSeriesDialog && activeLine != null) {
+        val currentOv = state.activeSelection.seriesOverride
+        var batch by remember(activeLine.lineId, currentOv) {
+            mutableStateOf(currentOv?.batchNumber ?: activeLine.plannedBatchNumber ?: "")
+        }
+        var expiry by remember(activeLine.lineId, currentOv) {
+            mutableStateOf(currentOv?.expiryDateIso ?: activeLine.plannedExpiryDate ?: "")
+        }
+        AlertDialog(
+            onDismissRequest = onDismissManualSeries,
+            title = { Text("Серия / партия товара") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(activeLine.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    if (!activeLine.plannedBatchNumber.isNullOrBlank() || !activeLine.plannedExpiryDate.isNullOrBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                batch = activeLine.plannedBatchNumber.orEmpty()
+                                expiry = activeLine.plannedExpiryDate.orEmpty()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Взять плановую: ${activeLine.plannedBatchNumber ?: "—"} / ${activeLine.plannedExpiryDate ?: "—"}")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val today = LocalDate.now()
+                            batch = "SER-${today.toString().replace("-", "")}"
+                            expiry = today.plusMonths(12).toString()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("+ Создать новую серию (автономер)")
+                    }
+                    OutlinedTextField(
+                        value = batch,
+                        onValueChange = { batch = it },
+                        label = { Text("Номер партии / серии") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    OutlinedTextField(
+                        value = expiry,
+                        onValueChange = { expiry = it },
+                        label = { Text("Срок годности (ГГГГ-ММ-ДД)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { onApplyManualSeries(batch, expiry) }) { Text("Применить") }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissManualSeries) { Text("Отмена") }
+            },
+        )
+    }
 
     state.phase4Overlay.recountPrompt?.let { rp ->
         var recountInput by remember(rp) { mutableStateOf(rp.currentActual.toString()) }
@@ -647,15 +734,24 @@ private fun ReceivingScreen(
     }
 
     state.pendingSeriesPrompt?.let { prompt ->
-        var batch by remember(prompt) { mutableStateOf(prompt.parsed.batchNumber ?: "B-2026-11") }
-        var expiry by remember(prompt) { mutableStateOf(prompt.parsed.expiryDateIso ?: "2027-06-01") }
+        val today = remember { LocalDate.now() }
+        var batch by remember(prompt) { mutableStateOf(prompt.parsed.batchNumber ?: "SER-${today.toString().replace("-", "")}") }
+        var expiry by remember(prompt) { mutableStateOf(prompt.parsed.expiryDateIso ?: today.plusMonths(12).toString()) }
         AlertDialog(
             onDismissRequest = onCancelSeries,
-            title = { Text("Серия и срок годности") },
+            title = { Text("Серия не задана — создайте или введите") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(prompt.lookup.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            batch = "SER-${today.toString().replace("-", "")}"
+                            expiry = today.plusMonths(12).toString()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("+ Сгенерировать новую серию")
+                    }
                     OutlinedTextField(
                         value = batch,
                         onValueChange = { batch = it },
@@ -665,7 +761,6 @@ private fun ReceivingScreen(
                             .fillMaxWidth()
                             .onFocusChanged { onInputFocusChanged(it.isFocused) },
                     )
-                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = expiry,
                         onValueChange = { expiry = it },
@@ -678,7 +773,7 @@ private fun ReceivingScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = { onConfirmSeries(batch, expiry) }) { Text("Принять") }
+                Button(onClick = { onConfirmSeries(batch, expiry) }) { Text("Принять с этой серией") }
             },
             dismissButton = {
                 TextButton(onClick = onCancelSeries) { Text("Отмена") }
@@ -732,6 +827,7 @@ private fun ReceivingScreen(
     }
 
     Scaffold(
+        containerColor = Color(0xFFF1F5F9),
         topBar = {
             Column(
                 modifier = Modifier
@@ -749,33 +845,41 @@ private fun ReceivingScreen(
                         onClick = onBack,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) { Text("← Список") }
-                    val headerPrefix = when (doc.docType) {
-                        "SHIPPING" -> "Отгрузка"
-                        "INVENTORY" -> "Инв."
-                        else -> "Приёмка"
-                    }
-                    Text(
-                        "$headerPrefix ${doc.docNumber}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    OutlinedButton(
-                        onClick = onSync,
-                        enabled = !state.isBusy,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFDE68A)),
-                        border = BorderStroke(1.dp, Color(0xFF78350F)),
+                    ) { Text("←") }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 10.dp),
                     ) {
-                        Text("Outbox: ${state.pendingOutboxCount}")
+                        val headerPrefix = when (doc.docType) {
+                            "SHIPPING" -> "Отгрузка"
+                            "INVENTORY" -> "Инвентаризация"
+                            else -> "Приёмка"
+                        }
+                        Text(
+                            "$headerPrefix • ${doc.docNumber}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${doc.activeOperatorsCsv.ifBlank { state.session?.displayName.orEmpty() }} • Outbox: ${state.pendingOutboxCount}",
+                            color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenCamera,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                    ) {
+                        Text("Камера")
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Участники: ${doc.activeOperatorsCsv.ifBlank { state.session?.displayName.orEmpty() }} • Режим: ${state.mdmConfig.scannerInputMode}",
-                    color = Color(0xFFCBD5E1),
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         }
     ) { padding ->
@@ -784,48 +888,75 @@ private fun ReceivingScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .navigationBarsPadding()
-                .padding(12.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            state.lastScan?.let { banner ->
+            // Палета показывается ТОЛЬКО если исходная система/документ передала usePallets = true
+            if (doc.usePallets) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = state.activeContainerId,
+                        onValueChange = onContainerChanged,
+                        label = { Text("Палета / тара (напр. PALLET-01)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(
+                        onClick = onPrintPalletZpl,
+                        modifier = Modifier.height(52.dp),
+                    ) { Text("ZPL") }
+                }
+            }
+
+            // Компактный баннер ошибок / предупреждений (если был конфликт или неизвестный ШК)
+            state.lastScan?.takeIf { it.isError || it.isWarning }?.let { banner ->
                 ScanResultCard(
                     banner = banner,
                     mediaBaseUrl = state.mdmConfig.apiBaseUrl,
                 )
-                Spacer(Modifier.height(10.dp))
             }
 
-            // Палета / тарное место + печать ZPL этикетки палеты
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = state.activeContainerId,
-                    onValueChange = onContainerChanged,
-                    label = { Text("Палета / тара (напр. PALLET-01)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { onInputFocusChanged(it.isFocused) },
+            // Концепт #03 (Photo-Centric Split View): верхняя Hero-карточка активной позиции
+            if (activeLine != null) {
+                HeroActiveLineCard(
+                    line = activeLine,
+                    packages = state.activeSelection.availablePackages,
+                    selectedPackage = activePkg,
+                    seriesOverride = state.activeSelection.seriesOverride,
+                    isShipping = doc.docType == "SHIPPING",
+                    mediaBaseUrl = state.mdmConfig.apiBaseUrl,
+                    onSelectPackage = onSelectPackage,
+                    onOpenManualSeries = onOpenManualSeries,
+                    onQuickAdjust = onQuickAdjust,
+                    onOpenRecount = { onOpenRecount(activeLine) },
+                    onReportShortage = { onReportShortage(activeLine.lineId) },
+                    onPrintZpl = { onPrintProductZpl(activeLine) },
                 )
-                Spacer(Modifier.width(6.dp))
-                OutlinedButton(
-                    onClick = onOpenCamera,
-                    modifier = Modifier.height(54.dp),
+            } else {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Камера")
-                }
-                Spacer(Modifier.width(6.dp))
-                OutlinedButton(
-                    onClick = onPrintPalletZpl,
-                    modifier = Modifier.height(54.dp),
-                ) {
-                    Text("ZPL")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("В документе пока нет строк", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(onClick = onSync) { Text("Обновить с сервера") }
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
 
-            // Поле ручного ввода ШК (физическая или экранная клавиатура) + количество + отмена
+            // Компактная строка ручного ввода ШК (физическая клавиатура / артикул)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -833,13 +964,13 @@ private fun ReceivingScreen(
                 OutlinedTextField(
                     value = manualBarcode,
                     onValueChange = { manualBarcode = it },
-                    label = { Text("ШК / артикул") },
+                    label = { Text("Скан или ШК / артикул вручную") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
                             if (manualBarcode.isNotBlank()) {
-                                onManualBarcodeSubmit(manualBarcode, manualQty.toDoubleOrNull())
+                                onManualBarcodeSubmit(manualBarcode, null)
                                 manualBarcode = ""
                             }
                         }
@@ -849,64 +980,403 @@ private fun ReceivingScreen(
                         .onFocusChanged { onInputFocusChanged(it.isFocused) },
                 )
                 Spacer(Modifier.width(6.dp))
-                OutlinedTextField(
-                    value = manualQty,
-                    onValueChange = { manualQty = it },
-                    label = { Text("Кол") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier
-                        .width(68.dp)
-                        .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                )
-                Spacer(Modifier.width(6.dp))
                 Button(
                     onClick = {
                         if (manualBarcode.isNotBlank()) {
-                            onManualBarcodeSubmit(manualBarcode, manualQty.toDoubleOrNull())
+                            onManualBarcodeSubmit(manualBarcode, null)
                             manualBarcode = ""
                         }
                     },
-                    modifier = Modifier.height(56.dp),
-                ) {
-                    Text("+")
-                }
+                    modifier = Modifier.height(52.dp),
+                ) { Text("OK") }
             }
 
-            Spacer(Modifier.height(10.dp))
+            // Заголовок очереди позиций (как в Концепте #03)
+            val remainingCount = state.lines.count { !it.plannedQtyHidden && it.actualQty < it.plannedQty }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "ОЧЕРЕДЬ • ПОЗИЦИЙ (${state.lines.size}, осталось $remainingCount)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF475569),
+                )
+                TextButton(onClick = onSync, enabled = !state.isBusy) {
+                    Text("↻ Синк", style = MaterialTheme.typography.labelMedium)
+                }
+            }
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.lines, key = { it.lineId }) { line ->
-                    DocumentLineRow(
+                    QueueLineCard(
                         line = line,
-                        isShipping = doc.docType == "SHIPPING",
+                        isSelected = line.lineId == activeLine?.lineId,
                         mediaBaseUrl = state.mdmConfig.apiBaseUrl,
-                        onDecrement = { onManualBarcodeSubmit(line.article, -1.0) },
-                        onReportShortage = { onReportShortage(line.lineId) },
-                        onOpenRecount = { onOpenRecount(line) },
-                        onPrintZpl = { onPrintProductZpl(line) },
+                        onClick = { onSelectLine(line.lineId) },
                     )
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { onComplete(false, "") },
                 enabled = !state.isBusy && doc.status != "COMPLETED",
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
+                    .height(50.dp),
             ) {
                 Text(
                     if (doc.status == "COMPLETED") "Завершена (${doc.external1cRef ?: "1С"})"
-                    else "Завершить приёмку и отправить в 1С"
+                    else "Завершить приёмку и отправить в 1С",
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
     }
+}
+
+@Composable
+private fun HeroActiveLineCard(
+    line: DocumentLineWithProduct,
+    packages: List<PackageEntity>,
+    selectedPackage: PackageEntity?,
+    seriesOverride: SeriesOverride?,
+    isShipping: Boolean,
+    mediaBaseUrl: String,
+    onSelectPackage: (String?) -> Unit,
+    onOpenManualSeries: () -> Unit,
+    onQuickAdjust: (Double) -> Unit,
+    onOpenRecount: () -> Unit,
+    onReportShortage: () -> Unit,
+    onPrintZpl: () -> Unit,
+) {
+    val progress = when {
+        line.plannedQtyHidden -> if (line.actualQty > 0.0) 1f else 0f
+        line.plannedQty > 0.0 -> (line.actualQty / line.plannedQty).toFloat().coerceIn(0f, 1f)
+        else -> 1f
+    }
+    val pct = (progress * 100).toInt()
+    val progressColor = when {
+        line.recountRequired || line.conflictState != "NONE" -> Color(0xFFD97706)
+        !line.plannedQtyHidden && line.plannedQty > 0.0 && line.actualQty >= line.plannedQty -> Color(0xFF15803D)
+        else -> Color(0xFF1D4ED8)
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF1F5F9)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = "$mediaBaseUrl/media/${line.skuId}/thumb.webp?h=${line.imageHash ?: "0"}",
+                        contentDescription = line.productName,
+                        modifier = Modifier.size(86.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        line.productName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "Арт: ${line.article}" + (line.characteristicName?.let { " • $it" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF475569),
+                    )
+                    // Плашка целевой ячейки (как в Концепте #03)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF0F172A))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "Ячейка ${line.expectedCellCode ?: "не указана"}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            // Интерактивные чипы упаковок (product_packages)
+            if (packages.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    packages.forEach { pkg ->
+                        val isActive = pkg.packageId == selectedPackage?.packageId
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isActive) Color(0xFF1D4ED8) else Color(0xFFE2E8F0),
+                            modifier = Modifier.clickable { onSelectPackage(pkg.packageId) },
+                        ) {
+                            Text(
+                                pkg.name,
+                                color = if (isActive) Color.White else Color(0xFF0F172A),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Блок учёта серий: плановая из 1С / созданная вручную / выбор
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val (seriesLabel, seriesBg, seriesInk) = when {
+                    seriesOverride != null -> Triple(
+                        "★ Серия: ${seriesOverride.batchNumber ?: "—"} ${seriesOverride.expiryDateIso?.let { "до $it" } ?: ""}",
+                        Color(0xFFFEF3C7),
+                        Color(0xFF92400E),
+                    )
+                    !line.plannedBatchNumber.isNullOrBlank() || !line.plannedExpiryDate.isNullOrBlank() -> Triple(
+                        "План серии: ${line.plannedBatchNumber ?: "—"} ${line.plannedExpiryDate?.let { "до $it" } ?: ""}",
+                        Color(0xFFDBEAFE),
+                        Color(0xFF1E40AF),
+                    )
+                    line.seriesPolicy != "NONE" -> Triple(
+                        "Серия не задана (${line.seriesPolicy})",
+                        Color(0xFFFFEDD5),
+                        Color(0xFF9A3412),
+                    )
+                    else -> Triple(
+                        "Без учёта серий",
+                        Color(0xFFF1F5F9),
+                        Color(0xFF64748B),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = seriesBg,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        seriesLabel.trim(),
+                        color = seriesInk,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                OutlinedButton(
+                    onClick = onOpenManualSeries,
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                ) {
+                    Text("Серия", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            if (line.seriesSummary.isNotBlank()) {
+                Text(
+                    "Принято по сериям: ${line.seriesSummary}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF15803D),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // Крупный план-факт + прогресс-бар (как в Концепте #03)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (line.plannedQtyHidden) "${fmtQty(line.actualQty)}"
+                        else "${fmtQty(line.actualQty)} / ${fmtQty(line.plannedQty)}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF0F172A),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (line.plannedQtyHidden) "${line.baseUnit} (слепой)" else "${line.baseUnit} принято",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF64748B),
+                    )
+                }
+                Text(
+                    if (line.plannedQtyHidden) "" else "$pct%",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = progressColor,
+                )
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                color = progressColor,
+                trackColor = Color(0xFFE2E8F0),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+            )
+
+            // Быстрые действия для активного товара (+1 упаковка, -1, ZPL, Recount/Недостача)
+            val mult = selectedPackage?.multiplier ?: 1.0
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { onQuickAdjust(-1.0) },
+                    enabled = line.actualQty > 0.0,
+                ) { Text("−${fmtQty(mult)}") }
+                Button(
+                    onClick = { onQuickAdjust(1.0) },
+                    modifier = Modifier.weight(1f),
+                ) { Text("+${fmtQty(mult)} ${line.baseUnit}") }
+                OutlinedButton(onClick = onPrintZpl) { Text("ZPL") }
+                if (line.recountRequired) {
+                    OutlinedButton(onClick = onOpenRecount) { Text("Recount") }
+                } else if (isShipping && !line.plannedQtyHidden && line.actualQty < line.plannedQty) {
+                    OutlinedButton(onClick = onReportShortage) { Text("Нет") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueLineCard(
+    line: DocumentLineWithProduct,
+    isSelected: Boolean,
+    mediaBaseUrl: String,
+    onClick: () -> Unit,
+) {
+    val progress = when {
+        line.plannedQtyHidden -> if (line.actualQty > 0.0) 1f else 0f
+        line.plannedQty > 0.0 -> (line.actualQty / line.plannedQty).toFloat().coerceIn(0f, 1f)
+        else -> 1f
+    }
+    val isDone = !line.plannedQtyHidden && line.plannedQty > 0.0 && line.actualQty >= line.plannedQty && line.conflictState == "NONE"
+    val borderColor = when {
+        isSelected -> Color(0xFF1D4ED8)
+        line.recountRequired || line.conflictState != "NONE" -> Color(0xFFF59E0B)
+        isDone -> Color(0xFF86EFAC)
+        else -> Color(0xFFE2E8F0)
+    }
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = if (isSelected) Color(0xFFEFF6FF) else Color.White),
+        border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model = "$mediaBaseUrl/media/${line.skuId}/thumb.webp?h=${line.imageHash ?: "0"}",
+                contentDescription = line.productName,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFF1F5F9)),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    line.productName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "Яч: ${line.expectedCellCode ?: "—"}" +
+                        (line.plannedBatchNumber?.let { " • Партия $it" } ?: "") +
+                        (line.characteristicName?.let { " • $it" } ?: ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF64748B),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = if (isDone) Color(0xFF15803D) else Color(0xFF1D4ED8),
+                    trackColor = Color(0xFFE2E8F0),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    if (line.plannedQtyHidden) fmtQty(line.actualQty)
+                    else "${fmtQty(line.actualQty)} / ${fmtQty(line.plannedQty)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDone) Color(0xFF15803D) else Color(0xFF0F172A),
+                )
+                if (line.recountRequired) {
+                    Text("RECOUNT", color = Color(0xFFB45309), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                } else if (line.conflictState != "NONE") {
+                    Text(line.conflictState, color = Color(0xFFB45309), style = MaterialTheme.typography.labelSmall)
+                } else {
+                    Text(line.baseUnit, color = Color(0xFF64748B), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+private fun fmtQty(v: Double): String {
+    val rounded = kotlin.math.round(v * 1000.0) / 1000.0
+    return if (rounded == rounded.toLong().toDouble()) rounded.toLong().toString() else rounded.toString()
 }
 
 @Composable
@@ -920,14 +1390,14 @@ private fun ScanResultCard(banner: LastScanBanner, mediaBaseUrl: String) {
         colors = CardDefaults.cardColors(containerColor = containerColor),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (banner.skuId != null) {
                 AsyncImage(
                     model = "$mediaBaseUrl/media/${banner.skuId}/thumb.webp",
                     contentDescription = banner.productName,
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(44.dp),
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -935,84 +1405,7 @@ private fun ScanResultCard(banner: LastScanBanner, mediaBaseUrl: String) {
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
-                Text(banner.statusText, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Источник: ${banner.source.name} • ШК: ${banner.barcode}",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DocumentLineRow(
-    line: DocumentLineWithProduct,
-    isShipping: Boolean,
-    mediaBaseUrl: String,
-    onDecrement: () -> Unit,
-    onReportShortage: () -> Unit,
-    onOpenRecount: () -> Unit,
-    onPrintZpl: () -> Unit,
-) {
-    val progress = when {
-        line.plannedQtyHidden -> if (line.actualQty > 0.0) 1f else 0f
-        line.plannedQty > 0.0 -> (line.actualQty / line.plannedQty).toFloat().coerceIn(0f, 1f)
-        else -> 1f
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(
-                model = "$mediaBaseUrl/media/${line.skuId}/thumb.webp",
-                contentDescription = line.productName,
-                modifier = Modifier.size(48.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    line.productName + (line.characteristicName?.let { " • $it" } ?: ""),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "Арт: ${line.article} • Яч: ${line.expectedCellCode ?: "—"}" +
-                        (line.expectedExpiryDate?.let { " • FEFO ≤ $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(4.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(4.dp))
-                val qtyText = if (line.plannedQtyHidden) {
-                    "Факт: ${line.actualQty} ${line.baseUnit} (слепой)"
-                } else {
-                    "Факт: ${line.actualQty} / План: ${line.plannedQty} ${line.baseUnit}"
-                }
-                val suffix = when {
-                    line.recountRequired -> " [RECOUNT]"
-                    line.conflictState != "NONE" -> " [${line.conflictState}]"
-                    else -> ""
-                }
-                Text(
-                    qtyText + suffix,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (line.recountRequired) {
-                        TextButton(onClick = onOpenRecount) { Text("Пересчитать") }
-                    }
-                    if (isShipping && !line.plannedQtyHidden && line.actualQty < line.plannedQty) {
-                        TextButton(onClick = onReportShortage) { Text("Нет в ячейке") }
-                    }
-                    TextButton(onClick = onPrintZpl) { Text("ZPL") }
-                }
-            }
-            if (line.actualQty > 0.0) {
-                OutlinedButton(onClick = onDecrement) { Text("−1") }
+                Text(banner.statusText, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

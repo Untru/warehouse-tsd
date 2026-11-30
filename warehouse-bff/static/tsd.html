@@ -113,9 +113,9 @@
 
     <div id="scan-banner" class="hidden"></div>
 
-    <!-- Панель ввода: палета + ручной + кол-во + имитация Broadcast Intent -->
+    <!-- Панель ввода: палета (если включена в документе) + ручной + кол-во + имитация Broadcast Intent -->
     <div class="card" style="padding:10px">
-      <div class="row" style="margin-bottom:6px">
+      <div class="row" id="pallet-row" style="margin-bottom:6px">
         <span style="font-size:12px;color:#475569;white-space:nowrap"><b>Палета/тара:</b></span>
         <input type="text" id="in-container" placeholder="напр. PALLET-01 (опц.)" style="padding:6px 9px;font-size:13px" />
       </div>
@@ -481,6 +481,8 @@ function renderReceiving() {
   document.getElementById('tb-title').textContent = `${titlePrefix} ${doc.docNumber}`;
   document.getElementById('rec-participants').textContent =
     'Участники: ' + ((doc.activeOperatorNames || []).join(', ') || state.operator?.displayName || '—');
+  const palRow = document.getElementById('pallet-row');
+  if (palRow) palRow.classList.toggle('hidden', !doc.usePallets);
 
   // Быстрые кнопки симуляции Broadcast Intent по товарам накладной
   const chips = [];

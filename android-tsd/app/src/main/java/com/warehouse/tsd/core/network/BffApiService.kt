@@ -88,14 +88,30 @@ data class BarcodeDto(
 )
 
 @Serializable
+data class SeriesBreakdownDto(
+    val batchNumber: String? = null,
+    val expiryDate: String? = null,
+    val qty: Double = 0.0,
+    val isNewSeries: Boolean = false,
+)
+
+@Serializable
 data class DocumentLineDto(
     val lineId: String,
     val skuId: String,
+    val article: String = "",
+    val productName: String = "",
+    val baseUnit: String = "шт",
+    val seriesPolicy: String = "NONE",
+    val imageHash: String? = null,
     val characteristicId: String? = null,
     val characteristicName: String? = null,
     val expectedCellId: String? = null,
     val routeOrder: Int = 0,
     val expectedExpiryDate: String? = null,
+    val plannedBatchNumber: String? = null,
+    val plannedExpiryDate: String? = null,
+    val seriesBreakdown: List<SeriesBreakdownDto> = emptyList(),
     val shortageReported: Boolean = false,
     val plannedQtyHidden: Boolean = false,
     val recountRequired: Boolean = false,
@@ -115,6 +131,7 @@ data class WarehouseDocumentDto(
     val allowUnexpectedSku: Boolean = true,
     val allowOverReceipt: Boolean = false,
     val blindCount: Boolean = false,
+    val usePallets: Boolean = false,
     val external1cRef: String? = null,
     val version: Long = 1L,
     val activeOperators: List<String> = emptyList(),

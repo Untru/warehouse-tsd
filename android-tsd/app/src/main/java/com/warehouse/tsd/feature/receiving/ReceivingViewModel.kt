@@ -9,6 +9,7 @@ import com.warehouse.tsd.core.database.BarcodeLookupResult
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.DocumentLineEntity
 import com.warehouse.tsd.core.database.DocumentLineWithProduct
+import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.core.database.ScanEventEntity
 import com.warehouse.tsd.core.database.WarehouseDao
 import com.warehouse.tsd.core.diagnostics.RingLogger
@@ -73,10 +74,24 @@ data class RecountPrompt(
     val currentActual: Double,
 )
 
+data class SeriesOverride(
+    val batchNumber: String? = null,
+    val expiryDateIso: String? = null,
+    val isNew: Boolean = true,
+)
+
 data class Phase4UiOverlay(
     val recountPrompt: RecountPrompt? = null,
     val zplPreviewTitle: String? = null,
     val zplPreviewText: String? = null,
+    val showManualSeriesDialog: Boolean = false,
+)
+
+data class ActiveItemSelection(
+    val selectedLineId: String? = null,
+    val availablePackages: List<PackageEntity> = emptyList(),
+    val selectedPackageId: String? = null,
+    val seriesOverride: SeriesOverride? = null,
 )
 
 data class ReceivingUiState(
@@ -97,7 +112,18 @@ data class ReceivingUiState(
     val activeToolModal: String? = null, // "LOOKUP" | "TRANSFER"
     val toolResultText: String? = null,
     val phase4Overlay: Phase4UiOverlay = Phase4UiOverlay(),
-)
+    val activeSelection: ActiveItemSelection = ActiveItemSelection(),
+) {
+    val activeLine: DocumentLineWithProduct?
+        get() = lines.firstOrNull { it.lineId == activeSelection.selectedLineId }
+            ?: lines.firstOrNull { !it.plannedQtyHidden && it.actualQty < it.plannedQty }
+            ?: lines.firstOrNull()
+
+    val activePackage: PackageEntity?
+        get() = activeSelection.availablePackages.firstOrNull { it.packageId == activeSelection.selectedPackageId }
+            ?: activeSelection.availablePackages.firstOrNull { it.isDefault }
+            ?: activeSelection.availablePackages.firstOrNull()
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReceivingViewModel(
@@ -122,6 +148,9 @@ class ReceivingViewModel(
     private val activeToolModal = MutableStateFlow<String?>(null)
     private val toolResultText = MutableStateFlow<String?>(null)
     private val phase4Overlay = MutableStateFlow(Phase4UiOverlay())
+    private val selectedLineId = MutableStateFlow<String?>(null)
+    private val selectedPackageId = MutableStateFlow<String?>(null)
+    private val activeSeriesOverride = MutableStateFlow<SeriesOverride?>(null)
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
         if (id == null) flowOf(null) else dao.observeDocument(id)
@@ -129,6 +158,29 @@ class ReceivingViewModel(
 
     private val activeLinesFlow = activeDocId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else dao.observeDocumentLines(id)
+    }
+
+    private val activeLinePackagesFlow = combine(activeLinesFlow, selectedLineId) { lines, selId ->
+        val line = lines.firstOrNull { it.lineId == selId }
+            ?: lines.firstOrNull { !it.plannedQtyHidden && it.actualQty < it.plannedQty }
+            ?: lines.firstOrNull()
+        line?.skuId
+    }.distinctUntilChanged().flatMapLatest { sku ->
+        if (sku == null) flowOf(emptyList()) else dao.observePackagesForSku(sku)
+    }
+
+    private val activeSelectionFlow = combine(
+        selectedLineId,
+        activeLinePackagesFlow,
+        selectedPackageId,
+        activeSeriesOverride,
+    ) { selLine, pkgs, selPkg, serOv ->
+        ActiveItemSelection(
+            selectedLineId = selLine,
+            availablePackages = pkgs,
+            selectedPackageId = selPkg,
+            seriesOverride = serOv,
+        )
     }
 
     val uiState: StateFlow<ReceivingUiState> = combine(
@@ -144,8 +196,8 @@ class ReceivingViewModel(
         combine(pendingSeriesPrompt, completionWarning, activeToolModal, toolResultText) { sp, cw, tool, res ->
             Quad(sp, cw, tool, res)
         },
-        phase4Overlay,
-    ) { a, b, c, d, p4 ->
+        combine(phase4Overlay, activeSelectionFlow) { p4, sel -> p4 to sel },
+    ) { a, b, c, d, p4Sel ->
         ReceivingUiState(
             session = a.first,
             documents = a.second,
@@ -163,7 +215,8 @@ class ReceivingViewModel(
             completionWarning = d.second,
             activeToolModal = d.third,
             toolResultText = d.fourth,
-            phase4Overlay = p4,
+            phase4Overlay = p4Sel.first,
+            activeSelection = p4Sel.second,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -485,6 +538,9 @@ class ReceivingViewModel(
 
     fun openDocument(docId: String) {
         activeDocId.value = docId
+        selectedLineId.value = null
+        selectedPackageId.value = null
+        activeSeriesOverride.value = null
         lastScan.value = null
         viewModelScope.launch {
             syncManager.joinDocument(docId)
@@ -493,7 +549,44 @@ class ReceivingViewModel(
 
     fun closeDocumentScreen() {
         activeDocId.value = null
+        selectedLineId.value = null
+        selectedPackageId.value = null
+        activeSeriesOverride.value = null
         lastScan.value = null
+    }
+
+    fun selectLine(lineId: String) {
+        if (selectedLineId.value != lineId) {
+            selectedLineId.value = lineId
+            selectedPackageId.value = null
+            activeSeriesOverride.value = null
+        }
+    }
+
+    fun selectPackage(packageId: String?) {
+        selectedPackageId.value = packageId
+    }
+
+    fun openManualSeriesDialog() {
+        phase4Overlay.value = phase4Overlay.value.copy(showManualSeriesDialog = true)
+    }
+
+    fun dismissManualSeriesDialog() {
+        phase4Overlay.value = phase4Overlay.value.copy(showManualSeriesDialog = false)
+    }
+
+    fun applyManualSeries(batchNumber: String?, expiryDateIso: String?) {
+        val b = batchNumber?.trim()?.takeIf { it.isNotEmpty() }
+        val e = expiryDateIso?.trim()?.takeIf { it.isNotEmpty() }
+        activeSeriesOverride.value = if (b == null && e == null) null else SeriesOverride(b, e, isNew = true)
+        phase4Overlay.value = phase4Overlay.value.copy(showManualSeriesDialog = false)
+    }
+
+    fun quickAdjustActiveLine(sign: Double) {
+        val line = uiState.value.activeLine ?: return
+        val pkg = uiState.value.activePackage
+        val step = (pkg?.multiplier ?: 1.0) * sign
+        submitManualBarcode(line.article.ifBlank { line.skuId }, step)
     }
 
     fun submitManualBarcode(rawBarcode: String, qtyDelta: Double? = null) {
@@ -592,18 +685,36 @@ class ReceivingViewModel(
             return
         }
 
-        val delta = explicitQty ?: lookup.multiplier
-        val needsExpiry = delta > 0 && lookup.seriesPolicy == "REQUIRED_EXPIRY" && parsed.expiryDateIso.isNullOrBlank()
+        val docId = activeDocId.value ?: return
+        val existingLine = dao.findDocumentLine(docId, lookup.skuId, lookup.characteristicId)
+        // Переключаем Hero-карточку на отсканированную позицию!
+        if (existingLine != null && selectedLineId.value != existingLine.lineId) {
+            selectedLineId.value = existingLine.lineId
+            selectedPackageId.value = null
+            activeSeriesOverride.value = null
+        }
+
+        // Учитываем выбранную на Hero-карточке упаковку, если сам ШК не задаёт короб/упаковку
+        val activePkg = if (uiState.value.activeLine?.skuId == lookup.skuId) uiState.value.activePackage else null
+        val effectiveMultiplier = if (lookup.multiplier > 1.0) lookup.multiplier else (activePkg?.multiplier ?: lookup.multiplier)
+        val delta = explicitQty ?: effectiveMultiplier
+
+        // Разбираем серию: приоритет 1) GS1-штрихкод -> 2) выбранная/созданная вручную -> 3) плановая из приёмки
+        val overrideSeries = activeSeriesOverride.value
+        val effBatch = parsed.batchNumber ?: overrideSeries?.batchNumber ?: existingLine?.plannedBatchNumber
+        val effExpiry = parsed.expiryDateIso ?: overrideSeries?.expiryDateIso ?: existingLine?.plannedExpiryDate
+
+        val needsExpiry = delta > 0 && lookup.seriesPolicy == "REQUIRED_EXPIRY" && effExpiry.isNullOrBlank()
         val needsBoth = delta > 0 && lookup.seriesPolicy == "REQUIRED_BATCH_AND_EXPIRY" &&
-            (parsed.batchNumber.isNullOrBlank() || parsed.expiryDateIso.isNullOrBlank())
+            (effBatch.isNullOrBlank() || effExpiry.isNullOrBlank())
 
         if (needsExpiry || needsBoth) {
             feedback.play(FeedbackType.OVER_RECEIPT_WARNING)
-            pendingSeriesPrompt.value = SeriesPrompt(event, parsed, lookup, explicitQty)
+            pendingSeriesPrompt.value = SeriesPrompt(event, parsed, lookup, delta)
             return
         }
 
-        commitScanLocallyAndSync(event, parsed, lookup, explicitQty, null, null)
+        commitScanLocallyAndSync(event, parsed, lookup, delta, effBatch, effExpiry)
     }
 
     private suspend fun commitScanLocallyAndSync(
@@ -616,8 +727,12 @@ class ReceivingViewModel(
     ) {
         val docId = activeDocId.value ?: return
         val session = authRepo.session.value ?: return
+        val activeDoc = uiState.value.activeDocument
 
-        val delta = explicitQty ?: lookup.multiplier
+        val activePkg = if (uiState.value.activeLine?.skuId == lookup.skuId) uiState.value.activePackage else null
+        val effPkgId = if (lookup.multiplier > 1.0) lookup.packageId else (activePkg?.packageId ?: lookup.packageId)
+        val effMult = if (lookup.multiplier > 1.0) lookup.multiplier else (activePkg?.multiplier ?: lookup.multiplier)
+        val delta = explicitQty ?: effMult
         val existingLine = dao.findDocumentLine(docId, lookup.skuId, lookup.characteristicId)
         val newActual = ((existingLine?.actualQty ?: 0.0) + delta).coerceAtLeast(0.0)
         val isBlindLine = existingLine?.plannedQtyHidden == true
@@ -636,13 +751,21 @@ class ReceivingViewModel(
             lineId = "UNEXP-${UUID.randomUUID()}",
             docId = docId,
             skuId = lookup.skuId,
+            articleFallback = lookup.article,
+            productNameFallback = lookup.name,
+            baseUnitFallback = lookup.baseUnit,
+            seriesPolicyFallback = lookup.seriesPolicy,
+            imageHashFallback = lookup.imageHash,
             characteristicId = lookup.characteristicId,
             plannedQty = 0.0,
             actualQty = newActual,
             conflictState = "UNEXPECTED_SKU",
         )
+        selectedLineId.value = updatedLine.lineId
 
-        val container = activeContainerId.value.trim().takeIf { it.isNotEmpty() }
+        val container = if (activeDoc?.usePallets == true) {
+            activeContainerId.value.trim().takeIf { it.isNotEmpty() }
+        } else null
         val outboxEvent = ScanEventEntity(
             eventId = UUID.randomUUID().toString(),
             docId = docId,
@@ -650,8 +773,8 @@ class ReceivingViewModel(
             deviceId = deviceId,
             skuId = lookup.skuId,
             characteristicId = lookup.characteristicId,
-            packageId = lookup.packageId,
-            packageQty = if (lookup.packageId != null && lookup.multiplier > 0) delta / lookup.multiplier else null,
+            packageId = effPkgId,
+            packageQty = if (effPkgId != null && effMult > 0) delta / effMult else null,
             rawBarcode = event.rawData,
             gtin = parsed.gtin,
             serialOrCis = parsed.serialOrCis,

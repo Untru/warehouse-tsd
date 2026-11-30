@@ -49,7 +49,7 @@
     .progress > div { height: 100%; background: var(--primary); }
     .toast { position: fixed; right: 20px; bottom: 20px; padding: 12px 16px; border-radius: 10px; background: #0f172a; color: #fff; font-size: 14px; display: none; z-index: 100; max-width: 420px; box-shadow: 0 10px 25px rgba(0,0,0,.2); }
     .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
-    .line-builder-row { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
+    .line-builder-row { display: grid; grid-template-columns: 2fr 0.7fr 0.9fr 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
     details summary { cursor: pointer; font-weight: 600; color: var(--primary); }
     pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
   </style>
@@ -104,8 +104,9 @@
           <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-allow-unexp" checked style="width:auto" /> Разрешить пересорт</label>
           <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-allow-over" style="width:auto" /> Разрешить излишек без конфликта</label>
           <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-blind-count" style="width:auto" /> Слепой пересчёт (скрыть план на ТСД)</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="f-use-pallets" style="width:auto" /> Учёт по палетам / таре</label>
         </div>
-        <label style="margin-top:14px">Строки накладной (Товар / План / Ячейка)</label>
+        <label style="margin-top:14px">Строки накладной (Товар / План / Ячейка / Плановая серия / Срок годности)</label>
         <div id="builder-lines"></div>
         <div class="row" style="margin-top:10px">
           <button class="btn btn-secondary" type="button" onclick="addBuilderRow()">+ Добавить строку</button>
@@ -376,14 +377,16 @@ function renderDocs() {
       const conf = l.conflictState !== 'NONE' ? `<span class="badge ${l.conflictState === 'CELL_SHORTAGE' ? 'b-err' : 'b-warn'}">${l.conflictState}</span>` : '';
       const recountTag = l.recountRequired ? ' <span class="badge b-err">RECOUNT</span>' : (l.recountBy ? ` <span class="badge b-ok">Recount: ${l.recountBy}</span>` : '');
       const charTag = l.characteristicName ? ` <span class="badge b-info">${l.characteristicName}</span>` : '';
+      const planSerTag = (l.plannedBatchNumber || l.plannedExpiryDate)
+        ? ` <span class="badge b-info">План серии: ${l.plannedBatchNumber || '—'}${l.plannedExpiryDate ? ' до ' + l.plannedExpiryDate : ''}</span>` : '';
       const fefoTag = l.expectedExpiryDate ? ` <span class="badge b-warn">FEFO ≤ ${l.expectedExpiryDate}</span>` : '';
-      const seriesTags = (l.seriesBreakdown || []).map(s => `<span class="badge b-ok">Партия ${s.batchNumber || '—'} / ${s.expiryDate || '—'}: ${s.qty}</span>`).join(' ');
+      const seriesTags = (l.seriesBreakdown || []).map(s => `<span class="badge ${s.isNewSeries ? 'b-warn' : 'b-ok'}">${s.isNewSeries ? 'НОВАЯ ' : ''}Партия ${s.batchNumber || '—'} / ${s.expiryDate || '—'}: ${s.qty}</span>`).join(' ');
       const palTags = Object.entries(l.containerBreakdown || {}).map(([c, q]) => `<span class="badge b-info">Палета ${c}: ${q}</span>`).join(' ');
       const contribs = Object.entries(l.operatorBreakdownNames || {}).map(([n, q]) => `${n}: ${q}`).join(' • ') || '—';
       const imgUrl = `/api/v1/media/${encodeURIComponent(l.skuId)}/thumb.webp?h=${l.imageHash || '0'}`;
       return `<tr>
         <td><img class="thumb" src="${imgUrl}" onerror="this.style.visibility='hidden'" /></td>
-        <td><b>${l.productName}</b>${charTag}${fefoTag}${recountTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}${l.routeOrder ? ' (маршрут #' + l.routeOrder + ')' : ''}</div><div>${seriesTags} ${palTags}</div></td>
+        <td><b>${l.productName}</b>${charTag}${planSerTag}${fefoTag}${recountTag}<div class="mono">${l.article} • Ячейка: ${l.expectedCellId || '—'}${l.routeOrder ? ' (маршрут #' + l.routeOrder + ')' : ''}</div><div>${seriesTags} ${palTags}</div></td>
         <td><b>${l.actualQty}</b> / ${l.plannedQty} ${l.baseUnit} ${conf}
           <div class="progress"><div style="width:${lp}%"></div></div>
         </td>
@@ -393,13 +396,14 @@ function renderDocs() {
 
     const docLabel = doc.docType === 'SHIPPING' ? 'Отгрузка' : (doc.docType === 'INVENTORY' ? 'Инвентаризация' : 'Приёмка');
     const blindBadge = doc.blindCount ? '<span class="badge b-warn">BLIND</span>' : '';
+    const palBadge = doc.usePallets ? '<span class="badge b-info">ПАЛЕТЫ</span>' : '';
     const recountBtn = doc.docType === 'INVENTORY' && doc.status !== 'COMPLETED'
       ? `<button class="btn btn-secondary btn-sm" onclick="requestRecount('${doc.docId}')">Назначить Recount</button> ` : '';
     const safeCp = (doc.counterpartyName || '').replace(/'/g, '');
     return `<div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:8px">
         <div>
-          <b style="font-size:16px">${docLabel} ${doc.docNumber}</b> <span class="badge b-info">${doc.docType}</span> ${blindBadge} ${statusBadge(doc.status)} ${ref1c} ${quarantine}
+          <b style="font-size:16px">${docLabel} ${doc.docNumber}</b> <span class="badge b-info">${doc.docType}</span> ${blindBadge} ${palBadge} ${statusBadge(doc.status)} ${ref1c} ${quarantine}
           <div style="font-size:13px;color:var(--muted);margin-top:3px">
             Поставщик/зона: ${doc.counterpartyName || '—'} • Участники: <b>${participants}</b> • Всего принято: <b>${totalFact} / ${totalPlan}</b> (${pct}%)
           </div>
@@ -673,6 +677,8 @@ function addBuilderRow() {
     <select class="lb-sku">${opts}</select>
     <input class="lb-qty" type="number" step="1" min="1" value="10" placeholder="План" />
     <input class="lb-cell" value="A-01-02-01" placeholder="Ячейка" />
+    <input class="lb-batch" placeholder="Серия / партия (опц.)" />
+    <input class="lb-expiry" placeholder="Годен ГГГГ-ММ-ДД" />
     <button class="btn btn-secondary btn-sm" type="button" onclick="this.parentElement.remove()">✕</button>
   `;
   box.appendChild(div);
@@ -681,11 +687,12 @@ function addBuilderRow() {
 async function submitFormReceiving() {
   try {
     const rows = [...document.querySelectorAll('.line-builder-row')];
-    const lines = rows.map((r, i) => ({
-      lineId: 'L-' + (i + 1),
+    const lines = rows.map(r => ({
       skuId: r.querySelector('.lb-sku').value,
       plannedQty: Number(r.querySelector('.lb-qty').value),
       expectedCellId: r.querySelector('.lb-cell').value || null,
+      plannedBatchNumber: (r.querySelector('.lb-batch')?.value || '').trim() || null,
+      plannedExpiryDate: (r.querySelector('.lb-expiry')?.value || '').trim() || null,
     }));
     const docType = document.getElementById('f-doc-type').value;
     const prefix = docType === 'SHIPPING' ? 'ОТГ-' : (docType === 'INVENTORY' ? 'ИНВ-' : 'ПР-');
@@ -699,6 +706,7 @@ async function submitFormReceiving() {
         allowUnexpectedSku: document.getElementById('f-allow-unexp').checked,
         allowOverReceipt: document.getElementById('f-allow-over').checked,
         blindCount: document.getElementById('f-blind-count').checked,
+        usePallets: document.getElementById('f-use-pallets').checked,
         lines,
       }),
     });

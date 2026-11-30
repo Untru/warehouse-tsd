@@ -375,20 +375,35 @@ class SyncManager(
             allowUnexpectedSku = dto.allowUnexpectedSku,
             allowOverReceipt = dto.allowOverReceipt,
             blindCount = dto.blindCount,
+            usePallets = dto.usePallets,
             external1cRef = dto.external1cRef,
             version = dto.version,
             activeOperatorsCsv = participants,
         )
         val lineEntities = dto.lines.map { l ->
+            val seriesTxt = l.seriesBreakdown.joinToString("; ") { s ->
+                val tag = if (s.isNewSeries) "★" else ""
+                val b = s.batchNumber ?: "—"
+                val e = s.expiryDate?.let { " до $it" } ?: ""
+                "$tag$b$e (${s.qty})"
+            }
             DocumentLineEntity(
                 lineId = l.lineId,
                 docId = dto.docId,
                 skuId = l.skuId,
+                articleFallback = l.article,
+                productNameFallback = l.productName,
+                baseUnitFallback = l.baseUnit,
+                seriesPolicyFallback = l.seriesPolicy,
+                imageHashFallback = l.imageHash,
                 characteristicId = l.characteristicId,
                 characteristicName = l.characteristicName,
                 expectedCellCode = l.expectedCellId,
                 routeOrder = l.routeOrder,
                 expectedExpiryDate = l.expectedExpiryDate,
+                plannedBatchNumber = l.plannedBatchNumber,
+                plannedExpiryDate = l.plannedExpiryDate,
+                seriesSummary = seriesTxt,
                 shortageReported = l.shortageReported,
                 plannedQtyHidden = l.plannedQtyHidden,
                 recountRequired = l.recountRequired,

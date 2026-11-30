@@ -324,8 +324,11 @@ class WarehouseStore:
             self._ensure_column(conn, "scan_events", "container_id", "TEXT")
             self._ensure_column(conn, "warehouse_documents", "require_cell_scan", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "warehouse_documents", "blind_count", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "warehouse_documents", "use_pallets", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "document_lines", "route_order", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "document_lines", "expected_expiry_date", "TEXT")
+            self._ensure_column(conn, "document_lines", "planned_batch_number", "TEXT")
+            self._ensure_column(conn, "document_lines", "planned_expiry_date", "TEXT")
             self._ensure_column(conn, "document_lines", "shortage_reported", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "document_lines", "recount_required", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "document_lines", "recount_qty", "REAL")
@@ -469,6 +472,14 @@ class WarehouseStore:
                     {"lineId": "L-1", "skuId": "SKU-001", "expectedCellId": "A-01-02-01", "plannedQty": 20.0},
                     {"lineId": "L-2", "skuId": "SKU-002", "expectedCellId": "B-03-01-04", "plannedQty": 5.0},
                     {"lineId": "L-3", "skuId": "SKU-003", "expectedCellId": "C-02-04-02", "plannedQty": 12.0},
+                    {
+                        "lineId": "L-4",
+                        "skuId": "SKU-007",
+                        "expectedCellId": "C-02-04-02",
+                        "plannedBatchNumber": "B-2026-11",
+                        "plannedExpiryDate": "2027-06-01",
+                        "plannedQty": 12.0,
+                    },
                 ],
             }
         )
@@ -961,6 +972,7 @@ class WarehouseStore:
         allow_over = bool(payload.get("allowOverReceipt", doc_type == "INVENTORY"))
         require_cell_scan = bool(payload.get("requireCellScan", False))
         blind_count = bool(payload.get("blindCount", False))
+        use_pallets = bool(payload.get("usePallets", False))
 
         for line in lines:
             sku_id = str(line.get("skuId") or "").strip()
@@ -1034,8 +1046,8 @@ class WarehouseStore:
                 """
                 INSERT INTO warehouse_documents
                 (doc_id, warehouse_id, doc_number, doc_type, status, counterparty_name,
-                 allow_unexpected_sku, allow_over_receipt, require_cell_scan, blind_count, version, updated_cursor, created_at)
-                VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?, ?, ?, 1, ?, ?)
+                 allow_unexpected_sku, allow_over_receipt, require_cell_scan, blind_count, use_pallets, version, updated_cursor, created_at)
+                VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 ON CONFLICT(doc_id) DO UPDATE SET
                     doc_number = excluded.doc_number,
                     doc_type = excluded.doc_type,
@@ -1044,6 +1056,7 @@ class WarehouseStore:
                     allow_over_receipt = excluded.allow_over_receipt,
                     require_cell_scan = excluded.require_cell_scan,
                     blind_count = excluded.blind_count,
+                    use_pallets = excluded.use_pallets,
                     version = warehouse_documents.version + 1,
                     updated_cursor = excluded.updated_cursor
                 """,
@@ -1057,6 +1070,7 @@ class WarehouseStore:
                     int(allow_over),
                     int(require_cell_scan),
                     int(blind_count),
+                    int(use_pallets),
                     cursor,
                     utc_now_iso(),
                 ),
@@ -1070,7 +1084,10 @@ class WarehouseStore:
                 ordered_lines.sort(key=lambda pair: str(pair[1].get("expectedCellId") or pair[1].get("cellCode") or "ZZZ"))
 
             for seq_pos, (orig_idx, line) in enumerate(ordered_lines, start=1):
-                line_id = str(line.get("lineId") or f"{doc_id}-L{orig_idx}").strip()
+                raw_line_id = str(line.get("lineId") or f"{doc_id}-L{orig_idx}").strip()
+                # Защита от коллизии line_id с другим документом (напр., когда форма прислала L-1)
+                owner = conn.execute("SELECT doc_id FROM document_lines WHERE line_id = ?", (raw_line_id,)).fetchone()
+                line_id = f"{doc_id}-{raw_line_id}" if (owner and owner["doc_id"] != doc_id) else raw_line_id
                 sku_id = str(line["skuId"]).strip()
                 ch_id = line.get("characteristicId") or None
                 planned_qty = float(line.get("plannedQty", 0.0))
@@ -1079,20 +1096,24 @@ class WarehouseStore:
                 cell_id = line.get("expectedCellId") or line.get("cellCode")
                 route_order = int(line.get("routeOrder") or seq_pos)
                 expected_expiry = line.get("expectedExpiryDate") or None
+                planned_batch = (str(line.get("plannedBatchNumber") or line.get("batchNumber") or "").strip()) or None
+                planned_expiry = (str(line.get("plannedExpiryDate") or line.get("expiryDate") or "").strip()) or None
                 conn.execute(
                     """
                     INSERT INTO document_lines
                     (line_id, doc_id, sku_id, characteristic_id, expected_cell_id, route_order,
-                     expected_expiry_date, shortage_reported, planned_qty, actual_qty, conflict_state)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0.0, 'NONE')
+                     expected_expiry_date, planned_batch_number, planned_expiry_date, shortage_reported, planned_qty, actual_qty, conflict_state)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0.0, 'NONE')
                     ON CONFLICT(line_id) DO UPDATE SET
                         characteristic_id = excluded.characteristic_id,
                         planned_qty = excluded.planned_qty,
                         expected_cell_id = excluded.expected_cell_id,
                         route_order = excluded.route_order,
-                        expected_expiry_date = excluded.expected_expiry_date
+                        expected_expiry_date = excluded.expected_expiry_date,
+                        planned_batch_number = excluded.planned_batch_number,
+                        planned_expiry_date = excluded.planned_expiry_date
                     """,
-                    (line_id, doc_id, sku_id, ch_id, cell_id, route_order, expected_expiry, planned_qty),
+                    (line_id, doc_id, sku_id, ch_id, cell_id, route_order, expected_expiry, planned_batch, planned_expiry, planned_qty),
                 )
         return self.get_document_detail(doc_id)
 
@@ -1206,6 +1227,7 @@ class WarehouseStore:
             "allowOverReceipt": bool(doc["allow_over_receipt"]),
             "requireCellScan": bool(doc["require_cell_scan"]),
             "blindCount": bool(doc["blind_count"]),
+            "usePallets": bool(doc["use_pallets"]),
             "external1cRef": doc["external_1c_ref"],
             "version": int(doc["version"]),
             "completedBy": doc["completed_by"],
@@ -1263,6 +1285,8 @@ class WarehouseStore:
             "expectedCellId": l["expected_cell_id"],
             "routeOrder": int(l["route_order"] or 0),
             "expectedExpiryDate": l["expected_expiry_date"],
+            "plannedBatchNumber": l["planned_batch_number"],
+            "plannedExpiryDate": l["planned_expiry_date"],
             "shortageReported": bool(l["shortage_reported"]),
             "recountRequired": bool(l["recount_required"]),
             "recountQty": float(l["recount_qty"]) if l["recount_qty"] is not None else None,
@@ -1274,7 +1298,15 @@ class WarehouseStore:
             "operatorBreakdown": {k: v for k, v in op_by_dim.get(dim, {}).items() if v != 0.0},
             "operatorBreakdownNames": {k: v for k, v in op_names_by_dim.get(dim, {}).items() if v != 0.0},
             "seriesBreakdown": [
-                {"batchNumber": k[0], "expiryDate": k[1], "qty": v}
+                {
+                    "batchNumber": k[0],
+                    "expiryDate": k[1],
+                    "qty": v,
+                    "isNewSeries": bool(
+                        (k[0] and k[0] != l["planned_batch_number"])
+                        or (k[1] and k[1] != l["planned_expiry_date"])
+                    ),
+                }
                 for k, v in series_by_dim.get(dim, {}).items()
                 if v > 0.0
             ],
@@ -1455,6 +1487,22 @@ class WarehouseStore:
 
                 prod_info = conn.execute("SELECT series_policy FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
                 series_policy = prod_info["series_policy"] if prod_info else "NONE"
+
+                # Если в строке приёмки задана плановая серия от 1С, а в скане серия не указана — подставляем плановую
+                if not batch_number or not expiry_date:
+                    plan_line = conn.execute(
+                        """
+                        SELECT planned_batch_number, planned_expiry_date FROM document_lines
+                        WHERE doc_id = ? AND sku_id = ? AND COALESCE(characteristic_id, '') = COALESCE(?, '')
+                        LIMIT 1
+                        """,
+                        (doc_id, sku_id, characteristic_id),
+                    ).fetchone()
+                    if plan_line:
+                        if not batch_number and plan_line["planned_batch_number"]:
+                            batch_number = plan_line["planned_batch_number"]
+                        if not expiry_date and plan_line["planned_expiry_date"]:
+                            expiry_date = plan_line["planned_expiry_date"]
 
                 # 4. Проверка политики серий и сроков годности 1С
                 if qty_delta > 0:

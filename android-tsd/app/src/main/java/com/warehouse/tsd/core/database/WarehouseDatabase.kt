@@ -109,6 +109,7 @@ data class DocumentEntity(
     val allowUnexpectedSku: Boolean = true,
     val allowOverReceipt: Boolean = false,
     val blindCount: Boolean = false,
+    val usePallets: Boolean = false,
     val external1cRef: String? = null,
     val version: Long = 1L,
     val activeOperatorsCsv: String = "",
@@ -130,11 +131,19 @@ data class DocumentLineEntity(
     @PrimaryKey val lineId: String,
     val docId: String,
     val skuId: String,
+    val articleFallback: String = "",
+    val productNameFallback: String = "",
+    val baseUnitFallback: String = "шт",
+    val seriesPolicyFallback: String = "NONE",
+    val imageHashFallback: String? = null,
     val characteristicId: String? = null,
     val characteristicName: String? = null,
     val expectedCellCode: String? = null,
     val routeOrder: Int = 0,
     val expectedExpiryDate: String? = null,
+    val plannedBatchNumber: String? = null,
+    val plannedExpiryDate: String? = null,
+    val seriesSummary: String = "",
     val shortageReported: Boolean = false,
     val plannedQtyHidden: Boolean = false,
     val recountRequired: Boolean = false,
@@ -202,6 +211,9 @@ data class DocumentLineWithProduct(
     val expectedCellCode: String?,
     val routeOrder: Int,
     val expectedExpiryDate: String?,
+    val plannedBatchNumber: String?,
+    val plannedExpiryDate: String?,
+    val seriesSummary: String,
     val shortageReported: Boolean,
     val plannedQtyHidden: Boolean,
     val recountRequired: Boolean,
@@ -289,18 +301,29 @@ interface WarehouseDao {
         """
         SELECT l.lineId, l.docId, l.skuId, l.characteristicId,
                COALESCE(l.characteristicName, c.name) AS characteristicName,
-               p.article, p.name AS productName, p.baseUnit, p.seriesPolicy,
-               p.imageHash, l.expectedCellCode, l.routeOrder, l.expectedExpiryDate,
+               COALESCE(NULLIF(p.article, ''), l.articleFallback, l.skuId) AS article,
+               COALESCE(NULLIF(p.name, ''), l.productNameFallback, l.skuId) AS productName,
+               COALESCE(NULLIF(p.baseUnit, ''), l.baseUnitFallback, 'шт') AS baseUnit,
+               COALESCE(NULLIF(p.seriesPolicy, ''), l.seriesPolicyFallback, 'NONE') AS seriesPolicy,
+               COALESCE(p.imageHash, l.imageHashFallback) AS imageHash,
+               l.expectedCellCode, l.routeOrder, l.expectedExpiryDate,
+               l.plannedBatchNumber, l.plannedExpiryDate, l.seriesSummary,
                l.shortageReported, l.plannedQtyHidden, l.recountRequired, l.recountBy,
                l.plannedQty, l.actualQty, l.conflictState
         FROM document_lines l
-        INNER JOIN products p ON p.skuId = l.skuId
+        LEFT JOIN products p ON p.skuId = l.skuId
         LEFT JOIN product_characteristics c ON c.characteristicId = l.characteristicId
         WHERE l.docId = :docId
         ORDER BY l.routeOrder ASC, l.lineId ASC
         """
     )
     fun observeDocumentLines(docId: String): Flow<List<DocumentLineWithProduct>>
+
+    @Query("SELECT * FROM product_packages WHERE skuId = :skuId ORDER BY multiplier ASC")
+    fun observePackagesForSku(skuId: String): Flow<List<PackageEntity>>
+
+    @Query("SELECT * FROM product_packages WHERE skuId = :skuId ORDER BY multiplier ASC")
+    suspend fun getPackagesForSku(skuId: String): List<PackageEntity>
 
     @Query(
         """
@@ -346,7 +369,7 @@ interface WarehouseDao {
         SyncMetaEntity::class,
         ScanEventEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {
