@@ -254,7 +254,7 @@
         <div class="hero-badges">
           <span class="badge green">Наша версия: v0.10.0 (R8 · 10.8 МБ · 1.14с старт)</span>
           <span class="badge blue">Прямой режим 1С Basic Auth + опц. BFF</span>
-          <span class="badge purple">44 функции · 8 доменов · 30 плейлистов @sklad15</span>
+          <span class="badge purple">50 функций · 8 доменов · KPI &amp; Регистры 1С · @sklad15</span>
         </div>
       </div>
       <div class="hero-actions">
@@ -271,10 +271,11 @@
 
     <!-- Main Navigation Tabs -->
     <div class="tabs">
-      <button class="tab active" data-tab="matrix" onclick="switchTab('matrix')">1. Матрица сравнения (44)</button>
+      <button class="tab active" data-tab="matrix" onclick="switchTab('matrix')">1. Матрица сравнения (50)</button>
       <button class="tab" data-tab="sync" onclick="switchTab('sync')">2. Обмен с 1С (6 схем)</button>
       <button class="tab" data-tab="roadmap" onclick="switchTab('roadmap')">3. Roadmap v0.11 → v1.2</button>
-      <button class="tab" data-tab="youtube" onclick="switchTab('youtube')">4. Канал @sklad15 + NotebookLM</button>
+      <button class="tab" data-tab="kpi" onclick="switchTab('kpi')">4. KPI, Регистры 1С и Графики</button>
+      <button class="tab" data-tab="youtube" onclick="switchTab('youtube')">5. Канал @sklad15 + NotebookLM</button>
     </div>
 
     <!-- TAB 1: FEATURE MATRIX -->
@@ -337,7 +338,75 @@
       <div class="roadmap-grid" id="roadmapGrid"></div>
     </section>
 
-    <!-- TAB 4: YOUTUBE @SKLAD15 + NOTEBOOKLM -->
+    <!-- TAB 4: KPI, 1C REGISTERS & SCHEDULES -->
+    <section id="tab-kpi" class="panel">
+      <div class="advisor" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0 0 4px;">Прототип KPI-дашборда и графиков работы (данные из тех. регистров расширения 1С)</h3>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);">
+              Фильтруйте по складу — интерактивно пересчитываются рейтинг смены, почасовой график сканов, простои и антифрод ручного ввода «+1».
+            </p>
+          </div>
+          <div class="filter-row" id="kpiWhPills"></div>
+        </div>
+        <div class="kpi-grid" id="kpiSimSummary" style="margin-bottom:14px;"></div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:14px;">
+          <div class="arch-card">
+            <div class="arch-title">
+              <span>Почасовой график активности смены (08:00–19:00)</span>
+              <span class="badge green">Сканы vs Ручной +1</span>
+            </div>
+            <div id="hourlyChart" style="width:100%;overflow-x:auto;"></div>
+            <div style="font-size:11.5px;color:var(--muted);">
+              Зелёный — аппаратные сканы ШК, жёлтый — ручные нажатия <code>+1</code> (контроль дисциплины), провалы показывают простои смены.
+            </div>
+          </div>
+
+          <div class="arch-card">
+            <div class="arch-title">
+              <span>График выработки и занятости по дням (Пн–Вс)</span>
+              <span class="badge blue">Табель + Смены</span>
+            </div>
+            <div id="weeklyHeatmap"></div>
+            <div style="font-size:11.5px;color:var(--muted);">
+              Интенсивность цвета = количество обработанных строк за смену. Помогает видеть пиковые дни и планировать график выходов.
+            </div>
+          </div>
+        </div>
+
+        <div class="arch-card">
+          <div class="arch-title">
+            <span>Оценка сотрудников (KPI), простои и умная раздача заданий</span>
+            <span class="badge purple">Формула: Скорость × Точность − Штрафы</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:12.5px;text-align:left;">
+              <thead>
+                <tr style="border-bottom:1px solid var(--border-strong);color:var(--muted);font-size:11px;text-transform:uppercase;">
+                  <th style="padding:8px 8px;">Сотрудник</th>
+                  <th style="padding:8px 8px;">Склад</th>
+                  <th style="padding:8px 8px;">Смена (факт)</th>
+                  <th style="padding:8px 8px;">Строк / ч</th>
+                  <th style="padding:8px 8px;">Точность</th>
+                  <th style="padding:8px 8px;">Ручной +1</th>
+                  <th style="padding:8px 8px;">Простои</th>
+                  <th style="padding:8px 8px;">KPI балл</th>
+                  <th style="padding:8px 8px;">Статус / Раздача</th>
+                </tr>
+              </thead>
+              <tbody id="kpiEmployeeTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="margin:0 0 10px;">Архитектура технических регистров в расширении 1С:УТ 11 (без веб-админки)</h3>
+      <div class="arch-grid" id="kpiRegistersGrid"></div>
+    </section>
+
+    <!-- TAB 5: YOUTUBE @SKLAD15 + NOTEBOOKLM -->
     <section id="tab-youtube" class="panel">
       <div class="nlm-box" style="margin-bottom:18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -542,10 +611,30 @@ const FEATURES = [
     sklad15: "Переключение локали обычно требует отдельной локализации конфигурации.",
     ours: "НАШЕ ПРЕИМУЩЕСТВО (v0.9.0): мгновенное переключение RU / RO / EN без перезапуска и без потери сканов + настройка через MDM.",
     todo: "Локализовать также системные сообщения ViewModel (ошибки синка/входа) на RO и EN." },
-  { id: "team_kpi_analytics", cat: "Права и команда", name: "Аналитика и KPI кладовщиков (скорость сканов, ошибки, время сборки)", tier: "Омни", status: "missing", prio: "P3",
-    sklad15: "В новой веб-панели Склад 15 (плейлист @sklad15) есть дашборд аналитики по документам и активности сотрудников.",
-    ours: "Есть базовые логи и Prometheus /metrics в BFF, но нет отчёта по выработке сотрудников в 1С.",
-    todo: "Добавить регистр статистики сканов в 1С + отчёт «Выработка кладовщиков (строк/час, расхождения)»." },
+  { id: "team_kpi_analytics", cat: "Права и команда", name: "Оценка работы сотрудников (KPI): скорость, точность, рейтинг и премия", tier: "Омни", status: "missing", prio: "P1",
+    sklad15: "В веб-панели Склад 15 есть базовая статистика по документам и активности сотрудников.",
+    ours: "Есть базовые логи и /metrics в BFF, но нет расчёта KPI и рейтингов в 1С.",
+    todo: "Считать в 1С: строк/час, ед/час, % точности без расхождений, интегральный KPI-балл (0–100) и коэффициент сдельной премии." },
+  { id: "team_1c_telemetry_reg", cat: "Права и команда", name: "Технические регистры телеметрии операций в расширении 1С", tier: "Омни", status: "missing", prio: "P1",
+    sklad15: "Логи хранятся внутри сервера Mobile SMARTS, а не в нативных регистрах накопления 1С.",
+    ours: "Сейчас Android шлёт события сканов, но в расширении 1С ещё нет регистров выработки и хронометража.",
+    todo: "Добавить в onec-extension РегистрНакопления.ТСД_ВыработкаСотрудников (обороты по операциям, сканам, ошибкам, секундам) и РегистрСведений.ТСД_СменыСотрудников." },
+  { id: "team_task_dispatch_sla", cat: "Права и команда", name: "Персональная раздача заданий сотрудникам, приоритеты и SLA", tier: "Омни", status: "partial", prio: "P1",
+    sklad15: "Назначение документа конкретному кладовщику и отслеживание статуса «В работе / Завершено».",
+    ours: "В Android v0.10.0 уже заложено поле assignedOperatorId и фильтрация, но нет очереди раздачи и контроля SLA в 1С.",
+    todo: "Добавить РегистрСведений.ТСД_НазначенияЗаданий: приоритет (Срочно/Обычный), время выдачи → взятия → завершения, контроль просрочки SLA." },
+  { id: "team_shifts_schedules", cat: "Права и команда", name: "Графики работы, учёт смен (бейдж вход/выход) и контроль простоев", tier: "Омни", status: "missing", prio: "P1",
+    sklad15: "Базовый лог авторизаций без полноценного анализа простоев и графиков пиковых часов склада.",
+    ours: "Есть вход по бейджу и автоблокировка по простою (offlinePinTimeoutMin), но события начала/конца смены и простоев не пишутся в 1С.",
+    todo: "Фиксировать START_SHIFT / END_SHIFT / IDLE_PAUSE в 1С → строить почасовые графики пиковой нагрузки склада и табель фактической работы сотрудников." },
+  { id: "team_antifraud_manual", cat: "Права и команда", name: "Антифрод и дисциплина сканирования (сканы vs ручное «+1»)", tier: "Омни", status: "missing", prio: "P1",
+    sklad15: "Обычно ограничивается полным запретом ручного ввода количества.",
+    ours: "НАШЕ ПОТЕНЦИАЛЬНОЕ ПРЕИМУЩЕСТВО: в ScanEvent уже передаётся source (BROADCAST_SCANNER vs MANUAL_INPUT), осталось агрегировать в 1С.",
+    todo: "Считать % ручных правок (+1 без скана), частоту ошибок «чужой ШК / дубль КИЗ» и подсвечивать аномалии руководителю склада." },
+  { id: "team_1c_skd_reports", cat: "Права и команда", name: "Встроенные СКД-отчёты и графики выработки прямо в 1С (без веб-админки)", tier: "Омни", status: "missing", prio: "P1",
+    sklad15: "Требует отдельной веб-панели сервера Mobile SMARTS.",
+    ours: "Отчётов СКД в расширении 1С пока нет.",
+    todo: "Добавить в расширение УТ 11 готовые отчёты СКД: «Рейтинг KPI смены», «Почасовая загрузка и простои», «Выполнение SLA раздачи заданий»." },
   { id: "team_nocode_bp", cat: "Права и команда", name: "Конструктор бизнес-процессов (добавление новых операций без кода)", tier: "Расширенный", status: "missing", prio: "P3",
     sklad15: "Фирменная панель управления Mobile SMARTS позволяет визуально менять алгоритмы экранов ТСД.",
     ours: "Операции реализованы нативно в Kotlin/Compose (поэтому приложение весит 10.8 МБ и стартует за 1.14 сек).",
@@ -672,11 +761,12 @@ const ROADMAP = [
     ]
   },
   {
-    version: "v0.12 — Упаковки, SSCC и Серийники (P1)",
+    version: "v0.12 — KPI, Регистры 1С, Упаковки и SSCC (P1)",
     tag: "Спринт 2 · 2 недели",
     tagClass: "amber",
-    goal: "Выйти на паритет со «Склад 15 Базовый + Расширенный» в логистике и электронике.",
+    goal: "Добавить оценку работы сотрудников, технические регистры выработки/смен/графиков в 1С + агрегацию SSCC и серийники.",
     items: [
+      { t: "Технические регистры KPI, смен и раздачи заданий в расширении 1С", d: "ТСД_ВыработкаСотрудников, ТСД_СменыСотрудников, ТСД_НазначенияЗаданий, ТСД_НормативыKPI + СКД-отчёты с графиками загрузки, простоев и антифродом ручного «+1»." },
       { t: "Упаковочный лист и иерархическая агрегация SSCC-18", d: "Сборка коробов и палет с генерацией GS1 SSCC, вложенностью КИЗ/товаров и печатью транспортной этикетки." },
       { t: "Поштучный учёт серийных номеров (S/N / IMEI)", d: "Обязательный запрос уникального серийного номера для электроники/оборудования с защитой от дублей." },
       { t: "Приёмка «по факту» (создание документа с нуля) + Сбор ШК", d: "Создание приходного документа прямо на ТСД с выбором поставщика/склада/организации + экспорт CSV с устройства." },
@@ -1012,11 +1102,193 @@ function copyNotebookLmPack() {
   navigator.clipboard.writeText(txt).then(() => showToast("Набор ссылок и промпт для NotebookLM скопированы!"));
 }
 
+// --- TAB 4: KPI, 1C REGISTERS & SCHEDULES ---
+const KPI_EMPLOYEES = [
+  { id: "e1", name: "Иванов Иван", role: "Старший смены", wh: "Склад Основной", shift: "08:02 – 17:15", lph: 94, acc: 99.4, manualPct: 3, idleMin: 18, status: "Свободен", week: [620, 710, 680, 740, 690, 210, 0], hourly: [[65,2],[88,3],[102,4],[96,2],[45,1],[84,3],[98,4],[91,2],[74,2],[60,1],[38,1],[12,0]] },
+  { id: "e2", name: "Чегодаев П.", role: "Приёмщик", wh: "Склад Основной", shift: "08:05 – 17:04", lph: 86, acc: 98.8, manualPct: 6, idleMin: 26, status: "В работе (ПР-320)", week: [580, 640, 610, 590, 660, 0, 0], hourly: [[54,3],[79,5],[92,6],[85,4],[30,2],[76,5],[89,6],[82,4],[68,4],[55,3],[29,2],[8,0]] },
+  { id: "e3", name: "Петров Алексей", role: "Сборщик", wh: "Склад Юг", shift: "08:12 – 17:01", lph: 78, acc: 96.2, manualPct: 19, idleMin: 47, status: "Свободен", week: [490, 520, 460, 510, 480, 310, 0], hourly: [[42,8],[68,14],[74,16],[62,15],[20,4],[58,12],[69,15],[64,13],[50,11],[41,8],[18,4],[4,1]] },
+  { id: "e4", name: "Сидорова Анна", role: "Приёмщик", wh: "Склад Юг", shift: "08:00 – 17:08", lph: 102, acc: 99.7, manualPct: 2, idleMin: 14, status: "В работе (ОТГ-315)", week: [730, 790, 760, 810, 770, 0, 0], hourly: [[72,1],[98,2],[112,2],[105,2],[52,1],[94,2],[108,2],[101,2],[84,1],[68,1],[44,1],[15,0]] },
+];
+
+const KPI_REGISTERS = [
+  {
+    title: "РегистрНакопления.ТСД_ВыработкаСотрудников",
+    badge: "Обороты (KPI и хронометраж)",
+    badgeClass: "green",
+    flow: "Измерения: Сотрудник · Организация · Склад · ТипОперации · ДокументОснование · ТСД",
+    pros: [
+      "Ресурсы: КоличествоСканов, КоличествоРучныхВводов (+1), КоличествоСтрок, КоличествоЕдиниц, КоличествоОшибок, ЗатраченоСекунд",
+      "Пополняется автоматически из /events/batch и /docs/{id}/complete без участия кладовщика",
+      "Мгновенный расчёт в 1С: строк/час, точность %, доля ручных правок (антифрод), нагрузка по часам"
+    ],
+    cons: [
+      "Для расчёта длительности операции Android передаёт метки startedAt и scannedAt по каждому событию"
+    ]
+  },
+  {
+    title: "РегистрСведений.ТСД_СменыСотрудников",
+    badge: "График работы и простои",
+    badgeClass: "blue",
+    flow: "Измерения: Сотрудник · НачалоСмены · ТСД   |   Ресурсы: ОкончаниеСмены · АктивныхМинут · ПростойМинут · Склад",
+    pros: [
+      "Автоматическая фиксация начала смены при скане бейджа (/auth/badge-login) и закрытия при выходе/таймауте",
+      "Выявляет простои (паузы > 5–10 минут между сканами внутри активного задания)",
+      "Строит фактический график выходов, переработок и пиковых часов склада прямо в УТ 11"
+    ],
+    cons: [
+      "Требует отправки лёгкого события END_SHIFT / IDLE_LOCK при завершении смены на ТСД"
+    ]
+  },
+  {
+    title: "РегистрСведений.ТСД_НазначенияЗаданий",
+    badge: "Умная раздача и SLA",
+    badgeClass: "purple",
+    flow: "Измерения: ДокументОснование   |   Ресурсы: НазначенСотруднику · Приоритет · Статус · ВремяВыдачи · ВремяВзятия · ВремяЗавершения",
+    pros: [
+      "Начальник смены в 1С видит свободных кладовщиков с лучшим KPI и назначает накладную в 1 клик",
+      "Контроль SLA: сколько минут документ лежал в очереди до взятия и сколько собирался",
+      "На ТСД срочные задания поднимаются вверх списка с красным бейджем «СРОЧНО»"
+    ],
+    cons: [
+      "Опционально: если сотрудник не назначен, документ попадает в общий пул склада (как сейчас)"
+    ]
+  },
+  {
+    title: "РегистрСведений.ТСД_НормативыKPI",
+    badge: "Гибкие нормативы и премии",
+    badgeClass: "amber",
+    flow: "Измерения: Склад · ТипОперации   |   Ресурсы: НормаСтрокВЧас · ВесОшибки · ПорогРучногоВводаПроц · ПорогПростояМин",
+    pros: [
+      "Разные нормы для приёмки, отгрузки (мелкоштучка vs палеты) и инвентаризации",
+      "Формула балла: 50% скорость к норме + 35% точность − штраф за ручной +1 сверх порога − штраф за простои",
+      "Готовая база для расчёта сдельной премии кладовщиков прямо в 1С"
+    ],
+    cons: [
+      "Нормативы рекомендуется откалибровать по факту первых 2 недель телеметрии"
+    ]
+  }
+];
+
+let kpiWhFilter = "Все склады";
+
+function calcKpiScore(e) {
+  const speedPart = Math.min(1.15, e.lph / 90) * 50;
+  const accPart = ((e.acc - 90) / 10) * 35;
+  const manualPenalty = Math.max(0, e.manualPct - 8) * 0.9;
+  const idlePenalty = Math.max(0, e.idleMin - 25) * 0.25;
+  return Math.max(0, Math.min(100, Math.round(speedPart + accPart + 15 - manualPenalty - idlePenalty)));
+}
+
+function setKpiWh(wh) { kpiWhFilter = wh; renderKpiTab(); }
+
+function assignMockTask(empName) {
+  showToast(`Задание назначено сотруднику: ${empName} (запись в ТСД_НазначенияЗаданий)`);
+}
+
+function renderKpiTab() {
+  const whs = ["Все склады", ...new Set(KPI_EMPLOYEES.map(e => e.wh))];
+  document.getElementById("kpiWhPills").innerHTML = whs.map(w =>
+    `<button class="pill ${kpiWhFilter === w ? 'active' : ''}" onclick="setKpiWh('${w}')">${w}</button>`
+  ).join("");
+
+  const emps = kpiWhFilter === "Все склады" ? KPI_EMPLOYEES : KPI_EMPLOYEES.filter(e => e.wh === kpiWhFilter);
+  const avgLph = Math.round(emps.reduce((s, e) => s + e.lph, 0) / emps.length);
+  const avgAcc = (emps.reduce((s, e) => s + e.acc, 0) / emps.length).toFixed(1);
+  const avgManual = Math.round(emps.reduce((s, e) => s + e.manualPct, 0) / emps.length);
+  const avgScore = Math.round(emps.reduce((s, e) => s + calcKpiScore(e), 0) / emps.length);
+
+  document.getElementById("kpiSimSummary").innerHTML = `
+    <div class="kpi"><div class="kpi-label">Средняя скорость</div><div class="kpi-val" style="color:#6ee7b7">${avgLph}</div><div class="kpi-sub">строк / час на сотрудника</div></div>
+    <div class="kpi"><div class="kpi-label">Точность сканирования</div><div class="kpi-val" style="color:#7dd3fc">${avgAcc}%</div><div class="kpi-sub">без пересорта и расхождений</div></div>
+    <div class="kpi"><div class="kpi-label">Доля ручного «+1»</div><div class="kpi-val" style="color:${avgManual > 10 ? '#fcd34d' : '#6ee7b7'}">${avgManual}%</div><div class="kpi-sub">порог антифрода: до 8%</div></div>
+    <div class="kpi"><div class="kpi-label">Средний KPI смены</div><div class="kpi-val" style="color:#c4b5fd">${avgScore}/100</div><div class="kpi-sub">активных сотрудников: ${emps.length}</div></div>
+  `;
+
+  // Hourly SVG Bar Chart (08:00..19:00)
+  const hours = ["08","09","10","11","12","13","14","15","16","17","18","19"];
+  const totals = hours.map((_, i) => {
+    const scan = emps.reduce((s, e) => s + e.hourly[i][0], 0);
+    const man = emps.reduce((s, e) => s + e.hourly[i][1], 0);
+    return { h: hours[i], scan, man, sum: scan + man };
+  });
+  const maxVal = Math.max(1, ...totals.map(t => t.sum));
+  const svgW = 480, svgH = 175, barW = 24, gap = 14, padL = 16, padB = 26, chartH = 132;
+  const bars = totals.map((t, i) => {
+    const x = padL + i * (barW + gap);
+    const hScan = Math.round((t.scan / maxVal) * chartH);
+    const hMan = Math.round((t.man / maxVal) * chartH);
+    const yScan = svgH - padB - hScan;
+    const yMan = yScan - hMan;
+    return `
+      <rect x="${x}" y="${yScan}" width="${barW}" height="${hScan}" rx="4" fill="#10b981"></rect>
+      <rect x="${x}" y="${yMan}" width="${barW}" height="${hMan}" rx="3" fill="#f59e0b"></rect>
+      <text x="${x + barW/2}" y="${yMan - 4}" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700">${t.sum}</text>
+      <text x="${x + barW/2}" y="${svgH - 8}" text-anchor="middle" fill="#cbd5e1" font-size="10">${t.h}:00</text>
+    `;
+  }).join("");
+  document.getElementById("hourlyChart").innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%;height:auto;display:block;">${bars}</svg>`;
+
+  // Weekly Heatmap
+  const days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+  const maxDay = Math.max(1, ...emps.flatMap(e => e.week));
+  document.getElementById("weeklyHeatmap").innerHTML = `
+    <div style="display:grid;grid-template-columns:115px repeat(7,1fr);gap:5px;align-items:center;font-size:11px;">
+      <div></div>${days.map(d => `<div style="text-align:center;color:var(--muted);font-weight:700;">${d}</div>`).join("")}
+      ${emps.map(e => `
+        <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${e.name}</div>
+        ${e.week.map(v => {
+          const alpha = v === 0 ? 0.08 : (0.22 + 0.72 * (v / maxDay)).toFixed(2);
+          const bg = v === 0 ? "rgba(148,163,184,0.08)" : `rgba(16,185,129,${alpha})`;
+          const txt = v === 0 ? "выход." : v;
+          return `<div title="${e.name}: ${v} строк" style="background:${bg};border:1px solid var(--border);border-radius:6px;padding:7px 2px;text-align:center;font-weight:700;color:${v > 0 ? '#f8fafc' : '#64748b'};font-size:10.5px;">${txt}</div>`;
+        }).join("")}
+      `).join("")}
+    </div>
+  `;
+
+  // Employee KPI Table
+  document.getElementById("kpiEmployeeTable").innerHTML = emps
+    .slice()
+    .sort((a, b) => calcKpiScore(b) - calcKpiScore(a))
+    .map(e => {
+      const score = calcKpiScore(e);
+      const scoreClass = score >= 88 ? "green" : score >= 75 ? "amber" : "rose";
+      const manWarn = e.manualPct > 10 ? `<span class="badge rose">${e.manualPct}% ⚠</span>` : `<span class="badge green">${e.manualPct}%</span>`;
+      const idleWarn = e.idleMin > 35 ? `<span style="color:#fda4af;font-weight:700;">${e.idleMin} мин</span>` : `${e.idleMin} мин`;
+      return `
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:9px 8px;"><b>${e.name}</b><div style="font-size:11px;color:var(--muted);">${e.role}</div></td>
+          <td style="padding:9px 8px;color:var(--muted);">${e.wh}</td>
+          <td style="padding:9px 8px;font-family:monospace;font-size:12px;">${e.shift}</td>
+          <td style="padding:9px 8px;font-weight:700;">${e.lph}</td>
+          <td style="padding:9px 8px;color:#6ee7b7;font-weight:700;">${e.acc}%</td>
+          <td style="padding:9px 8px;">${manWarn}</td>
+          <td style="padding:9px 8px;">${idleWarn}</td>
+          <td style="padding:9px 8px;"><span class="badge ${scoreClass}">${score} / 100</span></td>
+          <td style="padding:9px 8px;">
+            ${e.status === "Свободен"
+              ? `<button class="btn primary" style="padding:4px 9px;font-size:11.5px;" onclick="assignMockTask('${e.name}')">+ Назначить</button>`
+              : `<span class="badge blue">${e.status}</span>`}
+          </td>
+        </tr>`;
+    }).join("");
+
+  document.getElementById("kpiRegistersGrid").innerHTML = KPI_REGISTERS.map(r => `
+    <div class="arch-card">
+      <div class="arch-title"><span>${r.title}</span><span class="badge ${r.badgeClass}">${r.badge}</span></div>
+      <div class="arch-flow">${r.flow}</div>
+      <ul class="arch-list">${r.pros.map(p => `<li>${p}</li>`).join("")}</ul>
+      <div style="font-size:11.5px;color:var(--muted);border-top:1px solid var(--border);padding-top:6px;"><b>Заметка:</b> ${r.cons[0]}</div>
+    </div>
+  `).join("");
+}
+
 renderKpis();
 renderFilters();
 renderMatrix();
 renderSync();
 renderRoadmap();
+renderKpiTab();
 renderYoutube();
 </script>
 </body>
