@@ -287,8 +287,9 @@
   </div>
   <div class="toolbar">
     <button class="pill-btn" id="btn-compare" onclick="openCompare()">Сравнить (0/2)</button>
-    <a class="pill-btn" href="/admin" target="_blank">Админка BFF ↗</a>
-    <a class="pill-btn" href="/tsd" target="_blank">Текущий Web-ТСД ↗</a>
+    <a class="pill-btn local-only" href="/admin" target="_blank">Админка BFF ↗</a>
+    <a class="pill-btn local-only" href="/tsd" target="_blank">Текущий Web-ТСД ↗</a>
+    <a class="pill-btn" href="https://github.com/Untru/warehouse-tsd/releases/tag/v0.5.0" target="_blank">APK v0.5.0 ↗</a>
   </div>
 </header>
 
@@ -651,6 +652,10 @@ function render() {
       </div>
     </article>`;
   }).join('');
+}
+
+if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  document.querySelectorAll('.local-only').forEach(el => el.style.display = 'none');
 }
 
 render();
