@@ -6,7 +6,7 @@
 			<Synonym>
 				<v8:item>
 					<v8:lang>ru</v8:lang>
-					<v8:content>ТСД: HTTP-сервис обмена v1</v8:content>
+					<v8:content>ТСД: HTTP-сервис прямого обмена и BFF v1</v8:content>
 				</v8:item>
 			</Synonym>
 			<RootURL>tsd/v1</RootURL>
@@ -14,93 +14,166 @@
 			<SessionMaxAge>20</SessionMaxAge>
 		</Properties>
 		<ChildObjects>
+			<!-- === Служебные и BFF-методы === -->
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000031">
-				<Properties>
-					<Name>Пинг</Name>
-					<Template>/ping</Template>
-				</Properties>
+				<Properties><Name>Пинг</Name><Template>/ping</Template></Properties>
 				<ChildObjects>
 					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000032">
-						<Properties>
-							<Name>GET</Name>
-							<HTTPMethod>GET</HTTPMethod>
-							<Handler>ПроверитьСостояние</Handler>
-						</Properties>
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ПроверитьСостояние</Handler></Properties>
 					</Method>
 				</ChildObjects>
 			</URLTemplate>
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000033">
-				<Properties>
-					<Name>Изменения</Name>
-					<Template>/changes</Template>
-				</Properties>
+				<Properties><Name>Изменения</Name><Template>/changes</Template></Properties>
 				<ChildObjects>
 					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000034">
-						<Properties>
-							<Name>GET</Name>
-							<HTTPMethod>GET</HTTPMethod>
-							<Handler>ПолучитьИзменения</Handler>
-						</Properties>
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ПолучитьИзменения</Handler></Properties>
 					</Method>
 				</ChildObjects>
 			</URLTemplate>
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000035">
-				<Properties>
-					<Name>ПодтверждениеПакета</Name>
-					<Template>/changes/{batchId}/ack</Template>
-				</Properties>
+				<Properties><Name>ПодтверждениеПакета</Name><Template>/changes/{batchId}/ack</Template></Properties>
 				<ChildObjects>
 					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000036">
-						<Properties>
-							<Name>POST</Name>
-							<HTTPMethod>POST</HTTPMethod>
-							<Handler>ПодтвердитьПакет</Handler>
-						</Properties>
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ПодтвердитьПакет</Handler></Properties>
 					</Method>
 				</ChildObjects>
 			</URLTemplate>
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000037">
-				<Properties>
-					<Name>Медиа</Name>
-					<Template>/media/{imageFileId}</Template>
-				</Properties>
+				<Properties><Name>Медиа</Name><Template>/media/{imageFileId}</Template></Properties>
 				<ChildObjects>
 					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000038">
-						<Properties>
-							<Name>GET</Name>
-							<HTTPMethod>GET</HTTPMethod>
-							<Handler>ПолучитьМедиа</Handler>
-						</Properties>
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ПолучитьМедиа</Handler></Properties>
 					</Method>
 				</ChildObjects>
 			</URLTemplate>
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000039">
-				<Properties>
-					<Name>КомитДокумента</Name>
-					<Template>/documents/{docId}/commit</Template>
-				</Properties>
+				<Properties><Name>КомитДокумента</Name><Template>/documents/{docId}/commit</Template></Properties>
 				<ChildObjects>
 					<Method uuid="7c6b9a10-2e4d-4b88-9c31-10000000003a">
-						<Properties>
-							<Name>POST</Name>
-							<HTTPMethod>POST</HTTPMethod>
-							<Handler>ЗафиксироватьДокумент</Handler>
-						</Properties>
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ЗафиксироватьДокумент</Handler></Properties>
 					</Method>
 				</ChildObjects>
 			</URLTemplate>
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-10000000003b">
-				<Properties>
-					<Name>КомитСвободнойОперации</Name>
-					<Template>/free-ops/{draftId}/commit</Template>
-				</Properties>
+				<Properties><Name>КомитСвободнойОперации</Name><Template>/free-ops/{draftId}/commit</Template></Properties>
 				<ChildObjects>
 					<Method uuid="7c6b9a10-2e4d-4b88-9c31-10000000003c">
-						<Properties>
-							<Name>POST</Name>
-							<HTTPMethod>POST</HTTPMethod>
-							<Handler>ЗафиксироватьСвободнуюОперацию</Handler>
-						</Properties>
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ЗафиксироватьСвободнуюОперацию</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+
+			<!-- === Прямые клиентские методы для Android ТСД (без BFF, по Basic Auth + X-Operator-Token) === -->
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000101">
+				<Properties><Name>ВходПоБейджу</Name><Template>/auth/badge-login</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000102">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ВыполнитьВходПоБейджу</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000103">
+				<Properties><Name>НачальнаяВыгрузка</Name><Template>/sync/bootstrap</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000104">
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ПолучитьНачальнуюВыгрузку</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000105">
+				<Properties><Name>ДельтаСинхронизация</Name><Template>/sync/delta</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000106">
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ПолучитьДельту</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000107">
+				<Properties><Name>ПакетСканов</Name><Template>/events/batch</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000108">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ПринятьПакетСканов</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000109">
+				<Properties><Name>ПрисоединениеКДокументу</Name><Template>/docs/{docId}/join</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-10000000010a">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ПрисоединитьсяКДокументу</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-10000000010b">
+				<Properties><Name>ЗавершениеДокументаТСД</Name><Template>/docs/{docId}/complete</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-10000000010c">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ЗавершитьДокументТСД</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-10000000010d">
+				<Properties><Name>НедостачаСтроки</Name><Template>/docs/{docId}/lines/{lineId}/shortage</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-10000000010e">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ЗафиксироватьНедостачу</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-10000000010f">
+				<Properties><Name>ПересчетСтроки</Name><Template>/docs/{docId}/lines/{lineId}/recount</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000110">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ЗафиксироватьПересчет</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000111">
+				<Properties><Name>ПоискИнфо</Name><Template>/lookup</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000112">
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ВыполнитьПоискИнфо</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000113">
+				<Properties><Name>ПеремещениеМеждуЯчейками</Name><Template>/ops/transfer</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000114">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ВыполнитьПеремещение</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000115">
+				<Properties><Name>СинхронизацияСвободныхОпераций</Name><Template>/free-ops/sync</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000116">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>СинхронизироватьСвободныеОперации</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000117">
+				<Properties><Name>ПечатьЭтикетки</Name><Template>/print/label</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-100000000118">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>СформироватьЭтикеткуZPL</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000119">
+				<Properties><Name>ЛогиДиагностики</Name><Template>/diagnostics/logs</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-10000000011a">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ПринятьЛогиТСД</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-10000000011b">
+				<Properties><Name>МиниатюраТовара</Name><Template>/media/{skuId}/thumb.webp</Template></Properties>
+				<ChildObjects>
+					<Method uuid="7c6b9a10-2e4d-4b88-9c31-10000000011c">
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ПолучитьМиниатюруТовара</Handler></Properties>
 					</Method>
 				</ChildObjects>
 			</URLTemplate>

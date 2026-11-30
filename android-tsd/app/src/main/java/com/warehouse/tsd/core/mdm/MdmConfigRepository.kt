@@ -29,6 +29,8 @@ enum class HidTerminatorKey {
 data class MdmConfig(
     val apiBaseUrl: String = "http://10.0.2.2:8080/api/v1",
     val deviceToken: String = "DEV-TSD-TOKEN-001",
+    val httpBasicUser: String = "",
+    val httpBasicPassword: String = "",
     val warehouseId: String = "MAIN-WH-01",
     val scannerInputMode: ScannerInputMode = ScannerInputMode.BOTH_AUTO,
     val scannerIntentAction: String = "com.warehouse.tsd.SCAN",
@@ -110,6 +112,8 @@ object MdmConfigParser {
         val cfg = MdmConfig(
             apiBaseUrl = apiBaseUrl,
             deviceToken = nonBlankString("device_token", defaults.deviceToken),
+            httpBasicUser = (rawValues["http_basic_user"] as? String)?.trim() ?: defaults.httpBasicUser,
+            httpBasicPassword = (rawValues["http_basic_password"] as? String) ?: defaults.httpBasicPassword,
             warehouseId = nonBlankString("warehouse_id", defaults.warehouseId),
             scannerInputMode = scannerMode,
             scannerIntentAction = nonBlankString("scanner_intent_action", defaults.scannerIntentAction),
@@ -173,6 +177,8 @@ class MdmConfigRepository(private val context: Context) {
         prefs.edit()
             .putString("api_base_url", updated.apiBaseUrl)
             .putString("device_token", updated.deviceToken)
+            .putString("http_basic_user", updated.httpBasicUser)
+            .putString("http_basic_password", updated.httpBasicPassword)
             .putString("warehouse_id", updated.warehouseId)
             .putString("scanner_input_mode", updated.scannerInputMode.name)
             .putString("scanner_intent_action", updated.scannerIntentAction)
@@ -203,6 +209,8 @@ class MdmConfigRepository(private val context: Context) {
         return defaults.copy(
             apiBaseUrl = prefs.getString("api_base_url", defaults.apiBaseUrl)?.takeIf { it.isNotBlank() } ?: defaults.apiBaseUrl,
             deviceToken = prefs.getString("device_token", defaults.deviceToken)?.takeIf { it.isNotBlank() } ?: defaults.deviceToken,
+            httpBasicUser = prefs.getString("http_basic_user", defaults.httpBasicUser) ?: defaults.httpBasicUser,
+            httpBasicPassword = prefs.getString("http_basic_password", defaults.httpBasicPassword) ?: defaults.httpBasicPassword,
             warehouseId = prefs.getString("warehouse_id", defaults.warehouseId)?.takeIf { it.isNotBlank() } ?: defaults.warehouseId,
             scannerInputMode = runCatching { ScannerInputMode.valueOf(modeRaw) }.getOrDefault(defaults.scannerInputMode),
             scannerIntentAction = prefs.getString("scanner_intent_action", defaults.scannerIntentAction)?.takeIf { it.isNotBlank() }

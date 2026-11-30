@@ -1,16 +1,21 @@
 package com.warehouse.tsd
 
 import android.app.Application
+import android.content.Context
 import androidx.room.Room
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.warehouse.tsd.core.auth.AuthRepository
 import com.warehouse.tsd.core.database.WarehouseDatabase
 import com.warehouse.tsd.core.feedback.WarehouseFeedbackManager
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
+import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.scanner.ScanInputRouter
 import com.warehouse.tsd.core.sync.SyncManager
 import com.warehouse.tsd.core.update.OtaUpdateManager
 
-class WarehouseTsdApplication : Application() {
+class WarehouseTsdApplication : Application(), SingletonImageLoader.Factory {
 
     lateinit var database: WarehouseDatabase
         private set
@@ -42,5 +47,24 @@ class WarehouseTsdApplication : Application() {
         scanInputRouter = ScanInputRouter(applicationContext)
         feedbackManager = WarehouseFeedbackManager(applicationContext)
         otaUpdateManager = OtaUpdateManager(applicationContext)
+    }
+
+    /**
+     * Общий Coil ImageLoader с поддержкой Basic Auth (для прямой загрузки фото товаров из 1С)
+     * и X-Device-Token / X-Operator-Token.
+     */
+    override fun newImageLoader(context: Context): ImageLoader {
+        val okHttp = BffClientFactory.createOkHttpClient(
+            deviceTokenProvider = { mdmConfigRepository.config.value.deviceToken },
+            accessTokenProvider = { authRepository.session.value?.accessToken },
+            basicUserProvider = { mdmConfigRepository.config.value.httpBasicUser },
+            basicPasswordProvider = { mdmConfigRepository.config.value.httpBasicPassword },
+            readTimeoutSec = 10L,
+        )
+        return ImageLoader.Builder(context)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+            }
+            .build()
     }
 }

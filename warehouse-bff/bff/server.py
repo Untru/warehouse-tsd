@@ -101,7 +101,7 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token, X-Admin-Key")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token, X-Operator-Token, X-Admin-Key")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
         self.end_headers()
         self.wfile.write(body)
@@ -145,9 +145,13 @@ class BffRequestHandler(BaseHTTPRequestHandler):
     def _require_auth(self) -> tuple[dict[str, Any], dict[str, Any]]:
         device = self._require_device()
         auth_header = self.headers.get("Authorization", "")
-        if not auth_header.startswith("Bearer "):
-            raise DomainError(401, "MISSING_TOKEN", "Требуется Bearer JWT токен оператора")
-        token = auth_header[7:].strip()
+        token = ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+        if not token:
+            token = (self.headers.get("X-Operator-Token") or "").strip()
+        if not token:
+            raise DomainError(401, "MISSING_TOKEN", "Требуется Bearer JWT токен оператора (или X-Operator-Token)")
         claims = verify_jwt(token, self.server.config.jwt_secret)
         if not claims or claims.get("type") != "access":
             raise DomainError(401, "INVALID_TOKEN", "Токен истёк или недействителен")
@@ -168,7 +172,7 @@ class BffRequestHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token, X-Admin-Key")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Token, X-Operator-Token, X-Admin-Key")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
         self.send_header("Content-Length", "0")
         self.end_headers()

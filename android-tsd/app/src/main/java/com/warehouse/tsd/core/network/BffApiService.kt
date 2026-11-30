@@ -2,6 +2,7 @@ package com.warehouse.tsd.core.network
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -27,6 +28,9 @@ data class OperatorSummaryDto(
     val external1cId: String = "",
     val displayName: String,
     val role: String,
+    val allowedWarehouses: List<String> = emptyList(),
+    val allowedOrganizations: List<String> = emptyList(),
+    val allowedDocTypes: List<String> = emptyList(),
 )
 
 @Serializable
@@ -45,6 +49,9 @@ data class OfflineOperatorDto(
     val badgeSha256: String,
     val pinArgon2Hash: String,
     val active: Boolean = true,
+    val allowedWarehouses: List<String> = emptyList(),
+    val allowedOrganizations: List<String> = emptyList(),
+    val allowedDocTypes: List<String> = emptyList(),
 )
 
 @Serializable
@@ -127,6 +134,11 @@ data class WarehouseDocumentDto(
     val docNumber: String,
     val docType: String = "RECEIVING",
     val status: String = "NEW",
+    val warehouseId: String = "",
+    val warehouseName: String? = null,
+    val organizationId: String? = null,
+    val organizationName: String? = null,
+    val assignedOperatorId: String? = null,
     val counterpartyName: String? = null,
     val allowUnexpectedSku: Boolean = true,
     val allowOverReceipt: Boolean = false,
@@ -347,6 +359,7 @@ data class FreeOperationPayloadDto(
 @Serializable
 data class SyncFreeOpsRequestDto(
     val warehouseId: String? = null,
+    val organizationId: String? = null,
     val operations: List<FreeOperationPayloadDto> = emptyList(),
 )
 
@@ -428,29 +441,61 @@ object BffClientFactory {
         isLenient = true
     }
 
-    fun create(
-        baseUrl: String,
+    /**
+     * Создаёт OkHttpClient с поддержкой двух режимов авторизации:
+     * 1) Прямой режим 1С (Basic Auth): если указан basicUser, отправляется
+     *    Authorization: Basic <login:pass> (для IIS/Apache публикации 1С),
+     *    а токен смены сотрудника передаётся в X-Operator-Token.
+     * 2) Режим BFF: если basicUser пуст, отправляется Authorization: Bearer <jwt> + X-Operator-Token.
+     */
+    fun createOkHttpClient(
         deviceTokenProvider: () -> String,
         accessTokenProvider: () -> String?,
-    ): BffApiService {
-        val normalizedUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        basicUserProvider: () -> String = { "" },
+        basicPasswordProvider: () -> String = { "" },
+        readTimeoutSec: Long = 15L,
+    ): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC
         }
-        val okHttp = OkHttpClient.Builder()
+        return OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val reqBuilder = chain.request().newBuilder()
                     .header("X-Device-Token", deviceTokenProvider())
-                accessTokenProvider()?.takeIf { it.isNotBlank() }?.let { jwt ->
+                val basicUser = basicUserProvider().trim()
+                val jwt = accessTokenProvider()?.takeIf { it.isNotBlank() }
+                if (basicUser.isNotEmpty()) {
+                    reqBuilder.header("Authorization", Credentials.basic(basicUser, basicPasswordProvider()))
+                    if (jwt != null) {
+                        reqBuilder.header("X-Operator-Token", jwt)
+                    }
+                } else if (jwt != null) {
                     reqBuilder.header("Authorization", "Bearer $jwt")
+                    reqBuilder.header("X-Operator-Token", jwt)
                 }
                 chain.proceed(reqBuilder.build())
             }
             .addInterceptor(logging)
             .build()
+    }
+
+    fun create(
+        baseUrl: String,
+        deviceTokenProvider: () -> String,
+        accessTokenProvider: () -> String?,
+        basicUserProvider: () -> String = { "" },
+        basicPasswordProvider: () -> String = { "" },
+    ): BffApiService {
+        val normalizedUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        val okHttp = createOkHttpClient(
+            deviceTokenProvider = deviceTokenProvider,
+            accessTokenProvider = accessTokenProvider,
+            basicUserProvider = basicUserProvider,
+            basicPasswordProvider = basicPasswordProvider,
+        )
 
         return Retrofit.Builder()
             .baseUrl(normalizedUrl)

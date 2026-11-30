@@ -17,17 +17,17 @@
 			<Synonym>
 				<v8:item>
 					<v8:lang>ru</v8:lang>
-					<v8:content>ТСД: Интеграция с мобильным приложением и Warehouse BFF (v0.8.0)</v8:content>
+					<v8:content>ТСД: Прямая интеграция с мобильным приложением и Warehouse BFF (v0.10.0)</v8:content>
 				</v8:item>
 			</Synonym>
-			<Comment>Расширение для УТ 11.4 / 11.5 (КА 2 / ERP 2): обмен справочниками, заданиями приёмки/отгрузки/пересчёта, фото и свободными оффлайн-операциями.</Comment>
+			<Comment>Расширение для УТ 11.4 / 11.5 (КА 2 / ERP 2): прямой обмен ТСД ⇄ 1С по Basic Auth (без промежуточного сервера) + совместимость с BFF, права сотрудников по организациям и складам.</Comment>
 			<ConfigurationExtensionPurpose>AddOn</ConfigurationExtensionPurpose>
 			<KeepMappingToExtendedConfigurationObjectsByIDs>true</KeepMappingToExtendedConfigurationObjectsByIDs>
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
 			<DefaultRunMode>ManagedApplication</DefaultRunMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.8.0</Version>
+			<Version>0.10.0</Version>
 			<DefaultLanguage>Language.Русский</DefaultLanguage>
 		</Properties>
 		<ChildObjects>
@@ -39,6 +39,7 @@
 			<InformationRegister>ТСД_ИдемпотентностьКомитов</InformationRegister>
 			<InformationRegister>ТСД_ПакетыОбмена</InformationRegister>
 			<InformationRegister>ТСД_НастройкиПользователей</InformationRegister>
+			<InformationRegister>ТСД_ПраваПользователей</InformationRegister>
 			<InformationRegister>ТСД_НастройкиСкладов</InformationRegister>
 		</ChildObjects>
 	</Configuration>

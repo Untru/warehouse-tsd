@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
+	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000090">
+		<Properties>
+			<Name>ТСД_ПраваПользователей</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Права сотрудников по организациям, складам и операциям</v8:content></v8:item>
+			</Synonym>
+			<Comment>Матрица прав доступа кладовщика (привязана к сотруднику, не к устройству ТСД). Пустая Организация или Склад = доступ ко всем.</Comment>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000091">
+				<Properties>
+					<Name>Пользователь</Name>
+					<Type><v8:Type>cfg:CatalogRef.Пользователи</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000092">
+				<Properties>
+					<Name>Организация</Name>
+					<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Организация (пусто = все)</v8:content></v8:item></Synonym>
+					<Type><v8:Type>cfg:CatalogRef.Организации</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000093">
+				<Properties>
+					<Name>Склад</Name>
+					<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Склад (пусто = все)</v8:content></v8:item></Synonym>
+					<Type><v8:Type>cfg:CatalogRef.Склады</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000094">
+				<Properties>
+					<Name>РазрешитьПриемку</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000095">
+				<Properties>
+					<Name>РазрешитьОтгрузку</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000096">
+				<Properties>
+					<Name>РазрешитьИнвентаризацию</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000097">
+				<Properties>
+					<Name>РазрешитьСвободныеОперации</Name>
+					<Type><v8:Type>xs:boolean</v8:Type></Type>
+				</Properties>
+			</Resource>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>

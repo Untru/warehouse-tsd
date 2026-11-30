@@ -501,7 +501,7 @@ private fun BadgeLoginScreen(
     otaState: OtaUiState,
     onLogin: (badge: String, pin: String) -> Unit,
     onOpenCamera: () -> Unit,
-    onSaveSettings: (url: String, token: String, mode: ScannerInputMode, intentAction: String, dataExtra: String) -> Unit,
+    onSaveSettings: (url: String, token: String, basicUser: String, basicPassword: String, mode: ScannerInputMode, intentAction: String, dataExtra: String) -> Unit,
     onSelectLanguage: (String) -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onCheckOta: () -> Unit,
@@ -515,6 +515,8 @@ private fun BadgeLoginScreen(
     var showSettings by remember { mutableStateOf(false) }
     var serverUrl by remember(config.apiBaseUrl) { mutableStateOf(config.apiBaseUrl) }
     var devToken by remember(config.deviceToken) { mutableStateOf(config.deviceToken) }
+    var basicUser by remember(config.httpBasicUser) { mutableStateOf(config.httpBasicUser) }
+    var basicPassword by remember(config.httpBasicPassword) { mutableStateOf(config.httpBasicPassword) }
     var inputMode by remember(config.scannerInputMode) { mutableStateOf(config.scannerInputMode) }
     var intentAction by remember(config.scannerIntentAction) { mutableStateOf(config.scannerIntentAction) }
     var dataExtra by remember(config.scannerDataExtra) { mutableStateOf(config.scannerDataExtra) }
@@ -708,6 +710,33 @@ private fun BadgeLoginScreen(
                             .onFocusChanged { onInputFocusChanged(it.isFocused) },
                     )
                     Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = basicUser,
+                        onValueChange = { basicUser = it },
+                        label = { Text(s.httpBasicUserLabel) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = basicPassword,
+                        onValueChange = { basicPassword = it },
+                        label = { Text(s.httpBasicPasswordLabel) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                    )
+                    Text(
+                        s.httpBasicHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64748B),
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Text(s.scannerModeLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                     Row(
                         modifier = Modifier
@@ -800,7 +829,7 @@ private fun BadgeLoginScreen(
                     Spacer(Modifier.height(8.dp))
                     DarkPrimaryButton(
                         onClick = {
-                            onSaveSettings(serverUrl, devToken, inputMode, intentAction, dataExtra)
+                            onSaveSettings(serverUrl, devToken, basicUser, basicPassword, inputMode, intentAction, dataExtra)
                             showSettings = false
                         },
                         modifier = Modifier
@@ -847,49 +876,140 @@ private fun DocumentListScreen(
 ) {
     val s = LocalStrings.current
     var showMoreMenu by remember { mutableStateOf(false) }
+    var docTypeFilter by remember { mutableStateOf("ALL") } // ALL, RECEIVING, SHIPPING, INVENTORY
+    var searchQuery by remember { mutableStateOf("") }
+    var warehouseFilter by remember { mutableStateOf<String?>(null) }
+    var orgFilter by remember { mutableStateOf<String?>(null) }
+
+    val availableWarehouses = remember(state.documents) {
+        state.documents.mapNotNull { d ->
+            val id = d.warehouseId.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            id to (d.warehouseName?.takeIf { it.isNotBlank() } ?: id)
+        }.distinctBy { it.first }
+    }
+    val availableOrgs = remember(state.documents) {
+        state.documents.mapNotNull { d ->
+            val id = d.organizationId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            id to (d.organizationName?.takeIf { it.isNotBlank() } ?: id)
+        }.distinctBy { it.first }
+    }
+
+    val scopeFilteredDocs = remember(state.documents, warehouseFilter, orgFilter) {
+        state.documents.filter { d ->
+            (warehouseFilter == null || d.warehouseId == warehouseFilter) &&
+                (orgFilter == null || d.organizationId == orgFilter)
+        }
+    }
+    val receivingCount = scopeFilteredDocs.count { it.docType == "RECEIVING" || (it.docType != "SHIPPING" && it.docType != "INVENTORY") }
+    val shippingCount = scopeFilteredDocs.count { it.docType == "SHIPPING" }
+    val inventoryCount = scopeFilteredDocs.count { it.docType == "INVENTORY" }
+
+    val filteredDocs = remember(scopeFilteredDocs, docTypeFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        scopeFilteredDocs.filter { d ->
+            val typeOk = when (docTypeFilter) {
+                "RECEIVING" -> d.docType == "RECEIVING" || (d.docType != "SHIPPING" && d.docType != "INVENTORY")
+                "SHIPPING" -> d.docType == "SHIPPING"
+                "INVENTORY" -> d.docType == "INVENTORY"
+                else -> true
+            }
+            val queryOk = q.isEmpty() ||
+                d.docNumber.lowercase().contains(q) ||
+                d.docId.lowercase().contains(q) ||
+                (d.counterpartyName?.lowercase()?.contains(q) == true) ||
+                (d.warehouseName?.lowercase()?.contains(q) == true) ||
+                (d.organizationName?.lowercase()?.contains(q) == true)
+            typeOk && queryOk
+        }
+    }
 
     if (showMoreMenu) {
-        DarkBottomMenuSheet(
-            title = s.warehouseMenuTitle,
-            items = listOf(
+        val menuItems = buildList {
+            add(
+                SheetMenuItem(
+                    icon = DockIcon.TASKS,
+                    title = "${s.menuFilterTypePrefix}${s.allTypesFilter(scopeFilteredDocs.size)}",
+                    isPrimary = docTypeFilter == "ALL",
+                    onClick = { docTypeFilter = "ALL" },
+                )
+            )
+            add(
+                SheetMenuItem(
+                    icon = DockIcon.TASKS,
+                    title = "${s.menuFilterTypePrefix}${s.receivingFilter(receivingCount)}",
+                    isPrimary = docTypeFilter == "RECEIVING",
+                    onClick = { docTypeFilter = "RECEIVING" },
+                )
+            )
+            add(
+                SheetMenuItem(
+                    icon = DockIcon.TASKS,
+                    title = "${s.menuFilterTypePrefix}${s.shippingFilter(shippingCount)}",
+                    isPrimary = docTypeFilter == "SHIPPING",
+                    onClick = { docTypeFilter = "SHIPPING" },
+                )
+            )
+            add(
+                SheetMenuItem(
+                    icon = DockIcon.TASKS,
+                    title = "${s.menuFilterTypePrefix}${s.inventoryFilter(inventoryCount)}",
+                    isPrimary = docTypeFilter == "INVENTORY",
+                    onClick = { docTypeFilter = "INVENTORY" },
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.TRANSFER,
                     title = s.transferBetweenCells,
                     subtitle = s.transferBetweenCellsSub,
                     onClick = { onOpenTool("TRANSFER") },
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.SYNC,
                     title = s.syncWithServer,
                     subtitle = s.syncDocumentsSub(state.pendingOutboxCount),
                     onClick = onSync,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.GLOBE,
                     title = s.languageMenuTitle,
                     subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
                     onClick = onOpenLanguage,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.UPDATE,
                     title = s.checkUpdateTitle(BuildConfig.VERSION_NAME),
                     subtitle = s.checkUpdateSub,
                     onClick = onCheckOta,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.LOGS,
                     title = s.tsdLogsTitle,
                     subtitle = s.tsdLogsSub,
                     onClick = onOpenLogs,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.LOGOUT,
                     title = s.logoutTitle,
                     subtitle = state.session?.displayName.orEmpty(),
                     isDanger = true,
                     onClick = onLogout,
-                ),
-            ),
+                )
+            )
+        }
+        DarkBottomMenuSheet(
+            title = s.warehouseMenuTitle,
+            items = menuItems,
             onDismiss = { showMoreMenu = false },
         )
     }
@@ -988,11 +1108,11 @@ private fun DocumentListScreen(
                     .fillMaxWidth()
                     .background(DockBg)
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -1005,29 +1125,30 @@ private fun DocumentListScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        state.session?.displayName.orEmpty() +
-                            if (state.pendingOutboxCount > 0) " • Outbox: ${state.pendingOutboxCount}" else "",
-                        color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF94A3B8),
-                        style = MaterialTheme.typography.labelSmall,
+                        state.session?.displayName.orEmpty(),
+                        color = Color(0xFF94A3B8),
+                        fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(end = 8.dp),
                     )
-                    Text(
-                        if (state.isBusy) "..." else "↻",
-                        color = Color(0xFF93C5FD),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable(enabled = !state.isBusy, onClick = onSync)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF1E293B),
+                    ) {
+                        Text(
+                            "Outbox: ${state.pendingOutboxCount}",
+                            color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 if (!state.syncStatusText.isNullOrBlank()) {
                     Text(
                         state.syncStatusText,
                         color = Color(0xFF93C5FD),
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1045,50 +1166,193 @@ private fun DocumentListScreen(
             )
         },
     ) { padding ->
-        if (state.documents.isEmpty()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.ime),
+        ) {
+            // Липкая верхняя полоса поиска + фильтров по типам (как Вариант 3 в приёмке)
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .fillMaxWidth()
+                    .background(Color.White),
             ) {
-                if (state.otaState.availableUpdate != null || !state.otaState.statusText.isNullOrBlank()) {
-                    OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
-                    Spacer(Modifier.height(14.dp))
-                }
-                Text(s.noActiveTasks, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    s.noActiveTasksHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                DarkPrimaryButton(
-                    onClick = onSync,
-                    enabled = !state.isBusy,
-                    modifier = Modifier.height(44.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(if (state.isBusy) s.loading else s.refreshTasks, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (state.otaState.availableUpdate != null || !state.otaState.statusText.isNullOrBlank()) {
-                    item(key = "ota-banner") {
-                        OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(s.searchTasksPlaceholder, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            trailingIcon = if (searchQuery.isNotEmpty()) {
+                                {
+                                    TextButton(
+                                        onClick = { searchQuery = "" },
+                                        contentPadding = PaddingValues(0.dp),
+                                        modifier = Modifier.size(28.dp),
+                                    ) { Text("✕", color = Color(0xFF64748B), fontSize = 12.sp) }
+                                }
+                            } else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                        )
+                        Surface(
+                            onClick = onSync,
+                            enabled = !state.isBusy,
+                            shape = RoundedCornerShape(10.dp),
+                            color = DockBg,
+                            modifier = Modifier.size(46.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                MinimalVectorIcon(
+                                    icon = DockIcon.SYNC,
+                                    color = if (state.isBusy) Color(0xFF64748B) else DockAccent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Чипы-фильтры по типам операций: Все / Приёмка / Отгрузка / Инвентаризация
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        DarkChip(
+                            label = s.allTypesFilter(scopeFilteredDocs.size),
+                            selected = docTypeFilter == "ALL",
+                            onClick = { docTypeFilter = "ALL" },
+                        )
+                        DarkChip(
+                            label = s.receivingFilter(receivingCount),
+                            selected = docTypeFilter == "RECEIVING",
+                            onClick = { docTypeFilter = "RECEIVING" },
+                        )
+                        DarkChip(
+                            label = s.shippingFilter(shippingCount),
+                            selected = docTypeFilter == "SHIPPING",
+                            onClick = { docTypeFilter = "SHIPPING" },
+                        )
+                        DarkChip(
+                            label = s.inventoryFilter(inventoryCount),
+                            selected = docTypeFilter == "INVENTORY",
+                            onClick = { docTypeFilter = "INVENTORY" },
+                        )
+                    }
+
+                    // Фильтры по Складу / Организации (показываются только если у сотрудника >1 склада или организации)
+                    if (availableWarehouses.size > 1 || availableOrgs.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (availableWarehouses.size > 1) {
+                                DarkChip(
+                                    label = s.allWarehousesFilter,
+                                    selected = warehouseFilter == null,
+                                    onClick = { warehouseFilter = null },
+                                )
+                                availableWarehouses.forEach { (whId, whName) ->
+                                    DarkChip(
+                                        label = whName,
+                                        selected = warehouseFilter == whId,
+                                        onClick = { warehouseFilter = whId },
+                                    )
+                                }
+                            }
+                            if (availableOrgs.size > 1) {
+                                DarkChip(
+                                    label = s.allOrganizationsFilter,
+                                    selected = orgFilter == null,
+                                    onClick = { orgFilter = null },
+                                )
+                                availableOrgs.forEach { (oId, oName) ->
+                                    DarkChip(
+                                        label = oName,
+                                        selected = orgFilter == oId,
+                                        onClick = { orgFilter = oId },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-                items(state.documents, key = { it.docId }) { doc ->
-                    DocumentSummaryCard(doc = doc, onClick = { onSelectDoc(doc.docId) })
+                HorizontalDivider(thickness = 1.5.dp, color = DockBg)
+            }
+
+            if (state.documents.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (state.otaState.availableUpdate != null || !state.otaState.statusText.isNullOrBlank()) {
+                        OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    Text(s.noActiveTasks, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        s.noActiveTasksHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    DarkPrimaryButton(
+                        onClick = onSync,
+                        enabled = !state.isBusy,
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        Text(if (state.isBusy) s.loading else s.refreshTasks, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    if (state.otaState.availableUpdate != null || !state.otaState.statusText.isNullOrBlank()) {
+                        item(key = "ota-banner") {
+                            OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
+                        }
+                    }
+                    if (filteredDocs.isEmpty()) {
+                        item(key = "no-match-docs") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(s.noMatchingTasks, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                            }
+                        }
+                    } else {
+                        items(filteredDocs, key = { it.docId }) { doc ->
+                            DocumentSummaryCard(doc = doc, onClick = { onSelectDoc(doc.docId) })
+                        }
+                    }
                 }
             }
         }
@@ -1099,14 +1363,14 @@ private fun DocumentListScreen(
 private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
     val s = LocalStrings.current
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1141,9 +1405,16 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(statusLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = statusColor)
             }
-            Text("${s.supplierPrefix}${doc.counterpartyName ?: "—"}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+            Text("${s.supplierPrefix}${doc.counterpartyName ?: "—"}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val scopeTag = listOfNotNull(
+                doc.warehouseName?.takeIf { it.isNotBlank() },
+                doc.organizationName?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (scopeTag.isNotBlank()) {
+                Text(scopeTag, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F766E), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (doc.activeOperatorsCsv.isNotBlank()) {
-                Text("${s.participantsPrefix}${doc.activeOperatorsCsv}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                Text("${s.participantsPrefix}${doc.activeOperatorsCsv}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1172,6 +1443,9 @@ private fun FreeOpsScreen(
     var reason by remember(state.reason) { mutableStateOf(state.reason) }
     var comment by remember(state.comment) { mutableStateOf(state.comment) }
     var showFreeMenu by remember { mutableStateOf(false) }
+    var showDetails by remember { mutableStateOf(false) }
+    var listTab by remember { mutableStateOf("DRAFT") } // DRAFT | HISTORY
+    var listSearch by remember { mutableStateOf("") }
 
     val typeLabels = listOf(
         "WRITE_OFF" to s.opWriteOff,
@@ -1186,42 +1460,76 @@ private fun FreeOpsScreen(
         else -> s.reasonsAdhoc
     }
 
+    val filteredDraftItems = remember(state.draftItems, listSearch) {
+        val q = listSearch.trim().lowercase()
+        state.draftItems.mapIndexed { idx, it -> idx to it }.filter { (_, it) ->
+            q.isEmpty() || it.productName.lowercase().contains(q) || it.article.lowercase().contains(q) || it.barcode.lowercase().contains(q)
+        }
+    }
+    val filteredHistory = remember(state.savedHistory, state.opType, listSearch) {
+        val q = listSearch.trim().lowercase()
+        state.savedHistory.filter { h ->
+            (q.isEmpty() || h.sectionCode.lowercase().contains(q) || h.reason.lowercase().contains(q) || h.opType.lowercase().contains(q))
+        }
+    }
+
     if (showFreeMenu) {
-        DarkBottomMenuSheet(
-            title = s.freeOpsTitle,
-            items = listOf(
+        val menuItems = buildList {
+            typeLabels.forEach { (code, label) ->
+                add(
+                    SheetMenuItem(
+                        icon = DockIcon.TASKS,
+                        title = "${s.freeOpsTypeMenuPrefix}$label",
+                        isPrimary = state.opType == code,
+                        onClick = { onSelectType(code) },
+                    )
+                )
+            }
+            add(
                 SheetMenuItem(
                     icon = DockIcon.CHECK,
                     title = s.saveDraftTitle(state.draftItems.size),
                     subtitle = s.saveDraftSub,
-                    isPrimary = true,
+                    isPrimary = state.draftItems.isNotEmpty(),
                     onClick = onSaveOffline,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.SYNC,
                     title = s.syncOutboxTitle(pendingOutboxCount),
                     subtitle = s.syncOutboxSub,
                     onClick = onSync,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.CAMERA,
                     title = s.scanWithCamera,
                     subtitle = s.fallbackScannerSub,
                     onClick = onOpenCamera,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.GLOBE,
                     title = s.languageMenuTitle,
                     subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
                     onClick = onOpenLanguage,
-                ),
+                )
+            )
+            add(
                 SheetMenuItem(
                     icon = DockIcon.LOGS,
                     title = s.tsdLogsTitle,
                     subtitle = s.scanDiagnosticsSub,
                     onClick = onOpenLogs,
-                ),
-            ),
+                )
+            )
+        }
+        DarkBottomMenuSheet(
+            title = s.freeOpsTitle,
+            items = menuItems,
             onDismiss = { showFreeMenu = false },
         )
     }
@@ -1235,7 +1543,7 @@ private fun FreeOpsScreen(
                     .fillMaxWidth()
                     .background(DockBg)
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1247,11 +1555,15 @@ private fun FreeOpsScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    s.freeOpsOfflineOutbox(pendingOutboxCount),
-                    color = if (pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
-                    style = MaterialTheme.typography.labelSmall,
-                )
+                Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFF1E293B)) {
+                    Text(
+                        s.freeOpsOfflineOutbox(pendingOutboxCount),
+                        color = if (pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
             }
         },
         bottomBar = {
@@ -1275,20 +1587,64 @@ private fun FreeOpsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .windowInsetsPadding(WindowInsets.ime)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .windowInsetsPadding(WindowInsets.ime),
         ) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            // Липкая верхняя полоса скана + выбор типа + сворачиваемые реквизиты (как Вариант 3 в приёмке)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White),
             ) {
-                item(key = "op-types") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    // Строка 1: липкое поле сканирования / ввода ШК + кнопка OK
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = manualQuery,
+                            onValueChange = { manualQuery = it },
+                            placeholder = { Text(s.scanOrSearchLabel, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (manualQuery.isNotBlank()) {
+                                        onSubmitBarcode(manualQuery)
+                                        manualQuery = ""
+                                    }
+                                }
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                        )
+                        DarkPrimaryButton(
+                            onClick = {
+                                if (manualQuery.isNotBlank()) {
+                                    onSubmitBarcode(manualQuery)
+                                    manualQuery = ""
+                                }
+                            },
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            modifier = Modifier.height(48.dp),
+                        ) { Text(s.ok, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    }
+
+                    // Строка 2: чипы типов операций
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         typeLabels.forEach { (code, label) ->
                             DarkChip(
@@ -1298,19 +1654,44 @@ private fun FreeOpsScreen(
                             )
                         }
                     }
-                }
 
-                item(key = "op-meta") {
-                    Card(
+                    // Строка 3: компактный переключатель «Участок / причина»
+                    Surface(
+                        onClick = { showDetails = !showDetails },
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFF8FAFC),
+                        border = BorderStroke(1.dp, OutlineBorderColor),
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                        shape = RoundedCornerShape(12.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val summary = listOfNotNull(
+                                section.takeIf { it.isNotBlank() },
+                                reason.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ").ifBlank { s.freeOpsDetailsToggle }
+                            Text(
+                                summary,
+                                fontSize = 11.sp,
+                                color = if (section.isBlank() && reason.isBlank()) Color(0xFF64748B) else DockBg,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                if (showDetails) "▲" else "▼",
+                                fontSize = 10.sp,
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    }
+
+                    if (showDetails) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(
                                 value = section,
                                 onValueChange = {
@@ -1319,6 +1700,7 @@ private fun FreeOpsScreen(
                                 },
                                 label = { Text(s.sectionFieldLabel) },
                                 singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onFocusChanged { onInputFocusChanged(it.isFocused) },
@@ -1327,7 +1709,7 @@ private fun FreeOpsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 reasonPresets.forEach { preset ->
                                     DarkChip(
@@ -1348,6 +1730,7 @@ private fun FreeOpsScreen(
                                 },
                                 label = { Text(s.reasonFieldLabel) },
                                 singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onFocusChanged { onInputFocusChanged(it.isFocused) },
@@ -1355,169 +1738,190 @@ private fun FreeOpsScreen(
                         }
                     }
                 }
+                HorizontalDivider(thickness = 1.5.dp, color = DockBg)
+            }
 
-                item(key = "scan-input") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = manualQuery,
-                            onValueChange = { manualQuery = it },
-                            label = { Text(s.scanOrSearchLabel) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (manualQuery.isNotBlank()) {
-                                        onSubmitBarcode(manualQuery)
-                                        manualQuery = ""
-                                    }
-                                }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        DarkPrimaryButton(
-                            onClick = {
-                                if (manualQuery.isNotBlank()) {
-                                    onSubmitBarcode(manualQuery)
-                                    manualQuery = ""
-                                }
-                            },
-                            modifier = Modifier.height(52.dp),
-                        ) { Text(s.ok, fontWeight = FontWeight.SemiBold) }
-                    }
-                }
-
-                if (!state.statusMessage.isNullOrBlank()) {
-                    item(key = "free-status") {
-                        Text(
-                            state.statusMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (state.statusMessage.startsWith("Не найдено")) Color(0xFFB91C1C) else Color(0xFF047857),
-                        )
-                    }
-                }
-
-                item(key = "draft-header") {
+            if (!state.statusMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (state.statusMessage.startsWith("Не найдено")) Color(0xFFFEF2F2) else Color(0xFFECFDF5),
+                    border = BorderStroke(1.dp, if (state.statusMessage.startsWith("Не найдено")) Color(0xFFDC2626) else Color(0xFF10B981)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, top = 6.dp),
+                ) {
                     Text(
-                        s.draftItemsHeader(state.draftItems.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF475569),
+                        state.statusMessage,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (state.statusMessage.startsWith("Не найдено")) Color(0xFF991B1B) else Color(0xFF065F46),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                     )
                 }
+            }
 
-                if (state.draftItems.isEmpty()) {
-                    item(key = "draft-empty") {
-                        Text(
-                            s.draftEmptyHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF64748B),
-                        )
-                    }
-                } else {
-                    itemsIndexed(state.draftItems) { idx, item ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Row(
+            // Полоса переключения «Черновик / История» + быстрый поиск по списку
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DarkChip(
+                    label = s.freeOpsTabDraft(state.draftItems.size),
+                    selected = listTab == "DRAFT",
+                    onClick = { listTab = "DRAFT" },
+                )
+                DarkChip(
+                    label = s.freeOpsTabHistory(state.savedHistory.size),
+                    selected = listTab == "HISTORY",
+                    onClick = { listTab = "HISTORY" },
+                )
+            }
+
+            if (state.draftItems.size > 3 || (listTab == "HISTORY" && state.savedHistory.size > 3)) {
+                OutlinedTextField(
+                    value = listSearch,
+                    onValueChange = { listSearch = it },
+                    placeholder = { Text(s.freeOpsSearchHistoryPlaceholder, fontSize = 11.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                        .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (listTab == "DRAFT") {
+                    if (filteredDraftItems.isEmpty()) {
+                        item(key = "draft-empty") {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .padding(vertical = 22.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        item.productName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toInt().toString() else "%.2f".format(item.qty)
-                                    Text(
-                                        "${item.article} • $qtyStr ${item.baseUnit}" +
-                                            (item.batchNumber?.let { "${s.seriesShortPrefix}$it" } ?: ""),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF475569),
-                                    )
-                                }
+                                Text(
+                                    s.draftEmptyHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF64748B),
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredDraftItems, key = { (idx, item) -> "${item.skuId}-${item.batchNumber}-$idx" }) { (idx, item) ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 9.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    DarkOutlineButton(
-                                        onClick = { onAdjustQty(idx, -1.0) },
-                                        cornerRadius = 8.dp,
-                                        contentPadding = PaddingValues(horizontal = 10.dp),
-                                        modifier = Modifier.height(32.dp),
-                                    ) { Text("−1", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                                    DarkPrimaryButton(
-                                        onClick = { onAdjustQty(idx, 1.0) },
-                                        cornerRadius = 8.dp,
-                                        contentPadding = PaddingValues(horizontal = 10.dp),
-                                        modifier = Modifier.height(32.dp),
-                                    ) { Text("+1", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                                    TextButton(
-                                        onClick = { onRemoveItem(idx) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                    ) { Text("✕", color = Color(0xFFB91C1C)) }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            item.productName,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DockBg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toInt().toString() else "%.2f".format(item.qty)
+                                        Text(
+                                            "${item.article} · $qtyStr ${item.baseUnit}" +
+                                                (item.batchNumber?.let { "${s.seriesShortPrefix}$it" } ?: ""),
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF475569),
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        DarkOutlineButton(
+                                            onClick = { onAdjustQty(idx, -1.0) },
+                                            cornerRadius = 8.dp,
+                                            contentPadding = PaddingValues(horizontal = 9.dp),
+                                            modifier = Modifier.height(30.dp),
+                                        ) { Text("−1", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                        DarkPrimaryButton(
+                                            onClick = { onAdjustQty(idx, 1.0) },
+                                            cornerRadius = 8.dp,
+                                            contentPadding = PaddingValues(horizontal = 9.dp),
+                                            modifier = Modifier.height(30.dp),
+                                        ) { Text("+1", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                        TextButton(
+                                            onClick = { onRemoveItem(idx) },
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                            modifier = Modifier.height(30.dp),
+                                        ) { Text("✕", color = Color(0xFFB91C1C), fontSize = 12.sp) }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-
-                if (state.savedHistory.isNotEmpty()) {
-                    item(key = "history-header") {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            s.savedDraftsHeader(state.savedHistory.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF475569),
-                        )
-                    }
-                    items(state.savedHistory, key = { it.opId }) { h ->
-                        val tName = typeLabels.firstOrNull { it.first == h.opType }?.second ?: h.opType
-                        val statusTxt = when (h.syncStatus) {
-                            "SYNCED" -> s.draftSynced(h.serverDraftId ?: s.ok)
-                            "REJECTED" -> s.draftRejected(h.lastError ?: "")
-                            else -> s.draftPending
+                } else {
+                    if (filteredHistory.isEmpty()) {
+                        item(key = "history-empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 22.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(s.noMatchingTasks, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                            }
                         }
-                        val statusCol = when (h.syncStatus) {
-                            "SYNCED" -> Color(0xFF047857)
-                            "REJECTED" -> Color(0xFFB91C1C)
-                            else -> Color(0xFFB45309)
-                        }
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        "$tName${if (h.sectionCode.isNotBlank()) " • ${h.sectionCode}" else ""}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(statusTxt, style = MaterialTheme.typography.labelSmall, color = statusCol, fontWeight = FontWeight.SemiBold)
-                                }
-                                if (h.reason.isNotBlank()) {
-                                    Text(h.reason, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                    } else {
+                        items(filteredHistory, key = { it.opId }) { h ->
+                            val tName = typeLabels.firstOrNull { it.first == h.opType }?.second ?: h.opType
+                            val statusTxt = when (h.syncStatus) {
+                                "SYNCED" -> s.draftSynced(h.serverDraftId ?: s.ok)
+                                "REJECTED" -> s.draftRejected(h.lastError ?: "")
+                                else -> s.draftPending
+                            }
+                            val statusCol = when (h.syncStatus) {
+                                "SYNCED" -> Color(0xFF047857)
+                                "REJECTED" -> Color(0xFFB91C1C)
+                                else -> Color(0xFFB45309)
+                            }
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Column(modifier = Modifier.padding(9.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            "$tName${if (h.sectionCode.isNotBlank()) " · ${h.sectionCode}" else ""}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DockBg,
+                                        )
+                                        Text(statusTxt, fontSize = 10.sp, color = statusCol, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    if (h.reason.isNotBlank()) {
+                                        Text(h.reason, fontSize = 11.sp, color = Color(0xFF64748B))
+                                    }
                                 }
                             }
                         }

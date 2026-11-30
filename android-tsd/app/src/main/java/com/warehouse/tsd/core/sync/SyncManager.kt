@@ -89,6 +89,8 @@ class SyncManager(
             baseUrl = cfg.apiBaseUrl,
             deviceTokenProvider = { cfg.deviceToken },
             accessTokenProvider = { authRepo.session.value?.accessToken },
+            basicUserProvider = { cfg.httpBasicUser },
+            basicPasswordProvider = { cfg.httpBasicPassword },
         )
     }
 
@@ -338,6 +340,9 @@ class SyncManager(
                         badgeSha256 = o.badgeSha256,
                         pinArgon2Hash = o.pinArgon2Hash,
                         active = o.active,
+                        allowedWarehousesCsv = o.allowedWarehouses.joinToString(","),
+                        allowedOrganizationsCsv = o.allowedOrganizations.joinToString(","),
+                        allowedDocTypesCsv = o.allowedDocTypes.joinToString(","),
                     )
                 }
             )
@@ -582,6 +587,11 @@ class SyncManager(
             docNumber = dto.docNumber,
             docType = dto.docType,
             status = effectiveStatus,
+            warehouseId = dto.warehouseId,
+            warehouseName = dto.warehouseName,
+            organizationId = dto.organizationId,
+            organizationName = dto.organizationName,
+            assignedOperatorId = dto.assignedOperatorId,
             counterpartyName = dto.counterpartyName,
             allowUnexpectedSku = dto.allowUnexpectedSku,
             allowOverReceipt = dto.allowOverReceipt,

@@ -1,6 +1,7 @@
 package com.warehouse.tsd.core.auth
 
 import android.content.Context
+import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.WarehouseDao
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.BadgeLoginRequestDto
@@ -17,7 +18,36 @@ data class OperatorSession(
     val accessToken: String?,
     val refreshToken: String?,
     val isOfflineLogin: Boolean = false,
-)
+    val allowedWarehouses: List<String> = emptyList(),
+    val allowedOrganizations: List<String> = emptyList(),
+    val allowedDocTypes: List<String> = emptyList(),
+) {
+    /**
+     * Проверяет права текущего сотрудника на документ (склад, организация, тип операции и персональное назначение).
+     * Пустой список allowed* означает «разрешены все».
+     */
+    fun canAccessDocument(doc: DocumentEntity): Boolean {
+        if (role == "ADMIN") return true
+        if (!doc.assignedOperatorId.isNullOrBlank() && doc.assignedOperatorId != operatorId && role != "SHIFT_LEAD") {
+            return false
+        }
+        if (allowedWarehouses.isNotEmpty() && doc.warehouseId.isNotBlank() && doc.warehouseId !in allowedWarehouses) {
+            return false
+        }
+        if (allowedOrganizations.isNotEmpty() && !doc.organizationId.isNullOrBlank() && doc.organizationId !in allowedOrganizations) {
+            return false
+        }
+        if (allowedDocTypes.isNotEmpty() && doc.docType.isNotBlank() && doc.docType !in allowedDocTypes) {
+            return false
+        }
+        return true
+    }
+
+    fun canAccessFreeOps(): Boolean {
+        if (role == "ADMIN" || allowedDocTypes.isEmpty()) return true
+        return "FREE_OPS" in allowedDocTypes || "INVENTORY" in allowedDocTypes
+    }
+}
 
 sealed class LoginResult {
     data class Success(val session: OperatorSession) : LoginResult()
@@ -51,6 +81,8 @@ class AuthRepository(
             baseUrl = cfg.apiBaseUrl,
             deviceTokenProvider = { cfg.deviceToken },
             accessTokenProvider = { null },
+            basicUserProvider = { cfg.httpBasicUser },
+            basicPasswordProvider = { cfg.httpBasicPassword },
         )
 
         return try {
@@ -64,6 +96,9 @@ class AuthRepository(
                 accessToken = response.accessToken,
                 refreshToken = response.refreshToken,
                 isOfflineLogin = false,
+                allowedWarehouses = response.operator.allowedWarehouses,
+                allowedOrganizations = response.operator.allowedOrganizations,
+                allowedDocTypes = response.operator.allowedDocTypes,
             )
             saveSession(newSession)
             LoginResult.Success(newSession)
@@ -80,6 +115,9 @@ class AuthRepository(
                     accessToken = null,
                     refreshToken = null,
                     isOfflineLogin = true,
+                    allowedWarehouses = splitCsv(localOp.allowedWarehousesCsv),
+                    allowedOrganizations = splitCsv(localOp.allowedOrganizationsCsv),
+                    allowedDocTypes = splitCsv(localOp.allowedDocTypesCsv),
                 )
                 saveSession(offlineSession)
                 LoginResult.Success(offlineSession)
@@ -102,6 +140,9 @@ class AuthRepository(
             .putString("accessToken", s.accessToken)
             .putString("refreshToken", s.refreshToken)
             .putBoolean("isOfflineLogin", s.isOfflineLogin)
+            .putString("allowedWarehousesCsv", s.allowedWarehouses.joinToString(","))
+            .putString("allowedOrganizationsCsv", s.allowedOrganizations.joinToString(","))
+            .putString("allowedDocTypesCsv", s.allowedDocTypes.joinToString(","))
             .apply()
         _session.value = s
     }
@@ -115,10 +156,16 @@ class AuthRepository(
             accessToken = prefs.getString("accessToken", null),
             refreshToken = prefs.getString("refreshToken", null),
             isOfflineLogin = prefs.getBoolean("isOfflineLogin", false),
+            allowedWarehouses = splitCsv(prefs.getString("allowedWarehousesCsv", "")),
+            allowedOrganizations = splitCsv(prefs.getString("allowedOrganizationsCsv", "")),
+            allowedDocTypes = splitCsv(prefs.getString("allowedDocTypesCsv", "")),
         )
     }
 
     companion object {
+        fun splitCsv(csv: String?): List<String> =
+            csv.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
         fun sha256Hex(input: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
             return digest.joinToString("") { "%02x".format(it) }

@@ -98,6 +98,9 @@ data class OperatorEntity(
     val badgeSha256: String,
     val pinArgon2Hash: String,
     val active: Boolean = true,
+    val allowedWarehousesCsv: String = "",
+    val allowedOrganizationsCsv: String = "",
+    val allowedDocTypesCsv: String = "",
 )
 
 @Entity(tableName = "documents")
@@ -106,6 +109,11 @@ data class DocumentEntity(
     val docNumber: String,
     val docType: String,
     val status: String,
+    val warehouseId: String = "",
+    val warehouseName: String? = null,
+    val organizationId: String? = null,
+    val organizationName: String? = null,
+    val assignedOperatorId: String? = null,
     val counterpartyName: String?,
     val allowUnexpectedSku: Boolean = true,
     val allowOverReceipt: Boolean = false,
@@ -472,7 +480,7 @@ interface WarehouseDao {
         PendingCompletionEntity::class,
         FreeOperationEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

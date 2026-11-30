@@ -76,4 +76,16 @@
         android:title="Язык интерфейса (ru / ro / en)"
         android:restrictionType="string"
         android:defaultValue="ru" />
+
+    <restriction
+        android:key="http_basic_user"
+        android:title="Логин HTTP Basic Auth (прямое подключение к 1С)"
+        android:restrictionType="string"
+        android:defaultValue="" />
+
+    <restriction
+        android:key="http_basic_password"
+        android:title="Пароль HTTP Basic Auth (1С)"
+        android:restrictionType="string"
+        android:defaultValue="" />
 </restrictions>

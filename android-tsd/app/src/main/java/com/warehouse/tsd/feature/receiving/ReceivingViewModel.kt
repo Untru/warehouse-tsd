@@ -238,9 +238,10 @@ class ReceivingViewModel(
             Quad(p4, sel, ota, free)
         },
     ) { a, b, c, d, p4SelOtaFree ->
+        val visibleDocs = a.first?.let { sess -> a.second.filter { sess.canAccessDocument(it) } } ?: a.second
         ReceivingUiState(
             session = a.first,
-            documents = a.second,
+            documents = visibleDocs,
             activeDocument = a.third,
             lines = a.fourth,
             pendingOutboxCount = b.first,
@@ -291,10 +292,12 @@ class ReceivingViewModel(
             }
         }
 
-        // Живое обновление совместной приёмки по SSE (при активной сессии)
+        // Живое обновление совместной приёмки по SSE (только в режиме BFF; в прямом режиме 1С с Basic Auth используется периодический delta-опрос)
         viewModelScope.launch {
-            authRepo.session.flatMapLatest { session ->
-                if (session == null || session.accessToken.isNullOrBlank()) flowOf()
+            combine(authRepo.session, mdmRepo.config) { session, cfg ->
+                Triple(session, cfg.apiBaseUrl, cfg.httpBasicUser.isNotBlank())
+            }.distinctUntilChanged().flatMapLatest { (session, _, isDirect1cBasic) ->
+                if (session == null || session.accessToken.isNullOrBlank() || isDirect1cBasic) flowOf()
                 else sseStream.observeEvents { mdmRepo.config.value.apiBaseUrl }
             }.collect { eventName ->
                 RingLogger.log("SSE", "Event received: $eventName -> syncing")
@@ -540,6 +543,8 @@ class ReceivingViewModel(
     fun updateServerSettings(
         apiBaseUrl: String,
         deviceToken: String,
+        httpBasicUser: String,
+        httpBasicPassword: String,
         mode: ScannerInputMode,
         intentAction: String,
         dataExtra: String,
@@ -548,6 +553,8 @@ class ReceivingViewModel(
             it.copy(
                 apiBaseUrl = apiBaseUrl.trim(),
                 deviceToken = deviceToken.trim(),
+                httpBasicUser = httpBasicUser.trim(),
+                httpBasicPassword = httpBasicPassword,
                 scannerInputMode = mode,
                 scannerIntentAction = intentAction.trim().ifBlank { it.scannerIntentAction },
                 scannerDataExtra = dataExtra.trim().ifBlank { it.scannerDataExtra },
