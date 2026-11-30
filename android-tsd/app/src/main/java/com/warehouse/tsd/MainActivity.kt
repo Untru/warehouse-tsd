@@ -46,13 +46,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,7 +55,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import com.warehouse.tsd.core.database.PackageEntity
@@ -99,6 +93,11 @@ import com.warehouse.tsd.feature.receiving.LastScanBanner
 import com.warehouse.tsd.feature.receiving.OtaUiState
 import com.warehouse.tsd.feature.receiving.ReceivingUiState
 import com.warehouse.tsd.feature.receiving.ReceivingViewModel
+import com.warehouse.tsd.ui.components.DarkBottomMenuSheet
+import com.warehouse.tsd.ui.components.DarkIndustrialDock
+import com.warehouse.tsd.ui.components.DockAction
+import com.warehouse.tsd.ui.components.DockIcon
+import com.warehouse.tsd.ui.components.SheetMenuItem
 import kotlinx.coroutines.launch
 
 private val WarehouseColorScheme = lightColorScheme(
@@ -246,6 +245,11 @@ class MainActivity : ComponentActivity() {
                             pendingOutboxCount = state.pendingOutboxCount,
                             onBack = viewModel::closeFreeOps,
                             onOpenCamera = openCamera,
+                            onSync = viewModel::syncNow,
+                            onOpenLogs = {
+                                logsRefreshTick++
+                                showLogsDialog = true
+                            },
                             onSelectType = viewModel::setFreeOpType,
                             onUpdateFields = viewModel::updateFreeOpFields,
                             onSubmitBarcode = viewModel::addFreeOpBarcode,
@@ -642,7 +646,6 @@ private fun BadgeLoginScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentListScreen(
     state: ReceivingUiState,
@@ -661,62 +664,43 @@ private fun DocumentListScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
 
     if (showMoreMenu) {
-        ModalBottomSheet(
-            onDismissRequest = { showMoreMenu = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color.White,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    "Дополнительные функции",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF0F172A),
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-                BottomMenuRow(
+        DarkBottomMenuSheet(
+            title = "Меню склада",
+            items = listOf(
+                SheetMenuItem(
+                    icon = DockIcon.TRANSFER,
                     title = "Перемещение между ячейками",
-                    subtitle = "Переложить товар из одной ячейки в другую",
-                    onClick = {
-                        showMoreMenu = false
-                        onOpenTool("TRANSFER")
-                    },
-                )
-                BottomMenuRow(
+                    subtitle = "Переложить товар из ячейки в ячейку",
+                    onClick = { onOpenTool("TRANSFER") },
+                ),
+                SheetMenuItem(
+                    icon = DockIcon.SYNC,
+                    title = "Синхронизировать с сервером",
+                    subtitle = "Загрузить задания и отправить Outbox (${state.pendingOutboxCount})",
+                    onClick = onSync,
+                ),
+                SheetMenuItem(
+                    icon = DockIcon.UPDATE,
                     title = "Проверить обновление (v${BuildConfig.VERSION_NAME})",
-                    subtitle = "Загрузить новую версию приложения по Wi-Fi",
-                    onClick = {
-                        showMoreMenu = false
-                        onCheckOta()
-                    },
-                )
-                BottomMenuRow(
+                    subtitle = "Обновление приложения по Wi-Fi",
+                    onClick = onCheckOta,
+                ),
+                SheetMenuItem(
+                    icon = DockIcon.LOGS,
                     title = "Логи ТСД",
-                    subtitle = "Просмотр сканов, интентов и отправка на сервер",
-                    onClick = {
-                        showMoreMenu = false
-                        onOpenLogs()
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                BottomMenuRow(
+                    subtitle = "Сканы, интенты и диагностика",
+                    onClick = onOpenLogs,
+                ),
+                SheetMenuItem(
+                    icon = DockIcon.LOGOUT,
                     title = "Выйти со смены",
                     subtitle = state.session?.displayName.orEmpty(),
-                    titleColor = Color(0xFFB91C1C),
-                    onClick = {
-                        showMoreMenu = false
-                        onLogout()
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-        }
+                    isDanger = true,
+                    onClick = onLogout,
+                ),
+            ),
+            onDismiss = { showMoreMenu = false },
+        )
     }
     if (state.activeToolModal == "LOOKUP") {
         var code by remember { mutableStateOf("") }
@@ -774,77 +758,69 @@ private fun DocumentListScreen(
     }
 
     Scaffold(
+        containerColor = Color(0xFFF1F5F9),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.primaryContainer)
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Задания склада",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            state.session?.displayName.orEmpty() +
-                                if (state.pendingOutboxCount > 0) " • Outbox: ${state.pendingOutboxCount}" else "",
-                            color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFFCBD5E1),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onSync,
-                        enabled = !state.isBusy,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) { Text(if (state.isBusy) "..." else "↻ Синк") }
+                    Text(
+                        "Задания склада",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        state.session?.displayName.orEmpty() +
+                            if (state.pendingOutboxCount > 0) " • Outbox: ${state.pendingOutboxCount}" else "",
+                        color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF94A3B8),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Text(
+                        if (state.isBusy) "..." else "↻",
+                        color = Color(0xFF93C5FD),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable(enabled = !state.isBusy, onClick = onSync)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
                 }
                 if (!state.syncStatusText.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
                     Text(
                         state.syncStatusText,
                         color = Color(0xFF93C5FD),
                         style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(
-                    selected = true,
-                    onClick = { },
-                    icon = { Text("📋", style = MaterialTheme.typography.titleMedium) },
-                    label = { Text("Задания", maxLines = 1) },
+            DarkIndustrialDock(
+                actions = listOf(
+                    DockAction(icon = DockIcon.TASKS, label = "Задания", selected = true, onClick = { }),
+                    DockAction(icon = DockIcon.PLUS, label = "Операции", onClick = onOpenFreeOps),
+                    DockAction(icon = DockIcon.SEARCH, label = "Инфо", onClick = { onOpenTool("LOOKUP") }),
+                    DockAction(icon = DockIcon.MENU, label = "Меню", selected = showMoreMenu, onClick = { showMoreMenu = true }),
                 )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onOpenFreeOps,
-                    icon = { Text("⚡", style = MaterialTheme.typography.titleMedium) },
-                    label = { Text("Свободные", maxLines = 1) },
-                )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = { onOpenTool("LOOKUP") },
-                    icon = { Text("🔍", style = MaterialTheme.typography.titleMedium) },
-                    label = { Text("Инфо", maxLines = 1) },
-                )
-                NavigationBarItem(
-                    selected = showMoreMenu,
-                    onClick = { showMoreMenu = true },
-                    icon = { Text("☰", style = MaterialTheme.typography.titleMedium) },
-                    label = { Text("Меню", maxLines = 1) },
-                )
-            }
+            )
         },
     ) { padding ->
         if (state.documents.isEmpty()) {
@@ -935,6 +911,8 @@ private fun FreeOpsScreen(
     pendingOutboxCount: Int,
     onBack: () -> Unit,
     onOpenCamera: () -> Unit,
+    onSync: () -> Unit,
+    onOpenLogs: () -> Unit,
     onSelectType: (String) -> Unit,
     onUpdateFields: (section: String, reason: String, comment: String) -> Unit,
     onSubmitBarcode: (String) -> Unit,
@@ -947,6 +925,7 @@ private fun FreeOpsScreen(
     var section by remember(state.sectionCode) { mutableStateOf(state.sectionCode) }
     var reason by remember(state.reason) { mutableStateOf(state.reason) }
     var comment by remember(state.comment) { mutableStateOf(state.comment) }
+    var showFreeMenu by remember { mutableStateOf(false) }
 
     val typeLabels = listOf(
         "WRITE_OFF" to "Списание",
@@ -961,60 +940,90 @@ private fun FreeOpsScreen(
         else -> listOf("Выборочная проверка", "Контроль полки")
     }
 
+    if (showFreeMenu) {
+        DarkBottomMenuSheet(
+            title = "Свободные операции",
+            items = listOf(
+                SheetMenuItem(
+                    icon = DockIcon.CHECK,
+                    title = "Сохранить черновик (${state.draftItems.size} поз.)",
+                    subtitle = "Записать оффлайн на ТСД и отправить при наличии сети",
+                    isPrimary = true,
+                    onClick = onSaveOffline,
+                ),
+                SheetMenuItem(
+                    icon = DockIcon.SYNC,
+                    title = "Синхронизировать Outbox ($pendingOutboxCount)",
+                    subtitle = "Отправить накопленные черновики в офис",
+                    onClick = onSync,
+                ),
+                SheetMenuItem(
+                    icon = DockIcon.CAMERA,
+                    title = "Сканировать камерой",
+                    subtitle = "Резервный сканер",
+                    onClick = onOpenCamera,
+                ),
+                SheetMenuItem(
+                    icon = DockIcon.LOGS,
+                    title = "Логи ТСД",
+                    subtitle = "Диагностика сканов",
+                    onClick = onOpenLogs,
+                ),
+            ),
+            onDismiss = { showFreeMenu = false },
+        )
+    }
+
     Scaffold(
         containerColor = Color(0xFFF1F5F9),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.primaryContainer)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(
-                        onClick = onBack,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) { Text("←") }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp)
-                    ) {
-                        Text(
-                            "Свободные операции",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "Работает без сети • Outbox: $pendingOutboxCount",
-                            color = if (pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onOpenCamera,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) { Text("Камера") }
-                }
+                Text(
+                    "Свободные операции",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "Оффлайн • Outbox: $pendingOutboxCount",
+                    color = if (pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
+        },
+        bottomBar = {
+            DarkIndustrialDock(
+                actions = listOf(
+                    DockAction(icon = DockIcon.BACK, label = "Список", onClick = onBack),
+                    DockAction(icon = DockIcon.CAMERA, label = "Камера", onClick = onOpenCamera),
+                    DockAction(
+                        icon = DockIcon.CHECK,
+                        label = "Сохранить",
+                        highlighted = state.draftItems.isNotEmpty(),
+                        enabled = state.draftItems.isNotEmpty(),
+                        onClick = onSaveOffline,
+                    ),
+                    DockAction(icon = DockIcon.MENU, label = "Меню", selected = showFreeMenu, onClick = { showFreeMenu = true }),
+                )
+            )
         },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .windowInsetsPadding(WindowInsets.ime)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1243,22 +1252,10 @@ private fun FreeOpsScreen(
                     }
                 }
             }
-
-            Button(
-                onClick = onSaveOffline,
-                enabled = state.draftItems.isNotEmpty(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
-            ) {
-                Text("Сохранить черновик (${state.draftItems.size} поз.)")
-            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReceivingScreen(
     state: ReceivingUiState,
@@ -1302,83 +1299,68 @@ private fun ReceivingScreen(
     }
 
     if (showDocMenu) {
-        ModalBottomSheet(
-            onDismissRequest = { showDocMenu = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color.White,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    "Меню • ${doc.docNumber}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF0F172A),
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                if (doc.status != "COMPLETED") {
-                    BottomMenuRow(
+        val menuItems = buildList {
+            if (doc.status != "COMPLETED") {
+                add(
+                    SheetMenuItem(
+                        icon = DockIcon.CHECK,
                         title = finishActionLabel,
-                        subtitle = "Проверить расхождения и закрыть задание (работает и оффлайн)",
-                        titleColor = Color(0xFF1D4ED8),
-                        onClick = {
-                            showDocMenu = false
-                            onComplete(false, "")
-                        },
+                        subtitle = "Проверить расхождения и закрыть (работает оффлайн)",
+                        isPrimary = true,
+                        onClick = { onComplete(false, "") },
                     )
-                }
-                if (activeLine != null) {
-                    BottomMenuRow(
+                )
+            }
+            if (activeLine != null) {
+                add(
+                    SheetMenuItem(
+                        icon = DockIcon.PRINT,
                         title = "Печать этикетки товара",
                         subtitle = "${activeLine.productName} (${activeLine.article})",
-                        onClick = {
-                            showDocMenu = false
-                            onPrintProductZpl(activeLine)
-                        },
+                        onClick = { onPrintProductZpl(activeLine) },
                     )
-                }
-                if (doc.usePallets) {
-                    BottomMenuRow(
+                )
+            }
+            if (doc.usePallets) {
+                add(
+                    SheetMenuItem(
+                        icon = DockIcon.PRINT,
                         title = "Печать этикетки палеты",
                         subtitle = state.activeContainerId.ifBlank { "Текущая палета / тара" },
-                        onClick = {
-                            showDocMenu = false
-                            onPrintPalletZpl()
-                        },
+                        onClick = onPrintPalletZpl,
                     )
-                }
-                BottomMenuRow(
+                )
+            }
+            add(
+                SheetMenuItem(
+                    icon = DockIcon.SYNC,
                     title = "Синхронизировать с сервером",
                     subtitle = "Обновить строки и отправить Outbox (${state.pendingOutboxCount})",
-                    onClick = {
-                        showDocMenu = false
-                        onSync()
-                    },
+                    onClick = onSync,
                 )
-                BottomMenuRow(
+            )
+            add(
+                SheetMenuItem(
+                    icon = DockIcon.CAMERA,
                     title = "Сканировать камерой",
-                    subtitle = "Резервный сканер штрихкодов через камеру",
-                    onClick = {
-                        showDocMenu = false
-                        onOpenCamera()
-                    },
+                    subtitle = "Резервный сканер штрихкодов",
+                    onClick = onOpenCamera,
                 )
-                BottomMenuRow(
+            )
+            add(
+                SheetMenuItem(
+                    icon = DockIcon.LOGS,
                     title = "Логи ТСД",
-                    subtitle = "Просмотр последних сканов и отправка на сервер",
-                    onClick = {
-                        showDocMenu = false
-                        onOpenLogs()
-                    },
+                    subtitle = "Просмотр сканов и отправка на сервер",
+                    onClick = onOpenLogs,
                 )
-                Spacer(Modifier.height(12.dp))
-            }
+            )
         }
+        DarkBottomMenuSheet(
+            title = "Меню • ${doc.docNumber}",
+            items = menuItems,
+            onDismiss = { showDocMenu = false },
+        )
     }
 
     // Диалог выбора плановой или создания новой серии для активной позиции
@@ -1596,67 +1578,68 @@ private fun ReceivingScreen(
         containerColor = Color(0xFFF1F5F9),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column(
+            // Ультра-компактная 1-строчная шапка (~32dp), т.к. Назад и Камера вынесены в нижний тёмный док
+            val headerPrefix = when (doc.docType) {
+                "SHIPPING" -> "Отгрузка"
+                "INVENTORY" -> "Пересчёт"
+                else -> "Приёмка"
+            }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.primaryContainer)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(
-                        onClick = onBack,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) { Text("←") }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp),
-                    ) {
-                        val headerPrefix = when (doc.docType) {
-                            "SHIPPING" -> "Отгрузка"
-                            "INVENTORY" -> "Инвентаризация"
-                            else -> "Приёмка"
-                        }
-                        Text(
-                            "$headerPrefix • ${doc.docNumber}",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${doc.activeOperatorsCsv.ifBlank { state.session?.displayName.orEmpty() }} • Outbox: ${state.pendingOutboxCount}",
-                            color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onOpenCamera,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF475569)),
-                    ) {
-                        Text("Камера")
-                    }
+                Text(
+                    "$headerPrefix · ${doc.docNumber}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                val statusMeta = if (state.pendingOutboxCount > 0) {
+                    "Outbox: ${state.pendingOutboxCount}"
+                } else {
+                    doc.activeOperatorsCsv.ifBlank { state.session?.displayName.orEmpty() }
                 }
+                Text(
+                    statusMeta,
+                    color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF94A3B8),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-        }
+        },
+        bottomBar = {
+            DarkIndustrialDock(
+                actions = listOf(
+                    DockAction(icon = DockIcon.BACK, label = "Список", onClick = onBack),
+                    DockAction(icon = DockIcon.CAMERA, label = "Камера", onClick = onOpenCamera),
+                    DockAction(
+                        icon = DockIcon.CHECK,
+                        label = if (doc.status == "COMPLETED") "Готово" else "Завершить",
+                        highlighted = doc.status != "COMPLETED",
+                        enabled = !state.isBusy && doc.status != "COMPLETED",
+                        onClick = { onComplete(false, "") },
+                    ),
+                    DockAction(icon = DockIcon.MENU, label = "Меню", selected = showDocMenu, onClick = { showDocMenu = true }),
+                )
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .windowInsetsPadding(WindowInsets.ime)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Закреплённая всплывалка результата последнего скана (всегда видна на 4" экране!)
             state.lastScan?.let { banner ->
@@ -1781,7 +1764,7 @@ private fun ReceivingScreen(
                         OutlinedTextField(
                             value = manualBarcode,
                             onValueChange = { manualBarcode = it },
-                            label = { Text("Скан или ШК / артикул вручную") },
+                            label = { Text("ШК / артикул") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
@@ -1835,65 +1818,6 @@ private fun ReceivingScreen(
                         onClick = { onSelectLine(line.lineId) },
                     )
                 }
-            }
-
-            // Нижняя панель действий: Завершить приёмку + выдвижное Меню (печать, синк, логи, камера)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(
-                    onClick = { onComplete(false, "") },
-                    enabled = !state.isBusy && doc.status != "COMPLETED",
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                ) {
-                    Text(
-                        if (doc.status == "COMPLETED") "Завершено" else finishActionLabel,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                OutlinedButton(
-                    onClick = { showDocMenu = true },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(48.dp),
-                ) {
-                    Text("☰ Меню", fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BottomMenuRow(
-    title: String,
-    subtitle: String? = null,
-    titleColor: Color = Color(0xFF0F172A),
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        color = Color(0xFFF8FAFC),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF64748B),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
