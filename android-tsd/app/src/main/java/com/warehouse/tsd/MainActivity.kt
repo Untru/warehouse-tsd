@@ -5,10 +5,13 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +21,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,11 +75,29 @@ import com.warehouse.tsd.feature.receiving.ReceivingUiState
 import com.warehouse.tsd.feature.receiving.ReceivingViewModel
 import kotlinx.coroutines.launch
 
+private val WarehouseColorScheme = lightColorScheme(
+    primary = Color(0xFF1D4ED8),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF0F172A),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFF0F766E),
+    onSecondary = Color.White,
+    background = Color(0xFFF1F5F9),
+    surface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0F172A),
+    onSurfaceVariant = Color(0xFF475569),
+)
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var viewModel: ReceivingViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         val app = application as WarehouseTsdApplication
 
@@ -100,7 +125,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = WarehouseColorScheme) {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 var showCameraScanner by remember { mutableStateOf(false) }
                 val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -233,6 +258,8 @@ private fun BadgeLoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(20.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -414,30 +441,72 @@ private fun DocumentListScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(12.dp)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
-                        Text("Задания склада", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(state.session?.displayName.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Задания склада",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            state.session?.displayName.orEmpty(),
+                            color = Color(0xFFCBD5E1),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = onSync, enabled = !state.isBusy) { Text("Синк") }
-                        OutlinedButton(onClick = onLogout) { Text("Выход") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = onSync,
+                            enabled = !state.isBusy,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFF475569)),
+                        ) { Text("Синк") }
+                        OutlinedButton(
+                            onClick = onLogout,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),
+                            border = BorderStroke(1.dp, Color(0xFF7F1D1D)),
+                        ) { Text("Выход") }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onOpenTool("LOOKUP") }) { Text("Инфо") }
-                    OutlinedButton(onClick = { onOpenTool("TRANSFER") }) { Text("Перемещение") }
-                    OutlinedButton(onClick = onSendLogs, enabled = !state.isBusy) { Text("Логи") }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = { onOpenTool("LOOKUP") },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                    ) { Text("Инфо") }
+                    OutlinedButton(
+                        onClick = { onOpenTool("TRANSFER") },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                    ) { Text("Перемещение") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = onSendLogs,
+                        enabled = !state.isBusy,
+                    ) {
+                        Text("Логи", color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelMedium)
+                    }
                 }
                 if (!state.syncStatusText.isNullOrBlank()) {
-                    Text(state.syncStatusText, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        state.syncStatusText,
+                        color = Color(0xFF93C5FD),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
         }
@@ -447,19 +516,29 @@ private fun DocumentListScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .navigationBarsPadding()
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Нет загруженных приёмок", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onSync) { Text("Загрузить с сервера BFF") }
+                Text("Нет активных заданий", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Нажмите «Обновить задания», чтобы загрузить накладные с сервера",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = onSync, enabled = !state.isBusy) {
+                    Text(if (state.isBusy) "Загрузка..." else "Обновить задания")
+                }
             }
         } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .navigationBarsPadding()
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -658,14 +737,19 @@ private fun ReceivingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(12.dp)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = onBack) { Text("← Список") }
+                    OutlinedButton(
+                        onClick = onBack,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                    ) { Text("← Список") }
                     val headerPrefix = when (doc.docType) {
                         "SHIPPING" -> "Отгрузка"
                         "INVENTORY" -> "Инв."
@@ -673,15 +757,23 @@ private fun ReceivingScreen(
                     }
                     Text(
                         "$headerPrefix ${doc.docNumber}",
+                        color = Color.White,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    OutlinedButton(onClick = onSync, enabled = !state.isBusy) {
+                    OutlinedButton(
+                        onClick = onSync,
+                        enabled = !state.isBusy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFDE68A)),
+                        border = BorderStroke(1.dp, Color(0xFF78350F)),
+                    ) {
                         Text("Outbox: ${state.pendingOutboxCount}")
                     }
                 }
+                Spacer(Modifier.height(4.dp))
                 Text(
                     "Участники: ${doc.activeOperatorsCsv.ifBlank { state.session?.displayName.orEmpty() }} • Режим: ${state.mdmConfig.scannerInputMode}",
+                    color = Color(0xFFCBD5E1),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -691,6 +783,7 @@ private fun ReceivingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .navigationBarsPadding()
                 .padding(12.dp)
         ) {
             state.lastScan?.let { banner ->

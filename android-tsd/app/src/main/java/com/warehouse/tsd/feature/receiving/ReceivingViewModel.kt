@@ -467,10 +467,17 @@ class ReceivingViewModel(
         viewModelScope.launch {
             isBusy.value = true
             val res = syncManager.syncAll()
-            syncStatusText.value = if (res.error == null) {
-                "Синк OK (событий: ${res.syncedEvents}, док-тов: ${res.updatedDocuments})"
+            if (res.sessionExpired) {
+                activeDocId.value = null
+                lastScan.value = null
+                loginError.value = res.error
+                syncStatusText.value = null
             } else {
-                "Оффлайн / ошибка: ${res.error}"
+                syncStatusText.value = if (res.error == null) {
+                    "Синк OK (событий: ${res.syncedEvents}, заданий: ${res.updatedDocuments})"
+                } else {
+                    "Оффлайн / ошибка: ${res.error}"
+                }
             }
             isBusy.value = false
         }

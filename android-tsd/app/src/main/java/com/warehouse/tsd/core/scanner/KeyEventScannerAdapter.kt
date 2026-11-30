@@ -99,10 +99,9 @@ class KeyEventScannerAdapter(
         val unicodeChar = event.unicodeChar
         if (unicodeChar > 0) {
             val ch = unicodeChar.toChar()
-            // Сохраняем печатные символы и GS1 FNC1 (0x1D)
+            // Пассивно накапливаем символы, НЕ блокируя передачу в TextField (для физической клавиатуры ПК/ТСД)
             if (!ch.isISOControl() || ch == '\u001D') {
                 buffer.onChar(ch)
-                return true
             }
         }
         return false

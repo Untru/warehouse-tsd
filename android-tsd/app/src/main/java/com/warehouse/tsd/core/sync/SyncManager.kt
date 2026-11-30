@@ -58,6 +58,7 @@ data class SyncSummary(
     val syncedEvents: Int = 0,
     val updatedDocuments: Int = 0,
     val error: String? = null,
+    val sessionExpired: Boolean = false,
 )
 
 /**
@@ -103,6 +104,14 @@ class SyncManager(
             val pushed = pushPendingOutbox()
             val updatedDocs = pullCatalogAndDocs()
             SyncSummary(syncedEvents = pushed, updatedDocuments = updatedDocs)
+        } catch (http: HttpException) {
+            if (http.code() == 401) {
+                RingLogger.log("AUTH", "HTTP 401 during sync -> forcing logout")
+                authRepo.logout()
+                SyncSummary(error = "Сессия устарела — войдите по бейджу заново", sessionExpired = true)
+            } else {
+                SyncSummary(error = "Ошибка сервера: HTTP ${http.code()}")
+            }
         } catch (e: Exception) {
             SyncSummary(error = e.message ?: "Ошибка связи с сервером")
         }
