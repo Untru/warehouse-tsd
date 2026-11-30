@@ -1,12 +1,15 @@
 package com.warehouse.tsd.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,10 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -35,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -42,6 +50,8 @@ val DockBg = Color(0xFF0F172A)
 val DockBorder = Color(0xFF1E293B)
 val DockMuted = Color(0xFF94A3B8)
 val DockAccent = Color(0xFF10B981)
+val OutlineBorderColor = Color(0xFFCBD5E1)
+val SubtleSurfaceBg = Color(0xFFF8FAFC)
 
 enum class DockIcon {
     TASKS,
@@ -57,6 +67,96 @@ enum class DockIcon {
     TRANSFER,
     UPDATE,
     LOGOUT,
+    KEYBOARD,
+}
+
+/**
+ * Единая основная кнопка Dark Industrial (#0F172A, 10dp) — стиль «Начать смену».
+ */
+@Composable
+fun DarkPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    cornerRadius: Dp = 10.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+    content: @Composable RowScope.() -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(cornerRadius),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = DockBg,
+            contentColor = Color.White,
+            disabledContainerColor = Color(0xFF94A3B8),
+            disabledContentColor = Color(0xFFE2E8F0),
+        ),
+        contentPadding = contentPadding,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+/**
+ * Единая вторичная кнопка Dark Industrial (белая, рамка 1dp #CBD5E1, 10dp).
+ */
+@Composable
+fun DarkOutlineButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    cornerRadius: Dp = 10.dp,
+    borderColor: Color = OutlineBorderColor,
+    contentColor: Color = DockBg,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+    content: @Composable RowScope.() -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(cornerRadius),
+        border = BorderStroke(1.dp, if (enabled) borderColor else Color(0xFFE2E8F0)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White,
+            contentColor = contentColor,
+            disabledContainerColor = Color(0xFFF8FAFC),
+            disabledContentColor = Color(0xFF94A3B8),
+        ),
+        contentPadding = contentPadding,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+/**
+ * Единый компактный чип фильтра / выбора (8dp, #0F172A активный / #FFFFFF + #CBD5E1 неактивный).
+ */
+@Composable
+fun DarkChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) DockBg else Color.White,
+        border = BorderStroke(1.dp, if (selected) DockBg else OutlineBorderColor),
+        modifier = modifier,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else Color(0xFF475569),
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+        )
+    }
 }
 
 data class DockAction(
@@ -362,6 +462,22 @@ fun MinimalVectorIcon(
                 drawLine(color, Offset(w * 0.42f, h * 0.50f), Offset(w * 0.82f, h * 0.50f), sw, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.66f, h * 0.34f), Offset(w * 0.82f, h * 0.50f), sw, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.66f, h * 0.66f), Offset(w * 0.82f, h * 0.50f), sw, StrokeCap.Round)
+            }
+            DockIcon.KEYBOARD -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.10f, h * 0.24f),
+                    size = Size(w * 0.80f, h * 0.52f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                    style = stroke,
+                )
+                // Верхний ряд клавиш (точки)
+                drawLine(color, Offset(w * 0.26f, h * 0.42f), Offset(w * 0.28f, h * 0.42f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.42f, h * 0.42f), Offset(w * 0.44f, h * 0.42f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.58f, h * 0.42f), Offset(w * 0.60f, h * 0.42f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.74f, h * 0.42f), Offset(w * 0.76f, h * 0.42f), sw, StrokeCap.Round)
+                // Пробел снизу
+                drawLine(color, Offset(w * 0.32f, h * 0.60f), Offset(w * 0.68f, h * 0.60f), sw, StrokeCap.Round)
             }
         }
     }
