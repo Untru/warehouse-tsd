@@ -184,6 +184,36 @@ data class ScanEventEntity(
     val syncStatus: String = "PENDING", // PENDING, SYNCED, CONFLICT, DUPLICATE_CIS, QUARANTINED
 )
 
+@Entity(tableName = "pending_completions_outbox")
+data class PendingCompletionEntity(
+    @PrimaryKey val docId: String,
+    val acceptDiscrepancies: Boolean = false,
+    val forceWithStaleParticipants: Boolean = false,
+    val comment: String = "",
+    val queuedAtEpochMs: Long,
+    val syncStatus: String = "PENDING", // PENDING, SYNCED, FAILED
+    val lastError: String? = null,
+)
+
+@Entity(
+    tableName = "free_operations_outbox",
+    indices = [Index("syncStatus"), Index("createdAtEpochMs")]
+)
+data class FreeOperationEntity(
+    @PrimaryKey val opId: String,
+    val opType: String, // WRITE_OFF, STOCK_IN, MIS_SORT, ADHOC_COUNT
+    val sectionCode: String = "",
+    val reason: String = "",
+    val comment: String = "",
+    val operatorId: String,
+    val deviceId: String,
+    val itemsJson: String,
+    val createdAtEpochMs: Long,
+    val syncStatus: String = "PENDING", // PENDING, SYNCED, REJECTED
+    val serverDraftId: String? = null,
+    val lastError: String? = null,
+)
+
 data class BarcodeLookupResult(
     val skuId: String,
     val characteristicId: String?,
@@ -325,6 +355,77 @@ interface WarehouseDao {
     @Query("SELECT * FROM product_packages WHERE skuId = :skuId ORDER BY multiplier ASC")
     suspend fun getPackagesForSku(skuId: String): List<PackageEntity>
 
+    @Query("SELECT * FROM barcodes WHERE skuId = :skuId")
+    suspend fun getBarcodesForSku(skuId: String): List<BarcodeEntity>
+
+    @Query(
+        """
+        SELECT * FROM products
+        WHERE deleted = 0 AND (name LIKE '%' || :q || '%' OR article LIKE '%' || :q || '%' OR skuId LIKE '%' || :q || '%')
+        ORDER BY name ASC
+        LIMIT 30
+        """
+    )
+    suspend fun searchProductsOffline(q: String): List<ProductEntity>
+
+    @Query(
+        """
+        SELECT l.lineId, l.docId, l.skuId, l.characteristicId,
+               COALESCE(l.characteristicName, c.name) AS characteristicName,
+               COALESCE(NULLIF(p.article, ''), l.articleFallback, l.skuId) AS article,
+               COALESCE(NULLIF(p.name, ''), l.productNameFallback, l.skuId) AS productName,
+               COALESCE(NULLIF(p.baseUnit, ''), l.baseUnitFallback, 'шт') AS baseUnit,
+               COALESCE(NULLIF(p.seriesPolicy, ''), l.seriesPolicyFallback, 'NONE') AS seriesPolicy,
+               COALESCE(p.imageHash, l.imageHashFallback) AS imageHash,
+               l.expectedCellCode, l.routeOrder, l.expectedExpiryDate,
+               l.plannedBatchNumber, l.plannedExpiryDate, l.seriesSummary,
+               l.shortageReported, l.plannedQtyHidden, l.recountRequired, l.recountBy,
+               l.plannedQty, l.actualQty, l.conflictState
+        FROM document_lines l
+        LEFT JOIN products p ON p.skuId = l.skuId
+        LEFT JOIN product_characteristics c ON c.characteristicId = l.characteristicId
+        WHERE l.docId = :docId
+        ORDER BY l.routeOrder ASC, l.lineId ASC
+        """
+    )
+    suspend fun getDocumentLinesOnce(docId: String): List<DocumentLineWithProduct>
+
+    @Query("UPDATE documents SET status = :status WHERE docId = :docId")
+    suspend fun updateDocumentLocalStatus(docId: String, status: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPendingCompletion(item: PendingCompletionEntity)
+
+    @Query("SELECT * FROM pending_completions_outbox WHERE syncStatus = 'PENDING' ORDER BY queuedAtEpochMs ASC")
+    suspend fun getPendingCompletions(): List<PendingCompletionEntity>
+
+    @Query("SELECT * FROM pending_completions_outbox WHERE docId = :docId LIMIT 1")
+    suspend fun getPendingCompletionForDoc(docId: String): PendingCompletionEntity?
+
+    @Query("UPDATE pending_completions_outbox SET syncStatus = :status, lastError = :error WHERE docId = :docId")
+    suspend fun updatePendingCompletionStatus(docId: String, status: String, error: String? = null)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFreeOperation(op: FreeOperationEntity)
+
+    @Query("SELECT * FROM free_operations_outbox ORDER BY createdAtEpochMs DESC LIMIT 50")
+    fun observeFreeOperations(): Flow<List<FreeOperationEntity>>
+
+    @Query("SELECT * FROM free_operations_outbox WHERE syncStatus = 'PENDING' ORDER BY createdAtEpochMs ASC")
+    suspend fun getPendingFreeOperations(): List<FreeOperationEntity>
+
+    @Query("UPDATE free_operations_outbox SET syncStatus = :status, serverDraftId = :draftId, lastError = :error WHERE opId = :opId")
+    suspend fun updateFreeOperationSyncStatus(opId: String, status: String, draftId: String?, error: String?)
+
+    @Query(
+        """
+        SELECT (SELECT COUNT(*) FROM scan_events_outbox WHERE syncStatus = 'PENDING')
+             + (SELECT COUNT(*) FROM pending_completions_outbox WHERE syncStatus = 'PENDING')
+             + (SELECT COUNT(*) FROM free_operations_outbox WHERE syncStatus = 'PENDING')
+        """
+    )
+    fun observePendingOutboxCount(): Flow<Int>
+
     @Query(
         """
         SELECT * FROM document_lines
@@ -337,9 +438,6 @@ interface WarehouseDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertScanEvent(event: ScanEventEntity)
-
-    @Query("SELECT COUNT(*) FROM scan_events_outbox WHERE syncStatus = 'PENDING'")
-    fun observePendingOutboxCount(): Flow<Int>
 
     @Query("SELECT * FROM scan_events_outbox WHERE syncStatus = 'PENDING' ORDER BY scannedAtEpochMs ASC LIMIT :limit")
     suspend fun getPendingEvents(limit: Int = 100): List<ScanEventEntity>
@@ -368,8 +466,10 @@ interface WarehouseDao {
         DocumentLineEntity::class,
         SyncMetaEntity::class,
         ScanEventEntity::class,
+        PendingCompletionEntity::class,
+        FreeOperationEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

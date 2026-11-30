@@ -1109,6 +1109,57 @@ class EndToEndReceivingTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_free_offline_operations_draft_sync_and_review(self) -> None:
+        st_l, login = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00001", "pin": "1234"})
+        self.assertEqual(st_l, 200)
+        tok = login["accessToken"]
+
+        op_uuid = str(uuid.uuid4())
+        payload = {
+            "operations": [
+                {
+                    "clientOpId": op_uuid,
+                    "opType": "WRITE_OFF",
+                    "sectionCode": "ZONE-A-01",
+                    "reason": "Бой / повреждение упаковки",
+                    "comment": "Обнаружено при оффлайн-обходе",
+                    "items": [
+                        {"skuId": "SKU-001", "barcode": "4607001234567", "qty": 2.0},
+                    ],
+                },
+                {
+                    "clientOpId": str(uuid.uuid4()),
+                    "opType": "ADHOC_COUNT",
+                    "sectionCode": "SHELF-B2",
+                    "reason": "Выборочный пересчёт полки",
+                    "items": [
+                        {"skuId": "SKU-001", "barcode": "4607001234567", "qty": 15.0},
+                    ],
+                },
+            ]
+        }
+        st_sync, res1 = self._json("POST", "/api/v1/free-ops/sync", payload, token=tok)
+        self.assertEqual(st_sync, 200)
+        self.assertEqual(res1["createdCount"], 2)
+        self.assertEqual([a["status"] for a in res1["acks"]], ["ACCEPTED", "ACCEPTED"])
+
+        # Повторная отправка того же clientOpId — идемпотентный DUPLICATE, не задваивает черновик
+        st_dup, res_dup = self._json("POST", "/api/v1/free-ops/sync", {"operations": [payload["operations"][0]]}, token=tok)
+        self.assertEqual(st_dup, 200)
+        self.assertEqual(res_dup["createdCount"], 0)
+        self.assertEqual(res_dup["acks"][0]["status"], "DUPLICATE")
+
+        # Офис видит черновики в /api/v1/admin/free-ops и одобряет списание -> создаётся 1С-комит
+        st_list, listed = self._json("GET", "/api/v1/admin/free-ops")
+        self.assertEqual(st_list, 200)
+        self.assertEqual(len(listed["drafts"]), 2)
+        draft_id = res1["acks"][0]["draftId"]
+
+        st_app, approved = self._json("POST", f"/api/v1/admin/free-ops/{draft_id}/approve", {"comment": "Согласовано"})
+        self.assertEqual(st_app, 200)
+        self.assertEqual(approved["status"], "APPROVED")
+        self.assertTrue(approved["onecRef"].startswith("1C-WRITE_OFF-"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

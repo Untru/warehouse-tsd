@@ -321,6 +321,49 @@ data class PrintLabelResponseDto(
     val zpl: String,
 )
 
+@Serializable
+data class FreeOperationItemDto(
+    val skuId: String,
+    val article: String = "",
+    val productName: String = "",
+    val barcode: String = "",
+    val baseUnit: String = "шт",
+    val qty: Double = 1.0,
+    val batchNumber: String? = null,
+    val expiryDate: String? = null,
+)
+
+@Serializable
+data class FreeOperationPayloadDto(
+    val clientOpId: String,
+    val opType: String,
+    val sectionCode: String = "",
+    val reason: String = "",
+    val comment: String = "",
+    val createdAt: String = "",
+    val items: List<FreeOperationItemDto> = emptyList(),
+)
+
+@Serializable
+data class SyncFreeOpsRequestDto(
+    val warehouseId: String? = null,
+    val operations: List<FreeOperationPayloadDto> = emptyList(),
+)
+
+@Serializable
+data class FreeOpAckDto(
+    val clientOpId: String,
+    val draftId: String = "",
+    val status: String,
+    val message: String? = null,
+)
+
+@Serializable
+data class SyncFreeOpsResponseDto(
+    val acks: List<FreeOpAckDto> = emptyList(),
+    val createdCount: Int = 0,
+)
+
 interface BffApiService {
 
     @POST("auth/badge-login")
@@ -366,6 +409,9 @@ interface BffApiService {
 
     @POST("ops/transfer")
     suspend fun transferStock(@Body request: TransferRequestDto): TransferResponseDto
+
+    @POST("free-ops/sync")
+    suspend fun syncFreeOperations(@Body request: SyncFreeOpsRequestDto): SyncFreeOpsResponseDto
 
     @GET("lookup")
     suspend fun lookupCode(@Query("code") code: String): LookupResponseDto

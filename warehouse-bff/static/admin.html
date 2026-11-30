@@ -81,6 +81,10 @@
 <main>
   <!-- 1. Монитор приёмок -->
   <section id="tab-docs" class="panel active">
+    <div id="free-ops-panel" class="card" style="display:none">
+      <h2>Черновики свободных оффлайн-операций с ТСД</h2>
+      <div id="free-ops-list"></div>
+    </div>
     <div id="docs-list"></div>
   </section>
 
@@ -823,6 +827,62 @@ async function uploadOtaApk() {
   } catch (e) { toast(e.message, true); }
 }
 
+async function loadFreeOps() {
+  try {
+    const wh = document.getElementById('hdr-warehouse').value || '';
+    const q = wh ? `?warehouseId=${encodeURIComponent(wh)}` : '';
+    const data = await api('/api/v1/admin/free-ops' + q);
+    const drafts = data.drafts || [];
+    const panel = document.getElementById('free-ops-panel');
+    const list = document.getElementById('free-ops-list');
+    if (!drafts.length) {
+      panel.style.display = 'none';
+      return;
+    }
+    panel.style.display = 'block';
+    const typeNames = {
+      WRITE_OFF: 'Списание',
+      STOCK_IN: 'Оприходование',
+      MIS_SORT: 'Пересорт',
+      ADHOC_COUNT: 'Пересчёт участка',
+    };
+    list.innerHTML = drafts.map(d => {
+      const badgeCls = d.status === 'APPROVED' ? 'b-ok' : (d.status === 'REJECTED' ? 'b-err' : 'b-warn');
+      const itemsHtml = (d.items || []).map(it =>
+        `<li><b>${it.productName}</b> (${it.article || it.skuId}) — <b>${it.qty} ${it.baseUnit}</b>${it.batchNumber ? ' • сер: ' + it.batchNumber : ''}</li>`
+      ).join('');
+      const actions = d.status === 'DRAFT'
+        ? `<button class="btn btn-primary btn-sm" onclick="reviewFreeOp('${d.draftId}', true)">Одобрить в 1С</button>
+           <button class="btn btn-outline btn-sm" onclick="reviewFreeOp('${d.draftId}', false)">Отклонить</button>`
+        : `<span class="muted">${d.onecRef || d.status}</span>`;
+      return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#f8fafc">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <div>
+            <b>${typeNames[d.opType] || d.opType}</b> <code class="mono">${d.draftId}</code>
+            <span class="badge ${badgeCls}">${d.status}</span>
+            ${d.sectionCode ? `<span class="badge">Участок: ${d.sectionCode}</span>` : ''}
+          </div>
+          <div style="display:flex;gap:6px">${actions}</div>
+        </div>
+        <div class="muted" style="margin:4px 0">Оператор: ${d.operatorName} • Причина: ${d.reason || '—'}${d.comment ? ' • ' + d.comment : ''}</div>
+        <ul style="margin:4px 0 0 18px;font-size:13px">${itemsHtml}</ul>
+      </div>`;
+    }).join('');
+  } catch (e) { /* ignore */ }
+}
+
+async function reviewFreeOp(draftId, approve) {
+  try {
+    const res = await api(`/api/v1/admin/free-ops/${encodeURIComponent(draftId)}/${approve ? 'approve' : 'reject'}`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    toast(approve ? `Черновик ${draftId} одобрен (${res.onecRef})` : `Черновик ${draftId} отклонён`);
+    await loadFreeOps();
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
 // Live SSE подписка на обновления от ТСД
 function connectSse() {
   const es = new EventSource('/api/v1/events/stream');
@@ -830,10 +890,12 @@ function connectSse() {
   es.addEventListener('document_completed', () => loadOverview());
   es.addEventListener('catalog_updated', () => loadOverview());
   es.addEventListener('app_update_available', () => loadOtaStatus());
+  es.addEventListener('free_ops_updated', () => loadFreeOps());
 }
 
 loadOverview();
 loadOtaStatus();
+loadFreeOps();
 connectSse();
 </script>
 </body>

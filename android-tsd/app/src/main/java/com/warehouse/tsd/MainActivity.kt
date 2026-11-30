@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -86,6 +87,7 @@ import com.warehouse.tsd.core.database.DocumentLineWithProduct
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.feature.receiving.CameraScannerOverlay
+import com.warehouse.tsd.feature.receiving.FreeOpsUiState
 import com.warehouse.tsd.feature.receiving.LastScanBanner
 import com.warehouse.tsd.feature.receiving.OtaUiState
 import com.warehouse.tsd.feature.receiving.ReceivingUiState
@@ -187,12 +189,26 @@ class MainActivity : ComponentActivity() {
                             onInstallOta = viewModel::downloadAndInstallOta,
                             onInputFocusChanged = viewModel::setManualInputFocused,
                         )
+                        state.freeOps.isOpen -> FreeOpsScreen(
+                            state = state.freeOps,
+                            pendingOutboxCount = state.pendingOutboxCount,
+                            onBack = viewModel::closeFreeOps,
+                            onOpenCamera = openCamera,
+                            onSelectType = viewModel::setFreeOpType,
+                            onUpdateFields = viewModel::updateFreeOpFields,
+                            onSubmitBarcode = viewModel::addFreeOpBarcode,
+                            onAdjustQty = viewModel::adjustFreeOpItemQty,
+                            onRemoveItem = viewModel::removeFreeOpItem,
+                            onSaveOffline = viewModel::saveFreeOperationOffline,
+                            onInputFocusChanged = viewModel::setManualInputFocused,
+                        )
                         state.activeDocument == null -> DocumentListScreen(
                             state = state,
                             onSync = viewModel::syncNow,
                             onSendLogs = viewModel::sendDiagnosticLogs,
                             onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
                             onInstallOta = viewModel::downloadAndInstallOta,
+                            onOpenFreeOps = viewModel::openFreeOps,
                             onOpenTool = viewModel::openToolModal,
                             onRunLookup = viewModel::runLookup,
                             onRunTransfer = viewModel::runTransfer,
@@ -573,6 +589,7 @@ private fun DocumentListScreen(
     onSendLogs: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
+    onOpenFreeOps: () -> Unit,
     onOpenTool: (String?) -> Unit,
     onRunLookup: (String) -> Unit,
     onRunTransfer: (from: String, to: String, bc: String, qty: Double) -> Unit,
@@ -657,8 +674,9 @@ private fun DocumentListScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            state.session?.displayName.orEmpty(),
-                            color = Color(0xFFCBD5E1),
+                            state.session?.displayName.orEmpty() +
+                                if (state.pendingOutboxCount > 0) " • Outbox: ${state.pendingOutboxCount}" else "",
+                            color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFFCBD5E1),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -678,10 +696,16 @@ private fun DocumentListScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Button(
+                        onClick = onOpenFreeOps,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
+                    ) { Text("Свободные") }
                     OutlinedButton(
                         onClick = { onOpenTool("LOOKUP") },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
@@ -692,7 +716,6 @@ private fun DocumentListScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFF475569)),
                     ) { Text("Перемещение") }
-                    Spacer(Modifier.weight(1f))
                     TextButton(
                         onClick = onCheckOta,
                         enabled = !state.otaState.isChecking,
@@ -779,12 +802,352 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
                     "INVENTORY" -> if (doc.blindCount) "Инвентаризация (BLIND)" else "Инвентаризация"
                     else -> "Приёмка"
                 }
+                val statusLabel = when (doc.status) {
+                    "COMPLETED_OFFLINE" -> "НА ТСД (ждёт сети)"
+                    "COMPLETED" -> "ЗАВЕРШЕНО"
+                    "IN_PROGRESS" -> "В РАБОТЕ"
+                    else -> doc.status
+                }
+                val statusColor = when (doc.status) {
+                    "COMPLETED_OFFLINE" -> Color(0xFFB45309)
+                    "COMPLETED" -> Color(0xFF047857)
+                    else -> MaterialTheme.colorScheme.primary
+                }
                 Text("$titlePrefix ${doc.docNumber}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(doc.status, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = statusColor)
             }
             Text("Поставщик: ${doc.counterpartyName ?: "—"}", style = MaterialTheme.typography.bodySmall)
             if (doc.activeOperatorsCsv.isNotBlank()) {
                 Text("Участники: ${doc.activeOperatorsCsv}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FreeOpsScreen(
+    state: FreeOpsUiState,
+    pendingOutboxCount: Int,
+    onBack: () -> Unit,
+    onOpenCamera: () -> Unit,
+    onSelectType: (String) -> Unit,
+    onUpdateFields: (section: String, reason: String, comment: String) -> Unit,
+    onSubmitBarcode: (String) -> Unit,
+    onAdjustQty: (index: Int, delta: Double) -> Unit,
+    onRemoveItem: (index: Int) -> Unit,
+    onSaveOffline: () -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
+) {
+    var manualQuery by remember { mutableStateOf("") }
+    var section by remember(state.sectionCode) { mutableStateOf(state.sectionCode) }
+    var reason by remember(state.reason) { mutableStateOf(state.reason) }
+    var comment by remember(state.comment) { mutableStateOf(state.comment) }
+
+    val typeLabels = listOf(
+        "WRITE_OFF" to "Списание",
+        "STOCK_IN" to "Оприход.",
+        "MIS_SORT" to "Пересорт",
+        "ADHOC_COUNT" to "Пересчёт",
+    )
+    val reasonPresets = when (state.opType) {
+        "WRITE_OFF" -> listOf("Бой / брак", "Просрочка", "Порча упаковки")
+        "STOCK_IN" -> listOf("Излишек на полке", "Возврат в зал")
+        "MIS_SORT" -> listOf("Пересорт по цвету", "Пересорт по артикулу")
+        else -> listOf("Выборочная проверка", "Контроль полки")
+    }
+
+    Scaffold(
+        containerColor = Color(0xFFF1F5F9),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                    ) { Text("←") }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        Text(
+                            "Свободные операции",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "Работает без сети • Outbox: $pendingOutboxCount",
+                            color = if (pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenCamera,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF475569)),
+                    ) { Text("Камера") }
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "op-types") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        typeLabels.forEach { (code, label) ->
+                            val selected = state.opType == code
+                            if (selected) {
+                                Button(onClick = { onSelectType(code) }) { Text("✓ $label") }
+                            } else {
+                                OutlinedButton(onClick = { onSelectType(code) }) { Text(label) }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "op-meta") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = section,
+                                onValueChange = {
+                                    section = it
+                                    onUpdateFields(section, reason, comment)
+                                },
+                                label = { Text("Участок / полка / ячейка (опц.)") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                reasonPresets.forEach { preset ->
+                                    OutlinedButton(onClick = {
+                                        reason = preset
+                                        onUpdateFields(section, reason, comment)
+                                    }) { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = reason,
+                                onValueChange = {
+                                    reason = it
+                                    onUpdateFields(section, reason, comment)
+                                },
+                                label = { Text("Причина / комментарий") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                            )
+                        }
+                    }
+                }
+
+                item(key = "scan-input") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = manualQuery,
+                            onValueChange = { manualQuery = it },
+                            label = { Text("Скан или поиск (ШК / артикул / название)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (manualQuery.isNotBlank()) {
+                                        onSubmitBarcode(manualQuery)
+                                        manualQuery = ""
+                                    }
+                                }
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Button(
+                            onClick = {
+                                if (manualQuery.isNotBlank()) {
+                                    onSubmitBarcode(manualQuery)
+                                    manualQuery = ""
+                                }
+                            },
+                            modifier = Modifier.height(52.dp),
+                        ) { Text("OK") }
+                    }
+                }
+
+                if (!state.statusMessage.isNullOrBlank()) {
+                    item(key = "free-status") {
+                        Text(
+                            state.statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.statusMessage.startsWith("Не найдено")) Color(0xFFB91C1C) else Color(0xFF047857),
+                        )
+                    }
+                }
+
+                item(key = "draft-header") {
+                    Text(
+                        "ПОЗИЦИИ В ЧЕРНОВИКЕ (${state.draftItems.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF475569),
+                    )
+                }
+
+                if (state.draftItems.isEmpty()) {
+                    item(key = "draft-empty") {
+                        Text(
+                            "Отсканируйте товар кнопкой сканера или введите ШК/название выше.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF64748B),
+                        )
+                    }
+                } else {
+                    itemsIndexed(state.draftItems) { idx, item ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        item.productName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toInt().toString() else "%.2f".format(item.qty)
+                                    Text(
+                                        "${item.article} • $qtyStr ${item.baseUnit}" +
+                                            (item.batchNumber?.let { " • сер: $it" } ?: ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF475569),
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(onClick = { onAdjustQty(idx, -1.0) }) { Text("-1") }
+                                    OutlinedButton(onClick = { onAdjustQty(idx, 1.0) }) { Text("+1") }
+                                    TextButton(onClick = { onRemoveItem(idx) }) { Text("✕", color = Color(0xFFB91C1C)) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.savedHistory.isNotEmpty()) {
+                    item(key = "history-header") {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "СОХРАНЁННЫЕ ЧЕРНОВИКИ НА ТСД (${state.savedHistory.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF475569),
+                        )
+                    }
+                    items(state.savedHistory, key = { it.opId }) { h ->
+                        val tName = typeLabels.firstOrNull { it.first == h.opType }?.second ?: h.opType
+                        val statusTxt = when (h.syncStatus) {
+                            "SYNCED" -> "✓ Отправлено (${h.serverDraftId ?: "OK"})"
+                            "REJECTED" -> "✕ Отклонено: ${h.lastError ?: ""}"
+                            else -> "⏳ Ждёт сети (в очереди)"
+                        }
+                        val statusCol = when (h.syncStatus) {
+                            "SYNCED" -> Color(0xFF047857)
+                            "REJECTED" -> Color(0xFFB91C1C)
+                            else -> Color(0xFFB45309)
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
+                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "$tName${if (h.sectionCode.isNotBlank()) " • ${h.sectionCode}" else ""}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(statusTxt, style = MaterialTheme.typography.labelSmall, color = statusCol, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (h.reason.isNotBlank()) {
+                                    Text(h.reason, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onSaveOffline,
+                enabled = state.draftItems.isNotEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+            ) {
+                Text("Сохранить черновик (${state.draftItems.size} поз.)")
             }
         }
     }

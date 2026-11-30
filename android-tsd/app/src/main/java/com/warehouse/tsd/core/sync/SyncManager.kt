@@ -17,12 +17,15 @@ import com.warehouse.tsd.core.database.BarcodeEntity
 import com.warehouse.tsd.core.database.CharacteristicEntity
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.DocumentLineEntity
+import com.warehouse.tsd.core.database.FreeOperationEntity
 import com.warehouse.tsd.core.database.OperatorEntity
 import com.warehouse.tsd.core.database.PackageEntity
+import com.warehouse.tsd.core.database.PendingCompletionEntity
 import com.warehouse.tsd.core.database.ProductEntity
 import com.warehouse.tsd.core.database.SyncMetaEntity
 import com.warehouse.tsd.core.database.WarehouseDao
 import com.warehouse.tsd.core.diagnostics.RingLogger
+import com.warehouse.tsd.core.gs1.Gs1Parser
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.ApiErrorDto
 import com.warehouse.tsd.core.network.BffApiService
@@ -30,22 +33,29 @@ import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
 import com.warehouse.tsd.core.network.DeviceLogPayloadDto
 import com.warehouse.tsd.core.network.DiscrepancyDto
+import com.warehouse.tsd.core.network.FreeOperationItemDto
+import com.warehouse.tsd.core.network.FreeOperationPayloadDto
 import com.warehouse.tsd.core.network.LookupResponseDto
+import com.warehouse.tsd.core.network.LookupStockByCellDto
 import com.warehouse.tsd.core.network.PrintLabelRequestDto
 import com.warehouse.tsd.core.network.PrintLabelResponseDto
+import com.warehouse.tsd.core.network.ProductDto
 import com.warehouse.tsd.core.network.PushEventsRequestDto
 import com.warehouse.tsd.core.network.RecountRequestDto
 import com.warehouse.tsd.core.network.ReportShortageRequestDto
 import com.warehouse.tsd.core.network.ScanEventPayloadDto
 import com.warehouse.tsd.core.network.StaleParticipantDto
+import com.warehouse.tsd.core.network.SyncFreeOpsRequestDto
 import com.warehouse.tsd.core.network.TransferRequestDto
 import com.warehouse.tsd.core.network.TransferResponseDto
 import com.warehouse.tsd.core.network.WarehouseDocumentDto
+import kotlinx.serialization.builtins.ListSerializer
 import retrofit2.HttpException
 import java.time.Instant
 
 sealed class CompleteResult {
     data class Completed(val external1cRef: String) : CompleteResult()
+    data class QueuedOffline(val message: String) : CompleteResult()
     data class NeedsConfirmation(
         val discrepancies: List<DiscrepancyDto>,
         val staleParticipants: List<StaleParticipantDto> = emptyList(),
@@ -118,54 +128,139 @@ class SyncManager(
     }
 
     suspend fun pushPendingOutbox(): Int {
+        var totalSent = 0
         val pending = dao.getPendingEvents(limit = 200)
-        if (pending.isEmpty()) return 0
-
-        val payload = PushEventsRequestDto(
-            events = pending.map { e ->
-                ScanEventPayloadDto(
-                    eventId = e.eventId,
-                    docId = e.docId,
-                    operatorId = e.operatorId,
-                    deviceId = e.deviceId,
-                    skuId = e.skuId,
-                    characteristicId = e.characteristicId,
-                    packageId = e.packageId,
-                    packageQty = e.packageQty,
-                    rawBarcode = e.rawBarcode,
-                    gtin = e.gtin,
-                    serialOrCis = e.serialOrCis,
-                    batchNumber = e.batchNumber,
-                    expiryDate = e.expiryDateIso,
-                    containerId = e.containerId,
-                    qtyDelta = e.qtyDelta,
-                    source = e.source,
-                    scannedAt = Instant.ofEpochMilli(e.scannedAtEpochMs).toString(),
-                )
+        if (pending.isNotEmpty()) {
+            val payload = PushEventsRequestDto(
+                events = pending.map { e ->
+                    ScanEventPayloadDto(
+                        eventId = e.eventId,
+                        docId = e.docId,
+                        operatorId = e.operatorId,
+                        deviceId = e.deviceId,
+                        skuId = e.skuId,
+                        characteristicId = e.characteristicId,
+                        packageId = e.packageId,
+                        packageQty = e.packageQty,
+                        rawBarcode = e.rawBarcode,
+                        gtin = e.gtin,
+                        serialOrCis = e.serialOrCis,
+                        batchNumber = e.batchNumber,
+                        expiryDate = e.expiryDateIso,
+                        containerId = e.containerId,
+                        qtyDelta = e.qtyDelta,
+                        source = e.source,
+                        scannedAt = Instant.ofEpochMilli(e.scannedAtEpochMs).toString(),
+                    )
+                }
+            )
+            val res = api().pushEvents(payload)
+            for (ack in res.acks) {
+                val mappedStatus = when (ack.status) {
+                    "ACCEPTED", "DUPLICATE" -> {
+                        totalSent++
+                        "SYNCED"
+                    }
+                    "CONFLICT_OVER_RECEIPT", "CONFLICT_UNEXPECTED_SKU" -> {
+                        totalSent++
+                        "CONFLICT"
+                    }
+                    "DUPLICATE_CIS" -> "DUPLICATE_CIS"
+                    "QUARANTINED_DOC_CLOSED" -> "QUARANTINED"
+                    else -> "PENDING"
+                }
+                dao.updateEventSyncStatus(ack.eventId, mappedStatus)
             }
+            for (doc in res.updatedDocuments) {
+                saveDocumentDto(doc)
+            }
+        }
+
+        // Выгружаем оффлайн-завершения заданий (после отправки сканов!)
+        totalSent += pushPendingCompletions()
+        // Выгружаем черновики свободных оффлайн-операций
+        totalSent += pushPendingFreeOperations()
+        return totalSent
+    }
+
+    private suspend fun pushPendingCompletions(): Int {
+        val pendingCompletions = dao.getPendingCompletions()
+        if (pendingCompletions.isEmpty()) return 0
+        var flushed = 0
+        for (item in pendingCompletions) {
+            try {
+                val res = api().completeDocument(
+                    docId = item.docId,
+                    request = CompleteDocumentRequestDto(
+                        acceptDiscrepancies = item.acceptDiscrepancies,
+                        forceWithStaleParticipants = item.forceWithStaleParticipants,
+                        comment = item.comment,
+                    ),
+                )
+                dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
+                res.document?.let { saveDocumentDto(it) }
+                RingLogger.log("SYNC", "Offline completion flushed for ${item.docId} -> ${res.external1cDocRef}")
+                flushed++
+            } catch (http: HttpException) {
+                val errBody = http.response()?.errorBody()?.string().orEmpty()
+                val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
+                if (http.code() == 409 && parsed?.code == "ALREADY_COMPLETED") {
+                    dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
+                    dao.updateDocumentLocalStatus(item.docId, "COMPLETED")
+                    flushed++
+                } else if (http.code() == 401) {
+                    throw http
+                } else {
+                    // Серверный бизнес-отказ (например, RBAC 403 или конфликт расхождений) — фиксируем ошибку
+                    dao.updatePendingCompletionStatus(item.docId, "FAILED", parsed?.message ?: "HTTP ${http.code()}")
+                    RingLogger.log("SYNC", "Offline completion ${item.docId} rejected: ${parsed?.message ?: http.code()}")
+                }
+            }
+        }
+        return flushed
+    }
+
+    suspend fun pushPendingFreeOperations(): Int {
+        val pendingOps = dao.getPendingFreeOperations()
+        if (pendingOps.isEmpty()) return 0
+        val payloads = pendingOps.map { op ->
+            val items = runCatching {
+                BffClientFactory.json.decodeFromString(ListSerializer(FreeOperationItemDto.serializer()), op.itemsJson)
+            }.getOrDefault(emptyList())
+            FreeOperationPayloadDto(
+                clientOpId = op.opId,
+                opType = op.opType,
+                sectionCode = op.sectionCode,
+                reason = op.reason,
+                comment = op.comment,
+                createdAt = Instant.ofEpochMilli(op.createdAtEpochMs).toString(),
+                items = items,
+            )
+        }
+        val res = api().syncFreeOperations(
+            SyncFreeOpsRequestDto(
+                warehouseId = mdmRepo.config.value.warehouseId,
+                operations = payloads,
+            )
         )
-        val res = api().pushEvents(payload)
-        var okCount = 0
+        var synced = 0
         for (ack in res.acks) {
-            val mappedStatus = when (ack.status) {
+            val mapped = when (ack.status) {
                 "ACCEPTED", "DUPLICATE" -> {
-                    okCount++
+                    synced++
                     "SYNCED"
                 }
-                "CONFLICT_OVER_RECEIPT", "CONFLICT_UNEXPECTED_SKU" -> {
-                    okCount++
-                    "CONFLICT"
-                }
-                "DUPLICATE_CIS" -> "DUPLICATE_CIS"
-                "QUARANTINED_DOC_CLOSED" -> "QUARANTINED"
-                else -> "PENDING"
+                else -> "REJECTED"
             }
-            dao.updateEventSyncStatus(ack.eventId, mappedStatus)
+            dao.updateFreeOperationSyncStatus(
+                opId = ack.clientOpId,
+                status = mapped,
+                draftId = ack.draftId.takeIf { it.isNotBlank() },
+                error = if (mapped == "REJECTED") ack.message else null,
+            )
         }
-        for (doc in res.updatedDocuments) {
-            saveDocumentDto(doc)
-        }
-        return okCount
+        RingLogger.log("FREE-OPS", "Flushed ${synced}/${pendingOps.size} offline free operations")
+        return synced
     }
 
     suspend fun pullCatalogAndDocs(): Int {
@@ -312,8 +407,67 @@ class SyncManager(
         api().printLabel(request)
     }
 
-    suspend fun lookupCode(code: String): Result<LookupResponseDto> = runCatching {
-        api().lookupCode(code.trim())
+    suspend fun lookupCode(code: String): Result<LookupResponseDto> {
+        val trimmed = code.trim()
+        val online = runCatching { api().lookupCode(trimmed) }
+        if (online.isSuccess) return online
+
+        // Оффлайн-fallback: ищем товар в локальной Room БД (штрихкоды, артикул, наименование)
+        val parsed = Gs1Parser.parse(trimmed)
+        val local = dao.findByBarcodes(parsed.lookupCandidates)
+            ?: dao.findByArticleOrSku(trimmed)
+            ?: dao.searchProductsOffline(trimmed).firstOrNull()?.let { p ->
+                com.warehouse.tsd.core.database.BarcodeLookupResult(
+                    skuId = p.skuId,
+                    characteristicId = null,
+                    packageId = null,
+                    article = p.article,
+                    name = p.name,
+                    baseUnit = p.baseUnit,
+                    seriesPolicy = p.seriesPolicy,
+                    imageHash = p.imageHash,
+                    multiplier = 1.0,
+                    unitName = p.baseUnit,
+                )
+            }
+
+        if (local != null) {
+            val pkgs = dao.getPackagesForSku(local.skuId)
+            val bcs = dao.getBarcodesForSku(local.skuId)
+            val infoLines = mutableListOf<LookupStockByCellDto>()
+            if (bcs.isNotEmpty()) {
+                infoLines += LookupStockByCellDto(
+                    cellCode = "ШК: ${bcs.joinToString(", ") { it.barcode }}",
+                    qty = 0.0,
+                )
+            }
+            if (pkgs.isNotEmpty()) {
+                infoLines += LookupStockByCellDto(
+                    cellCode = "Упаковки: ${pkgs.joinToString(", ") { "${it.name} (×${it.multiplier})" }}",
+                    qty = 0.0,
+                )
+            }
+            infoLines += LookupStockByCellDto(
+                cellCode = "Серии: ${local.seriesPolicy} • (локальная база ТСД, оффлайн)",
+                qty = 0.0,
+            )
+            return Result.success(
+                LookupResponseDto(
+                    type = "PRODUCT_OFFLINE",
+                    product = ProductDto(
+                        skuId = local.skuId,
+                        article = local.article,
+                        name = local.name,
+                        baseUnit = local.baseUnit,
+                        seriesPolicy = local.seriesPolicy,
+                        imageHash = local.imageHash,
+                    ),
+                    totalQty = 0.0,
+                    stockByCell = infoLines,
+                )
+            )
+        }
+        return online
     }
 
     suspend fun transferStock(fromCell: String, toCell: String, rawBarcode: String, qty: Double): Result<TransferResponseDto> =
@@ -333,44 +487,101 @@ class SyncManager(
         acceptDiscrepancies: Boolean,
         comment: String = "",
     ): CompleteResult {
-        return try {
-            pushPendingOutbox()
-            val res = api().completeDocument(
-                docId = docId,
-                request = CompleteDocumentRequestDto(
-                    acceptDiscrepancies = acceptDiscrepancies,
-                    forceWithStaleParticipants = acceptDiscrepancies,
-                    comment = comment,
-                ),
-            )
-            res.document?.let { saveDocumentDto(it) }
-            CompleteResult.Completed(res.external1cDocRef)
-        } catch (http: HttpException) {
-            if (http.code() == 409) {
-                val errBody = http.response()?.errorBody()?.string().orEmpty()
-                val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
-                val discs = parsed?.details?.discrepancies.orEmpty()
-                val stale = parsed?.details?.staleParticipants.orEmpty()
-                if (discs.isNotEmpty() || stale.isNotEmpty()) {
-                    CompleteResult.NeedsConfirmation(discs, stale, parsed?.message ?: "Требуется подтверждение")
+        val hasOnlineToken = !authRepo.session.value?.accessToken.isNullOrBlank()
+        if (hasOnlineToken) {
+            try {
+                pushPendingOutbox()
+                val res = api().completeDocument(
+                    docId = docId,
+                    request = CompleteDocumentRequestDto(
+                        acceptDiscrepancies = acceptDiscrepancies,
+                        forceWithStaleParticipants = acceptDiscrepancies,
+                        comment = comment,
+                    ),
+                )
+                dao.updatePendingCompletionStatus(docId, "SYNCED", null)
+                res.document?.let { saveDocumentDto(it) }
+                return CompleteResult.Completed(res.external1cDocRef)
+            } catch (http: HttpException) {
+                if (http.code() == 409) {
+                    val errBody = http.response()?.errorBody()?.string().orEmpty()
+                    val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
+                    if (parsed?.code == "ALREADY_COMPLETED") {
+                        dao.updatePendingCompletionStatus(docId, "SYNCED", null)
+                        dao.updateDocumentLocalStatus(docId, "COMPLETED")
+                        return CompleteResult.Completed("ALREADY_COMPLETED")
+                    }
+                    val discs = parsed?.details?.discrepancies.orEmpty()
+                    val stale = parsed?.details?.staleParticipants.orEmpty()
+                    if (discs.isNotEmpty() || stale.isNotEmpty()) {
+                        return CompleteResult.NeedsConfirmation(discs, stale, parsed?.message ?: "Требуется подтверждение")
+                    }
+                    return CompleteResult.Error(parsed?.message ?: "Конфликт завершения (409)")
                 } else {
-                    CompleteResult.Error(parsed?.message ?: "Конфликт завершения (409)")
+                    return CompleteResult.Error("Ошибка сервера: HTTP ${http.code()}")
                 }
-            } else {
-                CompleteResult.Error("Ошибка сервера: HTTP ${http.code()}")
+            } catch (networkErr: Exception) {
+                RingLogger.log("OFFLINE-COMPLETE", "Network unavailable for $docId (${networkErr.message}) -> queuing offline")
             }
-        } catch (e: Exception) {
-            CompleteResult.Error(e.message ?: "Нет связи с сервером для завершения приёмки")
         }
+
+        // Оффлайн-завершение задания: проверяем расхождения локально по Room и ставим в Outbox!
+        val lines = dao.getDocumentLinesOnce(docId)
+        val localDiscrepancies = lines.mapNotNull { l ->
+            if (l.plannedQtyHidden) return@mapNotNull null
+            val diff = l.actualQty - l.plannedQty
+            if (kotlin.math.abs(diff) < 0.0001) return@mapNotNull null
+            val state = when {
+                l.plannedQty == 0.0 && l.actualQty > 0.0 -> "UNEXPECTED_SKU"
+                diff < 0.0 -> "SHORTAGE"
+                else -> "OVER_RECEIPT"
+            }
+            DiscrepancyDto(
+                skuId = l.skuId,
+                article = l.article,
+                productName = l.productName,
+                plannedQty = l.plannedQty,
+                actualQty = l.actualQty,
+                conflictState = state,
+            )
+        }
+        if (!acceptDiscrepancies && localDiscrepancies.isNotEmpty()) {
+            return CompleteResult.NeedsConfirmation(
+                discrepancies = localDiscrepancies,
+                staleParticipants = emptyList(),
+                message = "Нет связи с сервером. Обнаружены расхождения — подтвердите завершение на ТСД (уйдёт в очередь отправки).",
+            )
+        }
+
+        dao.upsertPendingCompletion(
+            PendingCompletionEntity(
+                docId = docId,
+                acceptDiscrepancies = acceptDiscrepancies,
+                forceWithStaleParticipants = acceptDiscrepancies,
+                comment = comment,
+                queuedAtEpochMs = System.currentTimeMillis(),
+                syncStatus = "PENDING",
+            )
+        )
+        dao.updateDocumentLocalStatus(docId, "COMPLETED_OFFLINE")
+        scheduleBackgroundOutboxFlush()
+        RingLogger.log("OFFLINE-COMPLETE", "Queued offline completion for $docId (acceptDisc=$acceptDiscrepancies)")
+        return CompleteResult.QueuedOffline("Завершено на ТСД (оффлайн). Отправится на сервер автоматически при появлении сети.")
     }
 
     private suspend fun saveDocumentDto(dto: WarehouseDocumentDto) {
         val participants = dto.activeOperatorNames.ifEmpty { dto.activeOperators }.joinToString(", ")
+        val pendingCompletion = dao.getPendingCompletionForDoc(dto.docId)
+        val effectiveStatus = if (dto.status != "COMPLETED" && pendingCompletion?.syncStatus == "PENDING") {
+            "COMPLETED_OFFLINE"
+        } else {
+            dto.status
+        }
         val docEntity = DocumentEntity(
             docId = dto.docId,
             docNumber = dto.docNumber,
             docType = dto.docType,
-            status = dto.status,
+            status = effectiveStatus,
             counterpartyName = dto.counterpartyName,
             allowUnexpectedSku = dto.allowUnexpectedSku,
             allowOverReceipt = dto.allowOverReceipt,

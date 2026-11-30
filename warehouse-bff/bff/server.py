@@ -420,6 +420,11 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"commits": self.server.store.list_onec_commits(limit=30)})
             return
 
+        if path == "/api/v1/admin/free-ops":
+            wh_filter = qs.get("warehouseId", [None])[0]
+            self._send_json(200, {"drafts": self.server.store.list_free_operations(wh_filter)})
+            return
+
         self._send_json(404, {"code": "NOT_FOUND", "message": f"Маршрут не найден: {path}"})
 
     def _route_post(self) -> None:
@@ -822,6 +827,37 @@ class BffRequestHandler(BaseHTTPRequestHandler):
             )
             self._send_json(200, res)
             return
+
+        if path == "/api/v1/free-ops/sync":
+            device, op = self._require_auth()
+            body = self._read_json()
+            ops_list = body.get("operations") if isinstance(body.get("operations"), list) else []
+            wh = str(body.get("warehouseId") or device["warehouse_id"])
+            res = self.server.store.sync_free_operations(
+                operator_id=op["operatorId"],
+                device_id=device["device_id"],
+                warehouse_id=wh,
+                operations=ops_list,
+            )
+            if res["createdCount"] > 0:
+                self.server.broker.publish("free_ops_updated", {"createdCount": res["createdCount"]})
+            self._send_json(200, res)
+            return
+
+        if path.startswith("/api/v1/admin/free-ops/") and (path.endswith("/approve") or path.endswith("/reject")):
+            parts = path.split("/")
+            if len(parts) == 7:
+                draft_id = unquote(parts[5])
+                approve = parts[6] == "approve"
+                body = self._read_json()
+                draft = self.server.store.review_free_operation(
+                    draft_id=draft_id,
+                    approve=approve,
+                    comment=str(body.get("comment", "")),
+                )
+                self.server.broker.publish("free_ops_updated", {"draftId": draft_id, "status": draft["status"]})
+                self._send_json(200, draft)
+                return
 
         if path == "/api/v1/admin/receiving/import" or path == "/api/v1/admin/documents/import":
             body = self._read_json()

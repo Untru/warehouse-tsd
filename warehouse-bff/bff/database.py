@@ -312,6 +312,27 @@ class WarehouseStore:
                 """,
                 (self.default_warehouse_id, "Основной склад", self.default_warehouse_id, utc_now_iso()),
             )
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS free_operation_drafts (
+                    draft_id TEXT PRIMARY KEY,
+                    client_op_id TEXT UNIQUE NOT NULL,
+                    warehouse_id TEXT NOT NULL,
+                    op_type TEXT NOT NULL CHECK (op_type IN ('WRITE_OFF', 'STOCK_IN', 'MIS_SORT', 'ADHOC_COUNT')),
+                    section_code TEXT NOT NULL DEFAULT '',
+                    reason TEXT NOT NULL DEFAULT '',
+                    comment TEXT NOT NULL DEFAULT '',
+                    operator_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'APPROVED', 'REJECTED')),
+                    items_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    reviewed_at TEXT,
+                    onec_ref TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_free_ops_status ON free_operation_drafts(status, created_at);
+                """
+            )
             # Безопасная миграция существующих БД v1 -> v4
             self._ensure_column(conn, "products", "series_policy", "TEXT NOT NULL DEFAULT 'NONE'")
             self._ensure_column(conn, "barcodes", "characteristic_id", "TEXT")
@@ -2558,3 +2579,227 @@ class WarehouseStore:
                 "warehouses": int(wh_count),
                 "printJobs": int(print_count),
             }
+
+    # --- Free Offline Operations (WRITE_OFF, STOCK_IN, MIS_SORT, ADHOC_COUNT) ---
+
+    def sync_free_operations(
+        self,
+        operator_id: str,
+        device_id: str,
+        warehouse_id: str,
+        operations: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        valid_types = {"WRITE_OFF", "STOCK_IN", "MIS_SORT", "ADHOC_COUNT"}
+        acks: list[dict[str, Any]] = []
+        created_drafts: list[dict[str, Any]] = []
+        now = utc_now_iso()
+
+        with self._lock, self._connect() as conn:
+            for op in operations:
+                client_op_id = str(op.get("clientOpId") or op.get("opId") or "").strip()
+                op_type = str(op.get("opType") or "").strip().upper()
+                items = op.get("items") if isinstance(op.get("items"), list) else []
+                if not client_op_id or op_type not in valid_types or not items:
+                    acks.append(
+                        {
+                            "clientOpId": client_op_id,
+                            "draftId": "",
+                            "status": "REJECTED",
+                            "message": "Некорректный тип операции, clientOpId или пустой список строк",
+                        }
+                    )
+                    continue
+
+                existing = conn.execute(
+                    "SELECT draft_id, status FROM free_operation_drafts WHERE client_op_id = ?",
+                    (client_op_id,),
+                ).fetchone()
+                if existing:
+                    acks.append(
+                        {
+                            "clientOpId": client_op_id,
+                            "draftId": existing["draft_id"],
+                            "status": "DUPLICATE",
+                            "message": "Операция уже принята ранее",
+                        }
+                    )
+                    continue
+
+                draft_id = f"FREE-{uuid.uuid4().hex[:8].upper()}"
+                section_code = str(op.get("sectionCode") or "").strip()
+                reason = str(op.get("reason") or "").strip()
+                comment = str(op.get("comment") or "").strip()
+                created_at = str(op.get("createdAt") or now).strip() or now
+
+                # Обогащаем строки названиями из каталога, если передан только skuId / barcode
+                normalized_items: list[dict[str, Any]] = []
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    sku_id = str(it.get("skuId") or "").strip()
+                    bc = str(it.get("barcode") or "").strip()
+                    name = str(it.get("productName") or "").strip()
+                    article = str(it.get("article") or "").strip()
+                    unit = str(it.get("baseUnit") or "шт").strip() or "шт"
+                    if not name and sku_id:
+                        prow = conn.execute(
+                            "SELECT article, name, base_unit FROM products WHERE sku_id = ?",
+                            (sku_id,),
+                        ).fetchone()
+                        if prow:
+                            article = article or prow["article"]
+                            name = prow["name"]
+                            unit = prow["base_unit"]
+                    normalized_items.append(
+                        {
+                            "skuId": sku_id or bc,
+                            "article": article,
+                            "productName": name or sku_id or bc,
+                            "barcode": bc,
+                            "baseUnit": unit,
+                            "qty": float(it.get("qty") or 1.0),
+                            "batchNumber": str(it.get("batchNumber") or "").strip() or None,
+                            "expiryDate": str(it.get("expiryDate") or "").strip() or None,
+                        }
+                    )
+
+                conn.execute(
+                    """
+                    INSERT INTO free_operation_drafts (
+                        draft_id, client_op_id, warehouse_id, op_type, section_code,
+                        reason, comment, operator_id, device_id, status, items_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?)
+                    """,
+                    (
+                        draft_id,
+                        client_op_id,
+                        warehouse_id,
+                        op_type,
+                        section_code,
+                        reason,
+                        comment,
+                        operator_id,
+                        device_id,
+                        json.dumps(normalized_items, ensure_ascii=False),
+                        created_at,
+                    ),
+                )
+                acks.append(
+                    {
+                        "clientOpId": client_op_id,
+                        "draftId": draft_id,
+                        "status": "ACCEPTED",
+                        "message": "Черновик принят на проверку офисом",
+                    }
+                )
+                created_drafts.append(
+                    {
+                        "draftId": draft_id,
+                        "clientOpId": client_op_id,
+                        "opType": op_type,
+                        "status": "DRAFT",
+                    }
+                )
+
+        return {"acks": acks, "createdCount": len(created_drafts)}
+
+    def list_free_operations(self, warehouse_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            if warehouse_id:
+                rows = conn.execute(
+                    """
+                    SELECT f.*, o.display_name AS operator_name
+                    FROM free_operation_drafts f
+                    LEFT JOIN operators o ON o.operator_id = f.operator_id
+                    WHERE f.warehouse_id = ?
+                    ORDER BY f.created_at DESC
+                    LIMIT ?
+                    """,
+                    (warehouse_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT f.*, o.display_name AS operator_name
+                    FROM free_operation_drafts f
+                    LEFT JOIN operators o ON o.operator_id = f.operator_id
+                    ORDER BY f.created_at DESC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+
+            result: list[dict[str, Any]] = []
+            for r in rows:
+                items = json.loads(r["items_json"]) if r["items_json"] else []
+                total_qty = round(sum(float(x.get("qty", 0.0)) for x in items), 3)
+                result.append(
+                    {
+                        "draftId": r["draft_id"],
+                        "clientOpId": r["client_op_id"],
+                        "warehouseId": r["warehouse_id"],
+                        "opType": r["op_type"],
+                        "sectionCode": r["section_code"],
+                        "reason": r["reason"],
+                        "comment": r["comment"],
+                        "operatorId": r["operator_id"],
+                        "operatorName": r["operator_name"] or r["operator_id"],
+                        "deviceId": r["device_id"],
+                        "status": r["status"],
+                        "items": items,
+                        "totalQty": total_qty,
+                        "createdAt": r["created_at"],
+                        "reviewedAt": r["reviewed_at"],
+                        "onecRef": r["onec_ref"],
+                    }
+                )
+            return result
+
+    def review_free_operation(self, draft_id: str, approve: bool, comment: str = "") -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM free_operation_drafts WHERE draft_id = ?",
+                (draft_id,),
+            ).fetchone()
+            if not row:
+                raise DomainError(404, "DRAFT_NOT_FOUND", f"Черновик {draft_id} не найден")
+            new_status = "APPROVED" if approve else "REJECTED"
+            onec_ref = f"1C-{row['op_type']}-{uuid.uuid4().hex[:6].upper()}" if approve else None
+            eff_comment = comment.strip() or row["comment"]
+            conn.execute(
+                """
+                UPDATE free_operation_drafts
+                SET status = ?, reviewed_at = ?, onec_ref = ?, comment = ?
+                WHERE draft_id = ?
+                """,
+                (new_status, now, onec_ref, eff_comment, draft_id),
+            )
+            if approve:
+                payload = {
+                    "draftId": draft_id,
+                    "opType": row["op_type"],
+                    "warehouseId": row["warehouse_id"],
+                    "sectionCode": row["section_code"],
+                    "reason": row["reason"],
+                    "comment": eff_comment,
+                    "operatorId": row["operator_id"],
+                    "items": json.loads(row["items_json"]),
+                    "approvedAt": now,
+                }
+                conn.execute(
+                    """
+                    INSERT INTO onec_commits (commit_id, doc_id, doc_number, external_1c_ref, payload_json, delivery_status, committed_at)
+                    VALUES (?, ?, ?, ?, ?, 'LOCAL_ONLY', ?)
+                    """,
+                    (
+                        f"CMT-{uuid.uuid4().hex[:8].upper()}",
+                        draft_id,
+                        draft_id,
+                        onec_ref,
+                        json.dumps(payload, ensure_ascii=False),
+                        now,
+                    ),
+                )
+        items = self.list_free_operations(limit=200)
+        return next(x for x in items if x["draftId"] == draft_id)

@@ -9,6 +9,7 @@ import com.warehouse.tsd.core.database.BarcodeLookupResult
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.DocumentLineEntity
 import com.warehouse.tsd.core.database.DocumentLineWithProduct
+import com.warehouse.tsd.core.database.FreeOperationEntity
 import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.core.database.ScanEventEntity
 import com.warehouse.tsd.core.database.WarehouseDao
@@ -20,10 +21,13 @@ import com.warehouse.tsd.core.gs1.ParsedBarcode
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.mdm.ScannerInputMode
+import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.DiscrepancyDto
+import com.warehouse.tsd.core.network.FreeOperationItemDto
 import com.warehouse.tsd.core.network.PrintLabelRequestDto
 import com.warehouse.tsd.core.network.SseEventStream
 import com.warehouse.tsd.core.network.StaleParticipantDto
+import kotlinx.serialization.builtins.ListSerializer
 import com.warehouse.tsd.core.print.ZplLabelBuilder
 import com.warehouse.tsd.core.scanner.ScanEvent
 import com.warehouse.tsd.core.scanner.ScanInputRouter
@@ -106,6 +110,17 @@ data class OtaUiState(
     val downloadedApkPath: String? = null,
 )
 
+data class FreeOpsUiState(
+    val isOpen: Boolean = false,
+    val opType: String = "WRITE_OFF", // WRITE_OFF, STOCK_IN, MIS_SORT, ADHOC_COUNT
+    val sectionCode: String = "",
+    val reason: String = "",
+    val comment: String = "",
+    val draftItems: List<FreeOperationItemDto> = emptyList(),
+    val savedHistory: List<FreeOperationEntity> = emptyList(),
+    val statusMessage: String? = null,
+)
+
 data class ReceivingUiState(
     val session: OperatorSession? = null,
     val documents: List<DocumentEntity> = emptyList(),
@@ -126,6 +141,7 @@ data class ReceivingUiState(
     val phase4Overlay: Phase4UiOverlay = Phase4UiOverlay(),
     val activeSelection: ActiveItemSelection = ActiveItemSelection(),
     val otaState: OtaUiState = OtaUiState(),
+    val freeOps: FreeOpsUiState = FreeOpsUiState(),
 ) {
     val activeLine: DocumentLineWithProduct?
         get() = lines.firstOrNull { it.lineId == activeSelection.selectedLineId }
@@ -166,6 +182,11 @@ class ReceivingViewModel(
     private val selectedPackageId = MutableStateFlow<String?>(null)
     private val activeSeriesOverride = MutableStateFlow<SeriesOverride?>(null)
     private val otaState = MutableStateFlow(OtaUiState())
+    private val freeOpsDraft = MutableStateFlow(FreeOpsUiState())
+
+    private val freeOpsFlow = combine(freeOpsDraft, dao.observeFreeOperations()) { draft, history ->
+        draft.copy(savedHistory = history)
+    }
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
         if (id == null) flowOf(null) else dao.observeDocument(id)
@@ -211,8 +232,10 @@ class ReceivingViewModel(
         combine(pendingSeriesPrompt, completionWarning, activeToolModal, toolResultText) { sp, cw, tool, res ->
             Quad(sp, cw, tool, res)
         },
-        combine(phase4Overlay, activeSelectionFlow, otaState) { p4, sel, ota -> Triple(p4, sel, ota) },
-    ) { a, b, c, d, p4SelOta ->
+        combine(phase4Overlay, activeSelectionFlow, otaState, freeOpsFlow) { p4, sel, ota, free ->
+            Quad(p4, sel, ota, free)
+        },
+    ) { a, b, c, d, p4SelOtaFree ->
         ReceivingUiState(
             session = a.first,
             documents = a.second,
@@ -230,9 +253,10 @@ class ReceivingViewModel(
             completionWarning = d.second,
             activeToolModal = d.third,
             toolResultText = d.fourth,
-            phase4Overlay = p4SelOta.first,
-            activeSelection = p4SelOta.second,
-            otaState = p4SelOta.third,
+            phase4Overlay = p4SelOtaFree.first,
+            activeSelection = p4SelOtaFree.second,
+            otaState = p4SelOtaFree.third,
+            freeOps = p4SelOtaFree.fourth,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -255,6 +279,8 @@ class ReceivingViewModel(
                     loginError.value = null
                 } else if (activeToolModal.value == "LOOKUP") {
                     runLookup(event.rawData)
+                } else if (freeOpsDraft.value.isOpen) {
+                    addFreeOpBarcode(event.rawData)
                 } else if (activeDocId.value != null) {
                     val explicitQty = pendingQtyOverride
                     pendingQtyOverride = null
@@ -345,6 +371,9 @@ class ReceivingViewModel(
                         "• ${it.productName}: ${it.qty} ${it.baseUnit}" + (it.expiryDate?.let { d -> " (до $d)" } ?: "")
                     }.ifBlank { "Ячейка пуста" }
                     "Ячейка ${dto.cellCode} (${dto.zone})\n$itemsTxt"
+                } else if (dto.type == "PRODUCT_OFFLINE") {
+                    val infoTxt = dto.stockByCell.joinToString("\n") { "• ${it.cellCode}" }
+                    "${dto.product?.name} (${dto.product?.article})\nЕИ: ${dto.product?.baseUnit}\n$infoTxt"
                 } else {
                     val cellsTxt = dto.stockByCell.joinToString("\n") {
                         "• ${it.cellCode}: ${it.qty}" + (it.expiryDate?.let { d -> " (FEFO до $d)" } ?: "")
@@ -630,7 +659,162 @@ class ReceivingViewModel(
     fun logout() {
         authRepo.logout()
         activeDocId.value = null
+        freeOpsDraft.value = FreeOpsUiState()
         lastScan.value = null
+    }
+
+    // --- Свободные оффлайн-операции (Списание, Оприходование, Пересорт, Пересчёт участка) ---
+
+    fun openFreeOps() {
+        freeOpsDraft.value = freeOpsDraft.value.copy(isOpen = true, statusMessage = null)
+    }
+
+    fun closeFreeOps() {
+        freeOpsDraft.value = freeOpsDraft.value.copy(isOpen = false)
+    }
+
+    fun setFreeOpType(opType: String) {
+        freeOpsDraft.value = freeOpsDraft.value.copy(opType = opType, statusMessage = null)
+    }
+
+    fun updateFreeOpFields(sectionCode: String, reason: String, comment: String) {
+        freeOpsDraft.value = freeOpsDraft.value.copy(
+            sectionCode = sectionCode,
+            reason = reason,
+            comment = comment,
+        )
+    }
+
+    fun addFreeOpBarcode(rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+        recordUserActivity()
+        viewModelScope.launch {
+            val parsed = Gs1Parser.parse(trimmed)
+            val lookup = dao.findByBarcodes(parsed.lookupCandidates)
+                ?: dao.findByArticleOrSku(trimmed)
+                ?: dao.searchProductsOffline(trimmed).firstOrNull()?.let { p ->
+                    BarcodeLookupResult(
+                        skuId = p.skuId,
+                        characteristicId = null,
+                        packageId = null,
+                        article = p.article,
+                        name = p.name,
+                        baseUnit = p.baseUnit,
+                        seriesPolicy = p.seriesPolicy,
+                        imageHash = p.imageHash,
+                        multiplier = 1.0,
+                        unitName = p.baseUnit,
+                    )
+                }
+
+            if (lookup == null) {
+                feedback.play(FeedbackType.SCAN_ERROR)
+                freeOpsDraft.value = freeOpsDraft.value.copy(
+                    statusMessage = "Не найдено в локальной базе: $trimmed",
+                )
+                return@launch
+            }
+
+            val cur = freeOpsDraft.value
+            val delta = lookup.multiplier.coerceAtLeast(1.0)
+            val batch = parsed.batchNumber
+            val expiry = parsed.expiryDateIso
+            val existingIdx = cur.draftItems.indexOfFirst {
+                it.skuId == lookup.skuId && it.batchNumber == batch && it.expiryDate == expiry
+            }
+            val updatedItems = if (existingIdx >= 0) {
+                cur.draftItems.mapIndexed { idx, it ->
+                    if (idx == existingIdx) it.copy(qty = it.qty + delta) else it
+                }
+            } else {
+                listOf(
+                    FreeOperationItemDto(
+                        skuId = lookup.skuId,
+                        article = lookup.article,
+                        productName = lookup.name,
+                        barcode = trimmed,
+                        baseUnit = lookup.baseUnit,
+                        qty = delta,
+                        batchNumber = batch,
+                        expiryDate = expiry,
+                    )
+                ) + cur.draftItems
+            }
+            feedback.play(FeedbackType.SCAN_OK)
+            freeOpsDraft.value = cur.copy(
+                draftItems = updatedItems,
+                statusMessage = "+$delta ${lookup.baseUnit} • ${lookup.name}",
+            )
+        }
+    }
+
+    fun adjustFreeOpItemQty(index: Int, delta: Double) {
+        val cur = freeOpsDraft.value
+        val item = cur.draftItems.getOrNull(index) ?: return
+        val newQty = item.qty + delta
+        val updated = if (newQty <= 0.0) {
+            cur.draftItems.filterIndexed { i, _ -> i != index }
+        } else {
+            cur.draftItems.mapIndexed { i, it -> if (i == index) it.copy(qty = newQty) else it }
+        }
+        freeOpsDraft.value = cur.copy(draftItems = updated)
+    }
+
+    fun removeFreeOpItem(index: Int) {
+        val cur = freeOpsDraft.value
+        freeOpsDraft.value = cur.copy(draftItems = cur.draftItems.filterIndexed { i, _ -> i != index })
+    }
+
+    fun saveFreeOperationOffline() {
+        val cur = freeOpsDraft.value
+        val session = authRepo.session.value ?: return
+        if (cur.draftItems.isEmpty()) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            freeOpsDraft.value = cur.copy(statusMessage = "Добавьте хотя бы одну позицию сканом или поиском")
+            return
+        }
+        viewModelScope.launch {
+            val opId = UUID.randomUUID().toString()
+            val itemsJson = BffClientFactory.json.encodeToString(
+                ListSerializer(FreeOperationItemDto.serializer()),
+                cur.draftItems,
+            )
+            dao.upsertFreeOperation(
+                FreeOperationEntity(
+                    opId = opId,
+                    opType = cur.opType,
+                    sectionCode = cur.sectionCode.trim(),
+                    reason = cur.reason.trim(),
+                    comment = cur.comment.trim(),
+                    operatorId = session.operatorId,
+                    deviceId = deviceId,
+                    itemsJson = itemsJson,
+                    createdAtEpochMs = System.currentTimeMillis(),
+                    syncStatus = "PENDING",
+                )
+            )
+            feedback.play(FeedbackType.DOC_COMPLETED)
+            RingLogger.log("FREE-OPS", "Saved offline ${cur.opType} ($opId, ${cur.draftItems.size} items)")
+            freeOpsDraft.value = cur.copy(
+                draftItems = emptyList(),
+                comment = "",
+                statusMessage = "Черновик сохранён на ТСД (отправка в офис...)",
+            )
+
+            // Пробуем сразу отправить в BFF; если сети нет — ставим фоновый WorkManager
+            val sent = runCatching { syncManager.pushPendingFreeOperations() }.getOrElse { -1 }
+            if (sent > 0) {
+                freeOpsDraft.value = freeOpsDraft.value.copy(
+                    statusMessage = "✓ Черновик отправлен на проверку в офис!",
+                )
+            } else {
+                syncManager.scheduleBackgroundOutboxFlush()
+                freeOpsDraft.value = freeOpsDraft.value.copy(
+                    statusMessage = "✓ Сохранено оффлайн на ТСД. Отправится автоматически при появлении сети.",
+                )
+            }
+        }
     }
 
     fun syncNow() {
@@ -762,6 +946,12 @@ class ReceivingViewModel(
                         statusText = "Зафиксировано в 1С: ${res.external1cRef}",
                         isError = false,
                     )
+                }
+                is CompleteResult.QueuedOffline -> {
+                    completionWarning.value = null
+                    feedback.play(FeedbackType.DOC_COMPLETED)
+                    syncStatusText.value = res.message
+                    closeDocumentScreen()
                 }
                 is CompleteResult.NeedsConfirmation -> {
                     feedback.play(FeedbackType.OVER_RECEIPT_WARNING)
