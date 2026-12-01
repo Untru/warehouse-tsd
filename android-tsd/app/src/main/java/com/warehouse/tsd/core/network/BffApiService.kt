@@ -185,6 +185,7 @@ data class ScanEventPayloadDto(
     val qtyDelta: Double,
     val source: String,
     val scannedAt: String,
+    val fillRemaining: Boolean = false,
 )
 
 @Serializable

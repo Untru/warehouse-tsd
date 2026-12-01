@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import com.warehouse.tsd.core.network.ConnectionSimulation
 import android.view.KeyEvent
+import com.warehouse.tsd.core.database.receiptRemainder
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -410,6 +411,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectLine = viewModel::selectLine,
                                 onSelectPackage = viewModel::selectPackage,
                                 onQuickAdjust = viewModel::quickAdjustActiveLine,
+                                onAcceptRemaining = viewModel::acceptRemaining,
                                 onOpenManualSeries = viewModel::openManualSeriesDialog,
                                 onDismissManualSeries = viewModel::dismissManualSeriesDialog,
                                 onApplyManualSeries = viewModel::applyManualSeries,
@@ -1987,6 +1989,7 @@ private fun ReceivingScreen(
     onSelectLine: (String) -> Unit,
     onSelectPackage: (String?) -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onAcceptRemaining: (DocumentLineWithProduct) -> Unit,
     onOpenManualSeries: () -> Unit,
     onDismissManualSeries: () -> Unit,
     onApplyManualSeries: (batch: String?, expiry: String?) -> Unit,
@@ -2251,10 +2254,10 @@ private fun ReceivingScreen(
     }
 
     state.pendingSeriesPrompt?.let { prompt ->
-        val requiresBatch = prompt.lookup.seriesPolicy in setOf("REQUIRED_BATCH", "REQUIRED_BATCH_AND_EXPIRY")
-        val requiresExpiry = prompt.lookup.seriesPolicy in setOf("REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY")
-        var batch by remember(prompt) { mutableStateOf(prompt.parsed.batchNumber.orEmpty()) }
-        var expiry by remember(prompt) { mutableStateOf(prompt.parsed.expiryDateIso.orEmpty()) }
+        val requiresBatch = prompt.policy in setOf("REQUIRED_BATCH", "REQUIRED_BATCH_AND_EXPIRY")
+        val requiresExpiry = prompt.policy in setOf("REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY")
+        var batch by remember(prompt) { mutableStateOf(prompt.batch.orEmpty()) }
+        var expiry by remember(prompt) { mutableStateOf(prompt.expiry.orEmpty()) }
         AlertDialog(
             onDismissRequest = onCancelSeries,
             title = { Text(s.seriesNotSetTitle) },
@@ -2263,7 +2266,7 @@ private fun ReceivingScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(prompt.lookup.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    Text(prompt.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = batch,
                         onValueChange = { batch = it },
@@ -2436,6 +2439,10 @@ private fun ReceivingScreen(
                 onSelectPackage = onSelectPackage,
                 onOpenManualSeries = onOpenManualSeries,
                 onQuickAdjust = onQuickAdjust,
+                onAcceptRemaining = onAcceptRemaining.takeIf {
+                    doc.docType == "RECEIVING" && !doc.blindCount &&
+                        doc.status in setOf("NEW", "IN_PROGRESS")
+                },
                 onOpenRecount = { activeLine?.let(onOpenRecount) },
                 onReportShortage = { activeLine?.let { onReportShortage(it.lineId) } },
                 onSync = onSync,
@@ -2633,6 +2640,7 @@ private fun StickyActiveLineStrip(
     onSelectPackage: (String?) -> Unit,
     onOpenManualSeries: () -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onAcceptRemaining: ((DocumentLineWithProduct) -> Unit)?,
     onOpenRecount: () -> Unit,
     onReportShortage: () -> Unit,
     onSync: () -> Unit,
@@ -2854,6 +2862,19 @@ private fun StickyActiveLineStrip(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
+                    }
+                    if (onAcceptRemaining != null && !line.plannedQtyHidden) {
+                        val remaining = receiptRemainder(line.plannedQty, line.actualQty)
+                        DarkOutlineButton(
+                            onClick = { onAcceptRemaining(line) },
+                            enabled = remaining > 0,
+                            cornerRadius = 9.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.height(34.dp),
+                        ) {
+                            Text(s.acceptRemainder + " " + remaining.toBigDecimal().stripTrailingZeros().toPlainString() + " " + line.baseUnit,
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                     if (line.recountRequired) {
                         DarkOutlineButton(

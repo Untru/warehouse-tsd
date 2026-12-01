@@ -330,6 +330,30 @@ class EndToEndReceivingTest(unittest.TestCase):
         self.assertGreater(delta["cursor"], cursor1)
         self.assertTrue(any(d["docId"] == doc_id and d["status"] == "COMPLETED" for d in delta["documents"]))
 
+    def test_stale_remainder_cannot_create_surplus(self) -> None:
+        _, login = self._json("POST", "/api/v1/auth/badge-login", {
+            "badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01",
+        })
+        status, doc = self._json("POST", "/api/v1/admin/documents/import", {
+            "docNumber": "REMAINDER-TEST", "docType": "RECEIVING", "allowOverReceipt": True,
+            "lines": [{"lineId": "A", "skuId": "SKU-001", "plannedQty": 5}],
+        })
+        self.assertEqual(status, 201)
+
+        def submit(quantity: float, remainder: bool) -> tuple[str, float]:
+            event = {"eventId": str(uuid.uuid4()), "docId": doc["docId"], "lineId": "A",
+                     "skuId": "SKU-001", "rawBarcode": "4607001234567", "qtyDelta": quantity,
+                     "source": "MANUAL_INPUT", "fillRemaining": remainder}
+            code, response = self._json("POST", "/api/v1/sync/events", {"events": [event]},
+                                        token=login["accessToken"])
+            self.assertEqual(code, 200)
+            return response["acks"][0]["status"], response["updatedDocuments"][0]["lines"][0]["actualQty"]
+
+        self.assertEqual(submit(1, False), ("ACCEPTED", 1))
+        self.assertEqual(submit(4, True), ("ACCEPTED", 5))
+        self.assertEqual(submit(4, True), ("CONFLICT_OVER_RECEIPT", 5))
+        self.assertEqual(submit(1, False), ("ACCEPTED", 6))
+
     def test_receipt_scan_preserves_selected_plan_line_and_lot(self) -> None:
         _, login = self._json("POST", "/api/v1/auth/badge-login",
                               {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})

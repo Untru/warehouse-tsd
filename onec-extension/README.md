@@ -1,11 +1,11 @@
-# Расширение 1С:Управление торговлей (`ТСД_ИнтеграцияБФФ`, v0.10.4)
+# Расширение 1С:Управление торговлей (`ТСД_ИнтеграцияБФФ`, v0.10.5)
 
 Выбирайте CFE по именам метаданных основной конфигурации в Конфигураторе.
 
 | CFE | Имена метаданных | Целевая конфигурация |
 | --- | --- | --- |
-| `WarehouseTSD-0.10.4-RU.cfe` | `Номенклатура`, `ПриходныйОрдерНаТовары` | Русская УТ 11.5 |
-| `WarehouseTSD-0.10.4-EN.cfe` | `Products`, `GoodsReceiptNote` | Trade Management / BER-710 |
+| `WarehouseTSD-0.10.5-RU.cfe` | `Номенклатура`, `ПриходныйОрдерНаТовары` | Русская УТ 11.5 |
+| `WarehouseTSD-0.10.5-EN.cfe` | `Products`, `GoodsReceiptNote` | Trade Management / BER-710 |
 
 Обе сборки используют одно имя расширения `ТСД_ИнтеграцияБФФ` и один контракт HTTP. Язык интерфейса 1С и версия Android-приложения от выбора CFE не зависят.
 
@@ -64,5 +64,5 @@ python onec-extension/prepare_variant.py en build/warehouse-tsd/en
 ## Проверка подключения
 ```powershell
 curl -u tsd_http:ПАРОЛЬ https://1c.yourcompany.local/ut11/hs/tsd/v1/ping
-# Ожидается: {"status":"ok","extension":"ТСД_ИнтеграцияБФФ","version":"0.10.4","directModeSupported":true,...}
+# Ожидается: {"status":"ok","extension":"ТСД_ИнтеграцияБФФ","version":"0.10.5","directModeSupported":true,...}
 ```

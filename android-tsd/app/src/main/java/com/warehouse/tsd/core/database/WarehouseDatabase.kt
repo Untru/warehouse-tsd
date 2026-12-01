@@ -263,6 +263,11 @@ data class DocumentLineWithProduct(
     val conflictState: String,
 )
 
+internal const val RECEIPT_REMAINDER_SOURCE = "RECEIPT_REMAINDER"
+
+internal fun receiptRemainder(planned: Double, actual: Double): Double =
+    (planned.toBigDecimal() - actual.toBigDecimal()).setScale(6, java.math.RoundingMode.HALF_UP).toDouble().coerceAtLeast(0.0)
+
 data class ReceiptReviewEntry(val label: String?, val quantity: Double?, val status: String)
 
 private const val UNRESOLVED_RECEIPT = """
@@ -529,6 +534,25 @@ interface WarehouseDao {
 
     @Query("UPDATE scan_events_outbox SET syncStatus = :status WHERE eventId = :eventId")
     suspend fun updateEventSyncStatus(eventId: String, status: String)
+
+    @Query("""
+        SELECT l.* FROM document_lines l JOIN documents d ON d.docId = l.docId
+        WHERE l.docId = :docId AND l.lineId = :lineId AND d.docType = 'RECEIVING'
+          AND d.status IN ('NEW','IN_PROGRESS')
+          AND d.blindCount = 0 AND l.plannedQtyHidden = 0
+    """)
+    suspend fun receivableLine(docId: String, lineId: String): DocumentLineEntity?
+
+    @Transaction
+    suspend fun recordRemaining(event: ScanEventEntity): Double {
+        val line = receivableLine(event.docId, requireNotNull(event.lineId)) ?: return 0.0
+        val remaining = receiptRemainder(line.plannedQty, line.actualQty)
+        val quantity = remaining
+        if (quantity <= 0.0 || quantity > event.qtyDelta || event.skuId != line.skuId || event.characteristicId != line.characteristicId) return 0.0
+        insertScanEvent(event.copy(qtyDelta = quantity))
+        upsertDocumentLines(listOf(line.copy(actualQty = line.plannedQty, conflictState = "NONE")))
+        return quantity
+    }
 
     @Transaction
     suspend fun recordOfflineScan(

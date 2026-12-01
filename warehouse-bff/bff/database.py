@@ -1502,6 +1502,7 @@ class WarehouseStore:
 
         with self._lock, self._connect() as conn:
             now_iso = utc_now_iso()
+            conn.execute("BEGIN IMMEDIATE")
             for ev in events:
                 event_id = str(ev.get("eventId") or "").strip()
                 doc_id = str(ev.get("docId") or "").strip()
@@ -1635,6 +1636,14 @@ class WarehouseStore:
                     acks.append({"eventId": event_id, "status": "REJECTED", "message": "Выберите строку плана"})
                     continue
                 line = matches[0] if matches else None
+                if ev.get("fillRemaining") is True:
+                    if doc["doc_type"] != "RECEIVING" or not requested_line or line is None or qty_delta <= 0:
+                        acks.append({"eventId": event_id, "status": "REJECTED", "message": "Недоступная строка приёмки"})
+                        continue
+                    if round(line["actual_qty"] + qty_delta, 6) > line["planned_qty"]:
+                        acks.append({"eventId": event_id, "status": "CONFLICT_OVER_RECEIPT", "message": "Остаток уже изменился"})
+                        touched_doc_ids.add(doc_id)
+                        continue
 
                 if line is not None:
                     batch_number = batch_number or line["planned_batch_number"]

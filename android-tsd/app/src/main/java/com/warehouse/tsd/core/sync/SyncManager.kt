@@ -29,6 +29,7 @@ import com.warehouse.tsd.core.gs1.Gs1Parser
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.ApiErrorDto
 import com.warehouse.tsd.core.network.BffApiService
+import com.warehouse.tsd.core.database.RECEIPT_REMAINDER_SOURCE
 import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
 import com.warehouse.tsd.core.network.DeviceLogPayloadDto
@@ -160,7 +161,8 @@ class SyncManager(
                         expiryDate = e.expiryDateIso,
                         containerId = e.containerId,
                         qtyDelta = e.qtyDelta,
-                        source = e.source,
+                        source = if (e.source == RECEIPT_REMAINDER_SOURCE) "MANUAL_INPUT" else e.source,
+                        fillRemaining = e.source == RECEIPT_REMAINDER_SOURCE,
                         scannedAt = Instant.ofEpochMilli(e.scannedAtEpochMs).toString(),
                     )
                 }
