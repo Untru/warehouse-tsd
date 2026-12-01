@@ -303,7 +303,11 @@ class ReceivingViewModel(
                 } else if (activeDocId.value != null) {
                     val explicitQty = pendingQtyOverride
                     pendingQtyOverride = null
-                    processReceivingScan(event, explicitQty)
+                    if (pendingSeriesPrompt.value != null) {
+                        feedback.play(FeedbackType.SCAN_ERROR)
+                    } else {
+                        processReceivingScan(event, explicitQty)
+                    }
                 }
             }
         }
@@ -942,7 +946,7 @@ class ReceivingViewModel(
         val series = activeSeriesOverride.value
         val container = activeContainerId.value.trim().takeIf { doc.usePallets && it.isNotEmpty() }
         viewModelScope.launch {
-            withReceivingSeries(line.productName, line.seriesPolicy, quantity,
+            withReceivingSeries(line.productName, line.seriesPolicy,
                 series?.batchNumber ?: line.plannedBatchNumber, series?.expiryDateIso ?: line.plannedExpiryDate) { batch, expiry ->
                 if (activeDocId.value != doc.docId || selectedLineId.value != line.lineId ||
                     authRepo.session.value?.operatorId != session.operatorId) return@withReceivingSeries
@@ -998,6 +1002,7 @@ class ReceivingViewModel(
 
     fun confirmSeriesPrompt(batchNumber: String?, expiryDateIso: String?) {
         val prompt = pendingSeriesPrompt.value ?: return
+        if (!SeriesFields.forPolicy(prompt.policy).complete(batchNumber, expiryDateIso)) return
         pendingSeriesPrompt.value = null
         viewModelScope.launch {
             prompt.accept(batchNumber?.trim()?.takeIf { it.isNotEmpty() }, expiryDateIso?.trim()?.takeIf { it.isNotEmpty() })
@@ -1089,9 +1094,11 @@ class ReceivingViewModel(
 
         if (activeDocId.value != docId) return
         val candidates = dao.findDocumentLines(docId, lookup.skuId, lookup.characteristicId)
-        val matching = candidates.filter {
-            (parsed.batchNumber == null || it.plannedBatchNumber == null || it.plannedBatchNumber == parsed.batchNumber) &&
-                (parsed.expiryDateIso == null || it.plannedExpiryDate == null || it.plannedExpiryDate == parsed.expiryDateIso)
+        val matching = candidates.filter { line ->
+            val policy = line.seriesPolicyFallback.takeUnless { it.isEmpty() || it == "NONE" } ?: lookup.seriesPolicy
+            val fields = SeriesFields.forPolicy(policy)
+            (!fields.batch || parsed.batchNumber == null || line.plannedBatchNumber == null || line.plannedBatchNumber == parsed.batchNumber) &&
+                (!fields.expiry || parsed.expiryDateIso == null || line.plannedExpiryDate == null || line.plannedExpiryDate == parsed.expiryDateIso)
         }
         val existingLine = matching.singleOrNull() ?: matching.find { it.lineId == selectedLineId.value }
         if (candidates.isNotEmpty() && existingLine == null) {
@@ -1113,11 +1120,14 @@ class ReceivingViewModel(
         val delta = explicitQty ?: effectiveMultiplier
 
         // Разбираем серию: приоритет 1) GS1-штрихкод -> 2) выбранная/созданная вручную -> 3) плановая из приёмки
-        val overrideSeries = activeSeriesOverride.value
+        val overrideSeries = activeSeriesOverride.value?.takeIf { chosen ->
+            (parsed.batchNumber == null || chosen.batchNumber == null || parsed.batchNumber == chosen.batchNumber) &&
+                (parsed.expiryDateIso == null || chosen.expiryDateIso == null || parsed.expiryDateIso == chosen.expiryDateIso)
+        }
         val effBatch = parsed.batchNumber ?: overrideSeries?.batchNumber ?: existingLine?.plannedBatchNumber
         val effExpiry = parsed.expiryDateIso ?: overrideSeries?.expiryDateIso ?: existingLine?.plannedExpiryDate
 
-        withReceivingSeries(lookup.name, lookup.seriesPolicy, delta, effBatch, effExpiry) { batch, expiry ->
+        withReceivingSeries(lookup.name, existingLine?.seriesPolicyFallback?.takeUnless { it.isEmpty() || it == "NONE" } ?: lookup.seriesPolicy, effBatch, effExpiry) { batch, expiry ->
             val recorded = localScanWrite.withLock {
                 if (activeDocId.value != docId || authRepo.session.value?.operatorId != operatorId ||
                     (existingLine != null && selectedLineId.value != existingLine.lineId)) return@withLock false
@@ -1128,15 +1138,16 @@ class ReceivingViewModel(
     }
 
     private suspend fun withReceivingSeries(
-        productName: String, policy: String, delta: Double, batch: String?, expiry: String?,
+        productName: String, policy: String, batch: String?, expiry: String?,
         accept: suspend (String?, String?) -> Unit,
     ) {
-        val needsBatch = policy == "REQUIRED_BATCH" || policy == "REQUIRED_BATCH_AND_EXPIRY"
-        val needsExpiry = policy == "REQUIRED_EXPIRY" || policy == "REQUIRED_BATCH_AND_EXPIRY"
-        if (delta > 0 && ((needsBatch && batch.isNullOrBlank()) || (needsExpiry && expiry.isNullOrBlank()))) {
-            pendingSeriesPrompt.value = SeriesPrompt(productName, policy, batch, expiry, accept)
+        val fields = SeriesFields.forPolicy(policy)
+        val number = batch?.takeIf { fields.batch && it.isNotBlank() }
+        val day = expiry?.takeIf { fields.expiry && SeriesFields.validDate(it) }
+        if (!fields.complete(number, day)) {
+            pendingSeriesPrompt.value = SeriesPrompt(productName, policy, number, day, accept)
         } else {
-            accept(batch, expiry)
+            accept(number, day)
         }
     }
 
@@ -1210,8 +1221,8 @@ class ReceivingViewModel(
             rawBarcode = event.rawData,
             gtin = parsed.gtin,
             serialOrCis = parsed.serialOrCis,
-            batchNumber = batchOverride ?: parsed.batchNumber,
-            expiryDateIso = expiryOverride ?: parsed.expiryDateIso,
+            batchNumber = batchOverride,
+            expiryDateIso = expiryOverride,
             containerId = container,
             qtyDelta = delta,
             source = event.source.name,

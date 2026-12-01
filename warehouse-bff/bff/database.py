@@ -5,7 +5,7 @@ import json
 import sqlite3
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -72,8 +72,32 @@ class WarehouseStore:
         if column not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
+    def _upgrade_product_series_policy(self, conn: sqlite3.Connection) -> None:
+        # SQLite cannot alter a CHECK constraint in place.
+        conn.execute("PRAGMA foreign_keys=OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='products'").fetchone()
+            if row and "series_policy IN" in row["sql"] and "'REQUIRED_BATCH'" not in row["sql"]:
+                schema = row["sql"].replace("'REQUIRED_BATCH_AND_EXPIRY'", "'REQUIRED_BATCH', 'REQUIRED_BATCH_AND_EXPIRY'")
+                indexes = conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name='products' AND type IN ('index','trigger') AND sql IS NOT NULL").fetchall()
+                conn.execute("CREATE TABLE products_with_batch " + schema[schema.index("("):])
+                conn.execute("INSERT INTO products_with_batch SELECT * FROM products")
+                conn.execute("DROP TABLE products")
+                conn.execute("ALTER TABLE products_with_batch RENAME TO products")
+                for item in indexes:
+                    conn.execute(item["sql"])
+                if conn.execute("PRAGMA foreign_key_check").fetchone():
+                    raise sqlite3.IntegrityError("Invalid product reference during series policy upgrade")
+            conn.commit()
+        finally:
+            if conn.in_transaction:
+                conn.rollback()
+            conn.execute("PRAGMA foreign_keys=ON")
+
     def _init_schema(self) -> None:
         with self._lock, self._connect() as conn:
+            self._upgrade_product_series_policy(conn)
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS sync_seq (
@@ -115,7 +139,7 @@ class WarehouseStore:
                     track_expiry INTEGER NOT NULL DEFAULT 0,
                     track_marking INTEGER NOT NULL DEFAULT 0,
                     series_policy TEXT NOT NULL DEFAULT 'NONE'
-                        CHECK (series_policy IN ('NONE', 'OPTIONAL', 'REQUIRED_EXPIRY', 'REQUIRED_BATCH_AND_EXPIRY')),
+                        CHECK (series_policy IN ('NONE', 'OPTIONAL', 'REQUIRED_EXPIRY', 'REQUIRED_BATCH', 'REQUIRED_BATCH_AND_EXPIRY')),
                     image_hash TEXT,
                     deleted INTEGER NOT NULL DEFAULT 0,
                     updated_cursor INTEGER NOT NULL,
@@ -828,7 +852,7 @@ class WarehouseStore:
         if not sku or not name.strip():
             raise DomainError(400, "INVALID_PRODUCT", "Укажите skuId и наименование товара")
         policy = series_policy.strip().upper() or "NONE"
-        if policy not in ("NONE", "OPTIONAL", "REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY"):
+        if policy not in ("NONE", "OPTIONAL", "REQUIRED_EXPIRY", "REQUIRED_BATCH", "REQUIRED_BATCH_AND_EXPIRY"):
             raise DomainError(400, "INVALID_SERIES_POLICY", f"Недопустимая политика серий: {series_policy}")
 
         with self._lock, self._connect() as conn:
@@ -1648,6 +1672,19 @@ class WarehouseStore:
                 if line is not None:
                     batch_number = batch_number or line["planned_batch_number"]
                     expiry_date = expiry_date or line["planned_expiry_date"]
+
+                if series_policy == "REQUIRED_EXPIRY":
+                    batch_number = None
+                elif series_policy == "REQUIRED_BATCH":
+                    expiry_date = None
+                if expiry_date and series_policy in ("REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY", "OPTIONAL"):
+                    try:
+                        valid = date.fromisoformat(expiry_date).isoformat() == expiry_date
+                    except (TypeError, ValueError):
+                        valid = False
+                    if not valid:
+                        acks.append({"eventId": event_id, "status": "REJECTED", "message": "INVALID_EXPIRY_DATE"})
+                        continue
 
                 # 4. Проверка политики серий и сроков годности 1С
                 if qty_delta > 0:

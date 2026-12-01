@@ -71,6 +71,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import java.text.NumberFormat
+import android.app.DatePickerDialog
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import androidx.compose.ui.platform.LocalContext
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import com.warehouse.tsd.feature.receiving.SeriesFields
 import java.time.LocalDate
 import java.util.Locale
 import androidx.compose.runtime.Composable
@@ -2040,17 +2047,20 @@ private fun ReceivingScreen(
                     )
                 )
             }
-            if (activeLine != null) {
+            if (activeLine != null && activeLine.seriesPolicy != "NONE") {
                 add(
                     SheetMenuItem(
                         icon = DockIcon.TASKS,
                         title = s.productSeriesTitle,
                         subtitle = state.activeSelection.seriesOverride?.batchNumber
-                            ?: activeLine.plannedBatchNumber
+                            ?: state.activeSelection.seriesOverride?.expiryDateIso
+                            ?: activeLine.plannedBatchNumber ?: activeLine.plannedExpiryDate
                             ?: s.productSeriesSub,
                         onClick = onOpenManualSeries,
                     )
                 )
+            }
+            if (activeLine != null) {
                 add(
                     SheetMenuItem(
                         icon = DockIcon.PRINT,
@@ -2127,83 +2137,17 @@ private fun ReceivingScreen(
         )
     }
 
-    // Диалог выбора плановой или создания новой серии для активной позиции
     if (state.phase4Overlay.showManualSeriesDialog && activeLine != null) {
-        val currentOv = state.activeSelection.seriesOverride
-        var batch by remember(activeLine.lineId, currentOv) {
-            mutableStateOf(currentOv?.batchNumber ?: activeLine.plannedBatchNumber ?: "")
-        }
-        var expiry by remember(activeLine.lineId, currentOv) {
-            mutableStateOf(currentOv?.expiryDateIso ?: activeLine.plannedExpiryDate ?: "")
-        }
-        AlertDialog(
-            onDismissRequest = onDismissManualSeries,
-            title = { Text(s.productSeriesTitle) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(activeLine.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    if (!activeLine.plannedBatchNumber.isNullOrBlank() || !activeLine.plannedExpiryDate.isNullOrBlank()) {
-                        DarkOutlineButton(
-                            onClick = {
-                                batch = activeLine.plannedBatchNumber.orEmpty()
-                                expiry = activeLine.plannedExpiryDate.orEmpty()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(38.dp),
-                        ) {
-                            Text(
-                                s.plannedSeriesBtn(activeLine.plannedBatchNumber ?: "—", activeLine.plannedExpiryDate ?: "—"),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
-                    DarkOutlineButton(
-                        onClick = {
-                            val today = LocalDate.now()
-                            batch = "SER-${today.toString().replace("-", "")}"
-                            expiry = today.plusMonths(12).toString()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp),
-                    ) {
-                        Text(s.createNewSeriesAuto, fontSize = 12.sp)
-                    }
-                    OutlinedTextField(
-                        value = batch,
-                        onValueChange = { batch = it },
-                        label = { Text(s.batchFieldLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    OutlinedTextField(
-                        value = expiry,
-                        onValueChange = { expiry = it },
-                        label = { Text(s.expiryFieldLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                }
-            },
-            confirmButton = {
-                DarkPrimaryButton(
-                    onClick = { onApplyManualSeries(batch, expiry) },
-                    modifier = Modifier.height(38.dp),
-                ) { Text(s.apply) }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissManualSeries) { Text(s.cancel) }
-            },
+        val fields = SeriesFields.forPolicy(activeLine.seriesPolicy)
+        val current = state.activeSelection.seriesOverride
+        SeriesEntryDialog(
+            key = activeLine.lineId, fields = fields, product = activeLine.productName,
+            title = s.productSeriesTitle, confirmLabel = s.apply,
+            initialBatch = current?.batchNumber ?: activeLine.plannedBatchNumber,
+            initialExpiry = current?.expiryDateIso ?: activeLine.plannedExpiryDate,
+            plannedBatch = activeLine.plannedBatchNumber, plannedExpiry = activeLine.plannedExpiryDate,
+            onConfirm = onApplyManualSeries, onDismiss = onDismissManualSeries,
+            onInputFocusChanged = onInputFocusChanged,
         )
     }
 
@@ -2259,50 +2203,11 @@ private fun ReceivingScreen(
     }
 
     state.pendingSeriesPrompt?.let { prompt ->
-        val requiresBatch = prompt.policy in setOf("REQUIRED_BATCH", "REQUIRED_BATCH_AND_EXPIRY")
-        val requiresExpiry = prompt.policy in setOf("REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY")
-        var batch by remember(prompt) { mutableStateOf(prompt.batch.orEmpty()) }
-        var expiry by remember(prompt) { mutableStateOf(prompt.expiry.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = onCancelSeries,
-            title = { Text(s.seriesNotSetTitle) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(prompt.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = batch,
-                        onValueChange = { batch = it },
-                        label = { Text(s.batchNumberShortLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    OutlinedTextField(
-                        value = expiry,
-                        onValueChange = { expiry = it },
-                        label = { Text(s.expiryFieldLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                }
-            },
-            confirmButton = {
-                DarkPrimaryButton(
-                    enabled = (!requiresBatch || batch.isNotBlank()) &&
-                        (!requiresExpiry || runCatching { LocalDate.parse(expiry) }.isSuccess),
-                    onClick = { onConfirmSeries(batch, expiry) },
-                    modifier = Modifier.height(38.dp),
-                ) { Text(s.acceptAction) }
-            },
-            dismissButton = {
-                TextButton(onClick = onCancelSeries) { Text(s.cancel) }
-            },
+        SeriesEntryDialog(
+            key = prompt, fields = SeriesFields.forPolicy(prompt.policy), product = prompt.productName,
+            title = s.seriesNotSetTitle, confirmLabel = s.acceptAction,
+            initialBatch = prompt.batch, initialExpiry = prompt.expiry,
+            onConfirm = onConfirmSeries, onDismiss = onCancelSeries, onInputFocusChanged = onInputFocusChanged,
         )
     }
 
@@ -2946,6 +2851,70 @@ private fun StickyActiveLineStrip(
 }
 
 @Composable
+private fun SeriesEntryDialog(
+    key: Any, fields: SeriesFields, product: String, title: String, confirmLabel: String,
+    initialBatch: String?, initialExpiry: String?, onConfirm: (String?, String?) -> Unit,
+    onDismiss: () -> Unit, onInputFocusChanged: (Boolean) -> Unit,
+    plannedBatch: String? = null, plannedExpiry: String? = null,
+) {
+    val s = LocalStrings.current
+    var batch by remember(key) { mutableStateOf(initialBatch.orEmpty()) }
+    var expiry by remember(key) { mutableStateOf(initialExpiry.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(product, fontWeight = FontWeight.Bold)
+                if ((fields.batch && !plannedBatch.isNullOrBlank()) || (fields.expiry && !plannedExpiry.isNullOrBlank())) {
+                    TextButton(onClick = { batch = plannedBatch.orEmpty(); expiry = plannedExpiry.orEmpty() }) {
+                        Text(s.plannedSeriesBtn(if (fields.batch) plannedBatch.orEmpty() else "", if (fields.expiry) plannedExpiry.orEmpty() else ""))
+                    }
+                }
+                if (fields.batch) {
+                    OutlinedTextField(value = batch, onValueChange = { batch = it },
+                        label = { Text(s.batchNumberShortLabel) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                }
+                if (fields.expiry) {
+                    ExpiryCalendarField(expiry, { expiry = it })
+                    if (fields == SeriesFields.OPTIONAL && expiry.isNotBlank()) {
+                        TextButton(onClick = { expiry = "" }) { Text(s.clearExpiry) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            DarkPrimaryButton(
+                onClick = { onConfirm(batch.trim().takeIf { fields.batch && it.isNotEmpty() },
+                    expiry.takeIf { fields.expiry && it.isNotEmpty() }) },
+                enabled = fields.complete(batch, expiry), modifier = Modifier.height(38.dp),
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } },
+    )
+}
+
+@Composable
+private fun ExpiryCalendarField(isoDate: String, onSelect: (String) -> Unit) {
+    val s = LocalStrings.current
+    val context = LocalContext.current
+    val locale = Locale.forLanguageTag(s.lang.code)
+    val selected = isoDate.takeIf(SeriesFields::validDate)?.let(LocalDate::parse)
+    val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
+    OutlinedButton(onClick = {
+        val day = selected ?: LocalDate.now()
+        val themed = ContextThemeWrapper(context, android.R.style.Theme_Material_Light_Dialog_Alert)
+        themed.applyOverrideConfiguration(Configuration().apply { setLocale(locale) })
+        DatePickerDialog(themed, { _, year, month, date ->
+            onSelect(LocalDate.of(year, month + 1, date).toString())
+        }, day.year, day.monthValue - 1, day.dayOfMonth).show()
+    }, modifier = Modifier.fillMaxWidth()) {
+        Text(listOfNotNull(s.expiryFieldLabel, selected?.format(formatter)).joinToString(" · "))
+    }
+}
+
+@Composable
 private fun ProductDetailDialog(
     line: DocumentLineWithProduct,
     packages: List<PackageEntity>,
@@ -3032,7 +3001,7 @@ private fun ProductDetailDialog(
                 }
                 val seriesInfo = when {
                     seriesOverride != null -> s.selectedSeriesInfo(seriesOverride.batchNumber ?: "—", seriesOverride.expiryDateIso)
-                    !line.plannedBatchNumber.isNullOrBlank() -> s.plannedSeriesInfo(line.plannedBatchNumber, line.plannedExpiryDate)
+                    !line.plannedBatchNumber.isNullOrBlank() || !line.plannedExpiryDate.isNullOrBlank() -> s.plannedSeriesInfo(line.plannedBatchNumber.orEmpty(), line.plannedExpiryDate)
                     line.seriesPolicy != "NONE" -> s.requiredSeriesInfo(line.seriesPolicy)
                     else -> s.noSeriesTracking
                 }
@@ -3046,6 +3015,7 @@ private fun ProductDetailDialog(
                 }
                 DarkOutlineButton(
                     onClick = onOpenManualSeries,
+                    enabled = line.seriesPolicy != "NONE",
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(36.dp),
