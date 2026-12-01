@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Subsystem uuid="07b7b1a0-3ac5-41b9-b790-3facb711e627">
+		<Properties>
+			<Name>ТСД_Склад</Name>
+			<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Склад ТСД</v8:content></v8:item></Synonym>
+			<IncludeInCommandInterface>true</IncludeInCommandInterface>
+			<UseOneCommand>false</UseOneCommand>
+			<Picture><xr:Ref>CommonPicture.PeripheralsPortableDataCollectionTerminal32</xr:Ref><xr:LoadTransparent>false</xr:LoadTransparent></Picture>
+			<Content>
+				<xr:Item xsi:type="xr:MDObjectRef">CommonForm.ТСД_МастерНастройки</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_НастройкиПользователей</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_ПраваПользователей</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_НастройкиСкладов</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">ExchangePlan.ТСД_ОбменСБФФ</xr:Item>
+			</Content>
+		</Properties>
+		<ChildObjects/>
+	</Subsystem>
+</MetaDataObject>

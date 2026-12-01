@@ -1,0 +1,454 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:dcscor="http://v8.1c.ru/8.1/data-composition-system/core" xmlns:dcssch="http://v8.1c.ru/8.1/data-composition-system/schema" xmlns:dcsset="http://v8.1c.ru/8.1/data-composition-system/settings" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Title>
+		<v8:item>
+			<v8:lang>ru</v8:lang>
+			<v8:content>Мастер настройки ТСД</v8:content>
+		</v8:item>
+	</Title>
+	<AutoTitle>false</AutoTitle>
+	<CommandBarLocation>None</CommandBarLocation>
+	<Width>76</Width>
+	<AutoCommandBar name="ФормаКоманднаяПанель" id="-1"/>
+	<Events>
+		<Event name="OnCreateAtServer">ПриСозданииНаСервере</Event>
+	</Events>
+	<ChildItems>
+		<Pages name="Шаги" id="1">
+			<PagesRepresentation>None</PagesRepresentation>
+			<ExtendedTooltip name="ШагиРасширеннаяПодсказка" id="2"/>
+			<ChildItems>
+				<Page name="Кладовщик" id="3">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>1. Кладовщик</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="КладовщикРасширеннаяПодсказка" id="4"/>
+					<ChildItems>
+						<LabelDecoration name="ЗаголовокКладовщик" id="5">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>1. Кладовщик</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ЗаголовокКладовщикКонтекстноеМеню" id="6"/>
+							<ExtendedTooltip name="ЗаголовокКладовщикРасширеннаяПодсказка" id="7"/>
+						</LabelDecoration>
+						<LabelDecoration name="ПодсказкаБейдж" id="8">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Выберите пользователя 1С. В его карточке ТСД укажите уникальный код бейджа и ПИН длиной от 4 до 8 символов и включите признак «Активен».</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ПодсказкаБейджКонтекстноеМеню" id="9"/>
+							<ExtendedTooltip name="ПодсказкаБейджРасширеннаяПодсказка" id="10"/>
+						</LabelDecoration>
+						<InputField name="Пользователь" id="11">
+							<DataPath>Пользователь</DataPath>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Пользователь 1С</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ПользовательКонтекстноеМеню" id="12"/>
+							<ExtendedTooltip name="ПользовательРасширеннаяПодсказка" id="13"/>
+							<Events><Event name="OnChange">ОбновитьШаг</Event></Events>
+						</InputField>
+						<LabelField name="СостояниеБейджа" id="14">
+							<DataPath>СостояниеБейджа</DataPath>
+							<TitleLocation>None</TitleLocation>
+							<ContextMenu name="СостояниеБейджаКонтекстноеМеню" id="15"/>
+							<ExtendedTooltip name="СостояниеБейджаРасширеннаяПодсказка" id="16"/>
+						</LabelField>
+						<Button name="Карточка" id="17">
+							<CommandName>Form.Command.Карточка</CommandName>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Настроить бейдж</v8:content>
+								</v8:item>
+							</Title>
+							<ExtendedTooltip name="КарточкаРасширеннаяПодсказка" id="18"/>
+						</Button>
+					</ChildItems>
+				</Page>
+				<Page name="Права" id="19">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>2. Разрешённые операции</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="ПраваРасширеннаяПодсказка" id="20"/>
+					<ChildItems>
+						<LabelDecoration name="ЗаголовокПрава" id="21">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>2. Разрешённые операции</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ЗаголовокПраваКонтекстноеМеню" id="22"/>
+							<ExtendedTooltip name="ЗаголовокПраваРасширеннаяПодсказка" id="23"/>
+						</LabelDecoration>
+						<LabelDecoration name="ПодсказкаПрава" id="24">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Откройте права выбранного кладовщика. Укажите склад, организацию и операции. Пустой склад разрешает любой склад, пустая организация — любую организацию в пределах отмеченных операций.</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ПодсказкаПраваКонтекстноеМеню" id="25"/>
+							<ExtendedTooltip name="ПодсказкаПраваРасширеннаяПодсказка" id="26"/>
+						</LabelDecoration>
+						<LabelField name="СостояниеПрав" id="27">
+							<DataPath>СостояниеПрав</DataPath>
+							<TitleLocation>None</TitleLocation>
+							<ContextMenu name="СостояниеПравКонтекстноеМеню" id="28"/>
+							<ExtendedTooltip name="СостояниеПравРасширеннаяПодсказка" id="29"/>
+						</LabelField>
+						<Button name="ОткрытьПрава" id="30">
+							<CommandName>Form.Command.ОткрытьПрава</CommandName>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Настроить права</v8:content>
+								</v8:item>
+							</Title>
+							<ExtendedTooltip name="ОткрытьПраваРасширеннаяПодсказка" id="31"/>
+						</Button>
+					</ChildItems>
+				</Page>
+				<Page name="Правила" id="32">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>3. Правила склада</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="ПравилаРасширеннаяПодсказка" id="33"/>
+					<ChildItems>
+						<LabelDecoration name="ЗаголовокПравила" id="34">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>3. Правила склада</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ЗаголовокПравилаКонтекстноеМеню" id="35"/>
+							<ExtendedTooltip name="ЗаголовокПравилаРасширеннаяПодсказка" id="36"/>
+						</LabelDecoration>
+						<LabelDecoration name="ПодсказкаСклад" id="37">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Выберите склад, если нужны особые правила для палет, пересчёта или ячеек. Включите «Склад настроен», чтобы они применились.</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ПодсказкаСкладКонтекстноеМеню" id="38"/>
+							<ExtendedTooltip name="ПодсказкаСкладРасширеннаяПодсказка" id="39"/>
+						</LabelDecoration>
+						<InputField name="Склад" id="40">
+							<DataPath>Склад</DataPath>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Склад</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="СкладКонтекстноеМеню" id="41"/>
+							<ExtendedTooltip name="СкладРасширеннаяПодсказка" id="42"/>
+							<Events><Event name="OnChange">ОбновитьШаг</Event></Events>
+						</InputField>
+						<LabelField name="СостояниеСклада" id="43">
+							<DataPath>СостояниеСклада</DataPath>
+							<TitleLocation>None</TitleLocation>
+							<ContextMenu name="СостояниеСкладаКонтекстноеМеню" id="44"/>
+							<ExtendedTooltip name="СостояниеСкладаРасширеннаяПодсказка" id="45"/>
+						</LabelField>
+						<Button name="КарточкаСклада" id="46">
+							<CommandName>Form.Command.КарточкаСклада</CommandName>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Настроить склад</v8:content>
+								</v8:item>
+							</Title>
+							<ExtendedTooltip name="КарточкаСкладаРасширеннаяПодсказка" id="47"/>
+						</Button>
+					</ChildItems>
+				</Page>
+				<Page name="Подключение" id="48">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>4. Вход с терминала</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="ПодключениеРасширеннаяПодсказка" id="49"/>
+					<ChildItems>
+						<LabelDecoration name="ЗаголовокПодключение" id="50">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>4. Вход с терминала</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ЗаголовокПодключениеКонтекстноеМеню" id="51"/>
+							<ExtendedTooltip name="ЗаголовокПодключениеРасширеннаяПодсказка" id="52"/>
+						</LabelDecoration>
+						<LabelDecoration name="ИнструкцияСервис" id="53">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Администратор публикует HTTP-сервис ТСД_СервисОбменаV1 и назначает сервисной учётной записи роль «ТСД: Сервисный обмен» и необходимые складские права.</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ИнструкцияСервисКонтекстноеМеню" id="54"/>
+							<ExtendedTooltip name="ИнструкцияСервисРасширеннаяПодсказка" id="55"/>
+						</LabelDecoration>
+						<LabelDecoration name="ИнструкцияВход" id="56">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>На ТСД откройте настройки сервера, укажите адрес публикации с /hs/tsd/v1. Заполните поля «Логин HTTP» и «Пароль HTTP», чтобы включить прямое подключение к 1С. Сохраните настройки и войдите по бейджу и ПИН.</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ИнструкцияВходКонтекстноеМеню" id="57"/>
+							<ExtendedTooltip name="ИнструкцияВходРасширеннаяПодсказка" id="58"/>
+						</LabelDecoration>
+						<LabelField name="ИтогБейджа" id="59">
+							<DataPath>ИтогБейджа</DataPath>
+							<TitleLocation>None</TitleLocation>
+							<ContextMenu name="ИтогБейджаКонтекстноеМеню" id="60"/>
+							<ExtendedTooltip name="ИтогБейджаРасширеннаяПодсказка" id="61"/>
+						</LabelField>
+						<LabelField name="ИтогПрав" id="62">
+							<DataPath>ИтогПрав</DataPath>
+							<TitleLocation>None</TitleLocation>
+							<ContextMenu name="ИтогПравКонтекстноеМеню" id="63"/>
+							<ExtendedTooltip name="ИтогПравРасширеннаяПодсказка" id="64"/>
+						</LabelField>
+						<LabelField name="ИтогСклада" id="65">
+							<DataPath>ИтогСклада</DataPath>
+							<TitleLocation>None</TitleLocation>
+							<ContextMenu name="ИтогСкладаКонтекстноеМеню" id="66"/>
+							<ExtendedTooltip name="ИтогСкладаРасширеннаяПодсказка" id="67"/>
+						</LabelField>
+					</ChildItems>
+				</Page>
+			</ChildItems>
+		</Pages>
+		<UsualGroup name="Навигация" id="68">
+			<Group>Horizontal</Group>
+			<ExtendedTooltip name="НавигацияРасширеннаяПодсказка" id="69"/>
+			<ChildItems>
+				<Button name="Назад" id="70">
+					<CommandName>Form.Command.Назад</CommandName>
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Назад</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="НазадРасширеннаяПодсказка" id="71"/>
+				</Button>
+				<Button name="Далее" id="72">
+					<CommandName>Form.Command.Далее</CommandName>
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Далее</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="ДалееРасширеннаяПодсказка" id="73"/>
+				</Button>
+				<Button name="Закончить" id="74">
+					<CommandName>Form.Command.Закончить</CommandName>
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Закрыть мастер</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="ЗакончитьРасширеннаяПодсказка" id="75"/>
+				</Button>
+			</ChildItems>
+		</UsualGroup>
+	</ChildItems>
+	<Attributes>
+		<Attribute name="Пользователь" id="76">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Пользователь</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>cfg:CatalogRef.Users</v8:Type>
+			</Type>
+		</Attribute>
+		<Attribute name="Склад" id="77">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Склад</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>cfg:CatalogRef.Warehouses</v8:Type>
+			</Type>
+		</Attribute>
+		<Attribute name="СостояниеБейджа" id="78">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Состояние бейджа</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
+		<Attribute name="СостояниеПрав" id="79">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Состояние прав</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
+		<Attribute name="СостояниеСклада" id="80">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Состояние склада</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
+		<Attribute name="ИтогБейджа" id="81">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Итог бейджа</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
+		<Attribute name="ИтогПрав" id="82">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Итог прав</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
+		<Attribute name="ИтогСклада" id="83">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Итог склада</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
+	</Attributes>
+	<Commands>
+		<Command name="Карточка" id="84">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Настроить бейдж</v8:content>
+				</v8:item>
+			</Title>
+			<Action>КарточкаНажатие</Action>
+		</Command>
+		<Command name="ОткрытьПрава" id="85">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Настроить права</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ОткрытьПраваНажатие</Action>
+		</Command>
+		<Command name="КарточкаСклада" id="86">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Настроить склад</v8:content>
+				</v8:item>
+			</Title>
+			<Action>КарточкаСкладаНажатие</Action>
+		</Command>
+		<Command name="Назад" id="87">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Назад</v8:content>
+				</v8:item>
+			</Title>
+			<Action>НазадНажатие</Action>
+		</Command>
+		<Command name="Далее" id="88">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Далее</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ДалееНажатие</Action>
+		</Command>
+		<Command name="Закончить" id="89">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Закрыть мастер</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ЗакончитьНажатие</Action>
+		</Command>
+	</Commands>
+</Form>

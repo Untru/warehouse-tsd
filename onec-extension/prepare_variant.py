@@ -16,6 +16,7 @@ ADOPTED_NAMES = {
     "ItemsBarcodes": "ШтрихкодыНоменклатуры",
     "ItemsCharacteristics": "ХарактеристикиНоменклатуры",
     "PackagesAndUnitsOfMeasure": "УпаковкиЕдиницыИзмерения",
+    "PeripheralsPortableDataCollectionTerminal32": "ПодключаемоеОборудованиеТерминалСбораДанных32",
     "Products": "Номенклатура",
     "PurchaseOrder": "ЗаказПоставщику",
     "SalesOrder": "ЗаказКлиента",

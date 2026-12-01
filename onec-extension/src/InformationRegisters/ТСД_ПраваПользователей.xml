@@ -45,6 +45,7 @@
 				<Properties>
 					<Name>Пользователь</Name>
 					<Type><v8:Type>cfg:CatalogRef.Users</v8:Type></Type>
+					<FillFromFillingValue>true</FillFromFillingValue>
 					<MainFilter>true</MainFilter>
 				</Properties>
 			</Dimension>
