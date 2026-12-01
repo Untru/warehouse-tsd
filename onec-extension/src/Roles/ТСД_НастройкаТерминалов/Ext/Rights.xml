@@ -21,9 +21,6 @@
 	<object>
 		<name>InformationRegister.ТСД_ПраваПользователей</name>
 		<right><name>Read</name><value>true</value></right>
-		<right><name>Update</name><value>true</value></right>
-		<right><name>View</name><value>true</value></right>
-		<right><name>Edit</name><value>true</value></right>
 	</object>
 	<object>
 		<name>InformationRegister.ТСД_НастройкиСкладов</name>
@@ -46,5 +43,32 @@
 		<name>Catalog.Warehouses</name>
 		<right><name>Read</name><value>true</value></right>
 		<right><name>View</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Catalog.ТСД_Операции</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Insert</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+		<right><name>InteractiveInsert</name><value>true</value></right>
+		<right><name>InteractiveSetDeletionMark</name><value>true</value></right>
+		<right><name>InteractiveClearDeletionMark</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Catalog.ТСД_ПравилаДоступа</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Insert</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+		<right><name>InteractiveInsert</name><value>true</value></right>
+		<right><name>InteractiveSetDeletionMark</name><value>true</value></right>
+		<right><name>InteractiveClearDeletionMark</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Constant.ТСД_ПравилаДоступаПеренесены</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
 	</object>
 </Rights>

@@ -101,6 +101,7 @@ data class OperatorEntity(
     val allowedWarehousesCsv: String = "",
     val allowedOrganizationsCsv: String = "",
     val allowedDocTypesCsv: String = "",
+    val accessRulesJson: String? = null,
 )
 
 @Entity(tableName = "documents")
@@ -296,6 +297,9 @@ interface WarehouseDao {
 
     @Upsert
     suspend fun upsertBarcodes(items: List<BarcodeEntity>)
+
+    @Query("UPDATE operators SET role = :role, accessRulesJson = :rules WHERE operatorId = :operatorId")
+    suspend fun updateOperatorAccess(operatorId: String, role: String, rules: String)
 
     @Upsert
     suspend fun upsertOperators(items: List<OperatorEntity>)
@@ -498,11 +502,11 @@ interface WarehouseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFreeOperation(op: FreeOperationEntity)
 
-    @Query("SELECT * FROM free_operations_outbox ORDER BY createdAtEpochMs DESC LIMIT 50")
-    fun observeFreeOperations(): Flow<List<FreeOperationEntity>>
+    @Query("SELECT * FROM free_operations_outbox WHERE operatorId = :operatorId ORDER BY createdAtEpochMs DESC LIMIT 50")
+    fun observeFreeOperations(operatorId: String): Flow<List<FreeOperationEntity>>
 
-    @Query("SELECT * FROM free_operations_outbox WHERE syncStatus = 'PENDING' ORDER BY createdAtEpochMs ASC")
-    suspend fun getPendingFreeOperations(): List<FreeOperationEntity>
+    @Query("SELECT * FROM free_operations_outbox WHERE operatorId = :operatorId AND syncStatus = 'PENDING' ORDER BY createdAtEpochMs ASC")
+    suspend fun getPendingFreeOperations(operatorId: String): List<FreeOperationEntity>
 
     @Query("UPDATE free_operations_outbox SET syncStatus = :status, serverDraftId = :draftId, lastError = :error WHERE opId = :opId")
     suspend fun updateFreeOperationSyncStatus(opId: String, status: String, draftId: String?, error: String?)
@@ -583,7 +587,7 @@ interface WarehouseDao {
         PendingCompletionEntity::class,
         FreeOperationEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

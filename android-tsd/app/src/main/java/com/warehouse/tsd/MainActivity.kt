@@ -1212,7 +1212,11 @@ private fun DocumentListScreen(
             DarkIndustrialDock(
                 actions = listOf(
                     DockAction(icon = DockIcon.TASKS, label = s.dockTasks, selected = true, onClick = { }),
-                    DockAction(icon = DockIcon.PLUS, label = s.dockOps, onClick = onOpenFreeOps),
+                    DockAction(
+                        icon = DockIcon.PLUS, label = s.dockOps,
+                        enabled = state.session?.canAccessFreeOps(state.mdmConfig.warehouseId) == true,
+                        onClick = onOpenFreeOps,
+                    ),
                     DockAction(icon = DockIcon.SEARCH, label = s.dockInfo, onClick = { onOpenTool("LOOKUP") }),
                     DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showMoreMenu, onClick = { showMoreMenu = true }),
                 )

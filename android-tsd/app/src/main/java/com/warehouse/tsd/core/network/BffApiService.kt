@@ -23,6 +23,26 @@ data class BadgeLoginRequestDto(
 )
 
 @Serializable
+data class OperatorAccessRule(
+    val operations: List<String>,
+    val warehouses: List<String>,
+    val organizations: List<String>,
+    val allWarehouses: Boolean,
+    val allOrganizations: Boolean,
+) {
+    fun allows(operation: String, warehouse: String, organization: String?): Boolean =
+        operation in operations && (allWarehouses || warehouse in warehouses) &&
+            (allOrganizations || organization in organizations)
+}
+
+@Serializable
+data class OperatorAccessSnapshot(
+    val operatorId: String,
+    val role: String,
+    val accessRules: List<OperatorAccessRule>,
+)
+
+@Serializable
 data class OperatorSummaryDto(
     val operatorId: String,
     val external1cId: String = "",
@@ -31,6 +51,7 @@ data class OperatorSummaryDto(
     val allowedWarehouses: List<String> = emptyList(),
     val allowedOrganizations: List<String> = emptyList(),
     val allowedDocTypes: List<String> = emptyList(),
+    val accessRules: List<OperatorAccessRule>? = null,
 )
 
 @Serializable
@@ -52,6 +73,7 @@ data class OfflineOperatorDto(
     val allowedWarehouses: List<String> = emptyList(),
     val allowedOrganizations: List<String> = emptyList(),
     val allowedDocTypes: List<String> = emptyList(),
+    val accessRules: List<OperatorAccessRule>? = null,
 )
 
 @Serializable
@@ -153,6 +175,7 @@ data class WarehouseDocumentDto(
 
 @Serializable
 data class DeltaSyncResponseDto(
+    val operatorAccess: OperatorAccessSnapshot? = null,
     val receivingPlanSnapshot: Boolean = false,
     val cursor: Long,
     val hasMore: Boolean = false,

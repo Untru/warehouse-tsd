@@ -52,6 +52,7 @@ import com.warehouse.tsd.core.network.TransferResponseDto
 import com.warehouse.tsd.core.network.WarehouseDocumentDto
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.builtins.ListSerializer
 import retrofit2.HttpException
 import java.time.Instant
@@ -89,12 +90,12 @@ class SyncManager(
     // A delayed join or delta must never overwrite a newer scan acknowledgement or receipt round.
     private val documentExchange = Mutex()
 
-    private fun api(): BffApiService {
+    private fun api(operatorToken: String? = authRepo.session.value?.accessToken): BffApiService {
         val cfg = mdmRepo.config.value
         return BffClientFactory.create(
             baseUrl = cfg.apiBaseUrl,
             deviceTokenProvider = { cfg.deviceToken },
-            accessTokenProvider = { authRepo.session.value?.accessToken },
+            accessTokenProvider = { operatorToken },
             basicUserProvider = { cfg.httpBasicUser },
             basicPasswordProvider = { cfg.httpBasicPassword },
         )
@@ -241,7 +242,9 @@ class SyncManager(
     }
 
     suspend fun pushPendingFreeOperations(): Int {
-        val pendingOps = dao.getPendingFreeOperations()
+        val session = authRepo.session.value ?: return 0
+        val token = session.accessToken ?: return 0
+        val pendingOps = dao.getPendingFreeOperations(session.operatorId)
         if (pendingOps.isEmpty()) return 0
         val payloads = pendingOps.map { op ->
             val items = runCatching {
@@ -257,12 +260,16 @@ class SyncManager(
                 items = items,
             )
         }
-        val res = api().syncFreeOperations(
-            SyncFreeOpsRequestDto(
-                warehouseId = mdmRepo.config.value.warehouseId,
-                operations = payloads,
-            )
-        )
+        val request = SyncFreeOpsRequestDto(warehouseId = mdmRepo.config.value.warehouseId, operations = payloads)
+        val res = try {
+            api(token).syncFreeOperations(request)
+        } catch (error: HttpException) {
+            if (error.code() != 403) throw error
+            for (op in pendingOps) {
+                dao.updateFreeOperationSyncStatus(op.opId, "REJECTED", null, "Нет права на свободные операции")
+            }
+            return 0
+        }
         var synced = 0
         for (ack in res.acks) {
             val mapped = when (ack.status) {
@@ -292,6 +299,7 @@ class SyncManager(
             api().getDelta(cfg.warehouseId, currentCursor)
         }
 
+        delta.operatorAccess?.let { authRepo.applyAccess(it) }
         if (delta.products.isNotEmpty()) {
             dao.upsertProducts(
                 delta.products.map { p ->
@@ -361,6 +369,7 @@ class SyncManager(
                         allowedWarehousesCsv = o.allowedWarehouses.joinToString(","),
                         allowedOrganizationsCsv = o.allowedOrganizations.joinToString(","),
                         allowedDocTypesCsv = o.allowedDocTypes.joinToString(","),
+                        accessRulesJson = o.accessRules?.let { BffClientFactory.json.encodeToString(it) },
                     )
                 }
             )

@@ -10,7 +10,8 @@
 			<Content>
 				<xr:Item xsi:type="xr:MDObjectRef">CommonForm.ТСД_МастерНастройки</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_НастройкиПользователей</xr:Item>
-				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_ПраваПользователей</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_ПравилаДоступа</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_Операции</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_НастройкиСкладов</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">ExchangePlan.ТСД_ОбменСБФФ</xr:Item>
 			</Content>

@@ -6,6 +6,10 @@ import com.warehouse.tsd.core.database.WarehouseDao
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.BadgeLoginRequestDto
 import com.warehouse.tsd.core.network.BffClientFactory
+import com.warehouse.tsd.core.network.OperatorAccessRule
+import com.warehouse.tsd.core.network.OperatorAccessSnapshot
+import kotlinx.serialization.encodeToString
+import retrofit2.HttpException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,15 +25,19 @@ data class OperatorSession(
     val allowedWarehouses: List<String> = emptyList(),
     val allowedOrganizations: List<String> = emptyList(),
     val allowedDocTypes: List<String> = emptyList(),
+    val accessRules: List<OperatorAccessRule>? = null,
 ) {
     /**
      * Проверяет права текущего сотрудника на документ (склад, организация, тип операции и персональное назначение).
-     * Пустой список allowed* означает «разрешены все».
+     * Новые серверы передают группы прав. Для прежнего протокола сохраняются плоские фильтры.
      */
     fun canAccessDocument(doc: DocumentEntity): Boolean {
         if (role == "ADMIN") return true
         if (!doc.assignedOperatorId.isNullOrBlank() && doc.assignedOperatorId != operatorId && role != "SHIFT_LEAD") {
             return false
+        }
+        accessRules?.let { rules ->
+            return rules.any { it.allows(doc.docType, doc.warehouseId, doc.organizationId) }
         }
         if (allowedWarehouses.isNotEmpty() && doc.warehouseId.isNotBlank() && doc.warehouseId !in allowedWarehouses) {
             return false
@@ -43,8 +51,10 @@ data class OperatorSession(
         return true
     }
 
-    fun canAccessFreeOps(): Boolean {
-        if (role == "ADMIN" || allowedDocTypes.isEmpty()) return true
+    fun canAccessFreeOps(warehouse: String): Boolean {
+        if (role == "ADMIN") return true
+        accessRules?.let { rules -> return rules.any { it.allows("FREE_OPS", warehouse, null) } }
+        if (allowedDocTypes.isEmpty()) return true
         return "FREE_OPS" in allowedDocTypes || "INVENTORY" in allowedDocTypes
     }
 }
@@ -99,11 +109,18 @@ class AuthRepository(
                 allowedWarehouses = response.operator.allowedWarehouses,
                 allowedOrganizations = response.operator.allowedOrganizations,
                 allowedDocTypes = response.operator.allowedDocTypes,
+                accessRules = response.operator.accessRules,
             )
+            newSession.accessRules?.let {
+                dao.updateOperatorAccess(newSession.operatorId, newSession.role, BffClientFactory.json.encodeToString(it))
+            }
             saveSession(newSession)
             LoginResult.Success(newSession)
         } catch (networkOrHttpError: Exception) {
-            // Если нет сети — пробуем оффлайн-проверку по Room
+            if (networkOrHttpError is HttpException || networkOrHttpError !is java.io.IOException) {
+                return LoginResult.Failure("Ошибка входа: ${networkOrHttpError.message}")
+            }
+            // При недоступной сети используем последний синхронизированный профиль.
             val badgeHash = sha256Hex(badge)
             val expectedPinDigest = sha256Hex("offline-pin-v1:$badge:$pinClean")
             val localOp = dao.findActiveOperatorByBadgeHash(badgeHash)
@@ -118,12 +135,23 @@ class AuthRepository(
                     allowedWarehouses = splitCsv(localOp.allowedWarehousesCsv),
                     allowedOrganizations = splitCsv(localOp.allowedOrganizationsCsv),
                     allowedDocTypes = splitCsv(localOp.allowedDocTypesCsv),
+                    accessRules = decodeRules(localOp.accessRulesJson),
                 )
                 saveSession(offlineSession)
                 LoginResult.Success(offlineSession)
             } else {
                 LoginResult.Failure("Ошибка входа: ${networkOrHttpError.message ?: "проверьте бейдж, PIN и связь с сервером"}")
             }
+        }
+    }
+
+    suspend fun applyAccess(snapshot: OperatorAccessSnapshot) {
+        dao.updateOperatorAccess(snapshot.operatorId, snapshot.role, BffClientFactory.json.encodeToString(snapshot.accessRules))
+        val current = _session.value ?: return
+        if (current.operatorId == snapshot.operatorId &&
+            (current.role != snapshot.role || current.accessRules != snapshot.accessRules)
+        ) {
+            saveSession(current.copy(role = snapshot.role, accessRules = snapshot.accessRules))
         }
     }
 
@@ -142,6 +170,7 @@ class AuthRepository(
             .putBoolean("isOfflineLogin", s.isOfflineLogin)
             .putString("allowedWarehousesCsv", s.allowedWarehouses.joinToString(","))
             .putString("allowedOrganizationsCsv", s.allowedOrganizations.joinToString(","))
+            .putString("accessRules", s.accessRules?.let { BffClientFactory.json.encodeToString(it) })
             .putString("allowedDocTypesCsv", s.allowedDocTypes.joinToString(","))
             .apply()
         _session.value = s
@@ -158,11 +187,15 @@ class AuthRepository(
             isOfflineLogin = prefs.getBoolean("isOfflineLogin", false),
             allowedWarehouses = splitCsv(prefs.getString("allowedWarehousesCsv", "")),
             allowedOrganizations = splitCsv(prefs.getString("allowedOrganizationsCsv", "")),
+            accessRules = decodeRules(prefs.getString("accessRules", null)),
             allowedDocTypes = splitCsv(prefs.getString("allowedDocTypesCsv", "")),
         )
     }
 
     companion object {
+        private fun decodeRules(value: String?): List<OperatorAccessRule>? =
+            value?.let { BffClientFactory.json.decodeFromString<List<OperatorAccessRule>>(it) }
+
         fun splitCsv(csv: String?): List<String> =
             csv.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
 

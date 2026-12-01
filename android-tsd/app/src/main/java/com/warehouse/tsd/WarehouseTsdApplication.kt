@@ -47,6 +47,10 @@ class WarehouseTsdApplication : Application(), SingletonImageLoader.Factory {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE scan_events_outbox ADD COLUMN lineId TEXT")
             }
+        }, object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE operators ADD COLUMN accessRulesJson TEXT")
+            }
         }).fallbackToDestructiveMigration().build()
 
         mdmConfigRepository = MdmConfigRepository(applicationContext)

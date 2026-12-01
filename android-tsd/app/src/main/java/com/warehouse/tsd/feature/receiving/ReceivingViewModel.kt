@@ -193,13 +193,17 @@ class ReceivingViewModel(
     private val otaState = MutableStateFlow(OtaUiState())
     private val freeOpsDraft = MutableStateFlow(FreeOpsUiState())
 
-    private val freeOpsFlow = combine(freeOpsDraft, dao.observeFreeOperations()) { draft, history ->
+    private val operatorFreeOperations = authRepo.session.flatMapLatest { session ->
+        if (session == null) flowOf(emptyList()) else dao.observeFreeOperations(session.operatorId)
+    }
+
+    private val freeOpsFlow = combine(freeOpsDraft, operatorFreeOperations) { draft, history ->
         draft.copy(savedHistory = history)
     }
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
-        if (id == null) flowOf(null) else dao.observeDocument(id).map { doc ->
-            if (doc != null && (doc.status == "ARCHIVED" ||
+        if (id == null) flowOf(null) else combine(dao.observeDocument(id), authRepo.session) { doc, session ->
+            if (doc != null && (session?.canAccessDocument(doc) != true || doc.status == "ARCHIVED" ||
                     (doc.docId.startsWith("plan-") && doc.status in setOf("COMPLETED", "RECEIPT_REVIEW")))) {
                 if (activeDocId.value == id) closeDocumentScreen()
                 null
@@ -253,12 +257,13 @@ class ReceivingViewModel(
             Quad(p4, sel, ota, free)
         },
     ) { a, b, c, d, p4SelOtaFree ->
-        val visibleDocs = a.first?.let { sess -> a.second.filter { sess.canAccessDocument(it) } } ?: a.second
+        val visibleDocs = a.first?.let { sess -> a.second.filter { sess.canAccessDocument(it) } } ?: emptyList()
+        val visibleDocument = a.third?.takeIf { a.first?.canAccessDocument(it) == true }
         ReceivingUiState(
             session = a.first,
             documents = visibleDocs,
-            activeDocument = a.third,
-            lines = a.fourth,
+            activeDocument = visibleDocument,
+            lines = if (visibleDocument == null) emptyList() else a.fourth.filter { it.docId == visibleDocument.docId },
             pendingOutboxCount = b.first,
             mdmConfig = b.second,
             lastScan = b.third,
@@ -705,6 +710,7 @@ class ReceivingViewModel(
     // --- Свободные оффлайн-операции (Списание, Оприходование, Пересорт, Пересчёт участка) ---
 
     fun openFreeOps() {
+        if (authRepo.session.value?.canAccessFreeOps(mdmRepo.config.value.warehouseId) != true) return
         freeOpsDraft.value = freeOpsDraft.value.copy(isOpen = true, statusMessage = null)
     }
 
@@ -808,6 +814,7 @@ class ReceivingViewModel(
     fun saveFreeOperationOffline() {
         val cur = freeOpsDraft.value
         val session = authRepo.session.value ?: return
+        if (!session.canAccessFreeOps(mdmRepo.config.value.warehouseId)) return
         if (cur.draftItems.isEmpty()) {
             feedback.play(FeedbackType.SCAN_ERROR)
             freeOpsDraft.value = cur.copy(statusMessage = "Добавьте хотя бы одну позицию сканом или поиском")
@@ -886,6 +893,7 @@ class ReceivingViewModel(
     }
 
     fun openDocument(docId: String) {
+        if (uiState.value.documents.none { it.docId == docId }) return
         activeDocId.value = docId
         selectedLineId.value = null
         selectedPackageId.value = null

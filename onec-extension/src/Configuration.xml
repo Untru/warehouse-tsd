@@ -37,7 +37,7 @@
 			<Synonym>
 				<v8:item>
 					<v8:lang>ru</v8:lang>
-					<v8:content>ТСД: Прямая интеграция с мобильным приложением и Warehouse BFF (v0.10.7)</v8:content>
+					<v8:content>ТСД: Прямая интеграция с мобильным приложением и Warehouse BFF (v0.10.8)</v8:content>
 				</v8:item>
 			</Synonym>
 			<Comment>Расширение для УТ 11.4 / 11.5 (КА 2 / ERP 2): прямой обмен ТСД ⇄ 1С по Basic Auth (без промежуточного сервера) + совместимость с BFF, права сотрудников по организациям и складам.</Comment>
@@ -46,7 +46,7 @@
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.10.7</Version>
+			<Version>0.10.8</Version>
 		</Properties>
 		<ChildObjects>
 			<Subsystem>ТСД_Склад</Subsystem>
@@ -54,9 +54,13 @@
 			<CommonForm>ТСД_МастерНастройки</CommonForm>
 			<Role>ТСД_НастройкаТерминалов</Role>
 			<Role>ТСД_СервисныйОбмен</Role>
+			<CommonModule>ТСД_ПраваСервер</CommonModule>
 			<CommonModule>ТСД_ИнтеграцияСервер</CommonModule>
 			<HTTPService>ТСД_СервисОбменаV1</HTTPService>
 			<ExchangePlan>ТСД_ОбменСБФФ</ExchangePlan>
+			<Constant>ТСД_ПравилаДоступаПеренесены</Constant>
+			<Catalog>ТСД_Операции</Catalog>
+			<Catalog>ТСД_ПравилаДоступа</Catalog>
 			<Catalog>Companies</Catalog>
 			<Catalog>ItemsCharacteristics</Catalog>
 			<Catalog>PackagesAndUnitsOfMeasure</Catalog>
