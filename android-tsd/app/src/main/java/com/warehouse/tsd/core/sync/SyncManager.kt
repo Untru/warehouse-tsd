@@ -557,6 +557,9 @@ class SyncManager(
 
         // Оффлайн-завершение задания: проверяем расхождения локально по Room и ставим в Outbox!
         val lines = dao.getDocumentLinesOnce(docId)
+        if (docId.startsWith("plan-") && lines.none { it.actualQty > 0 }) {
+            return CompleteResult.Error("Сначала примите товар")
+        }
         val localDiscrepancies = lines.mapNotNull { l ->
             if (l.plannedQtyHidden) return@mapNotNull null
             val diff = l.actualQty - l.plannedQty

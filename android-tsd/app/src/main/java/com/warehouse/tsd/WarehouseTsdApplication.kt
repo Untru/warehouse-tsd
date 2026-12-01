@@ -12,6 +12,7 @@ import com.warehouse.tsd.core.auth.AuthRepository
 import com.warehouse.tsd.core.database.WarehouseDatabase
 import com.warehouse.tsd.core.feedback.WarehouseFeedbackManager
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
+import com.warehouse.tsd.core.network.ConnectionSimulation
 import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.scanner.ScanInputRouter
 import com.warehouse.tsd.core.sync.SyncManager
@@ -36,6 +37,7 @@ class WarehouseTsdApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        ConnectionSimulation.restore(this)
 
         database = Room.databaseBuilder(
             applicationContext,

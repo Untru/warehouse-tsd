@@ -3,6 +3,7 @@ package com.warehouse.tsd
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import com.warehouse.tsd.core.network.ConnectionSimulation
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -293,7 +294,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    Surface(modifier = Modifier.fillMaxSize()) {
+                    val simulatedOffline by ConnectionSimulation.offline.collectAsStateWithLifecycle()
+                    ConnectionTestLayout(simulatedOffline, onToggle = {
+                        val enableOffline = !ConnectionSimulation.offline.value
+                        ConnectionSimulation.setOffline(applicationContext, enableOffline)
+                        if (!enableOffline && state.session != null) viewModel.syncNow()
+                    }) {
                         if (showCameraScanner) {
                             CameraScannerOverlay(
                                 onBarcodeScanned = { raw, sym ->
@@ -3148,5 +3154,28 @@ private fun ScanResultCard(banner: LastScanBanner, mediaBaseUrl: String) {
                 Text(banner.statusText, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectionTestLayout(offline: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    val strings = LocalStrings.current
+    val background = if (offline) Color(0xFF78350F) else Color(0xFF0F172A)
+    Column(Modifier.fillMaxSize().background(background).statusBarsPadding()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (offline) strings.offlineSimulationActive else strings.connectionTest,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            TextButton(onClick = onToggle) {
+                Text(if (offline) strings.reconnectAction else strings.disconnectAction, color = Color.White)
+            }
+        }
+        Surface(modifier = Modifier.fillMaxSize()) { content() }
     }
 }

@@ -25,6 +25,7 @@ import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.DiscrepancyDto
 import com.warehouse.tsd.core.network.FreeOperationItemDto
 import com.warehouse.tsd.core.network.PrintLabelRequestDto
+import com.warehouse.tsd.core.network.ConnectionSimulation
 import com.warehouse.tsd.core.network.SseEventStream
 import com.warehouse.tsd.core.network.StaleParticipantDto
 import kotlinx.serialization.builtins.ListSerializer
@@ -294,11 +295,10 @@ class ReceivingViewModel(
 
         // Живое обновление совместной приёмки по SSE (только в режиме BFF; в прямом режиме 1С с Basic Auth используется периодический delta-опрос)
         viewModelScope.launch {
-            combine(authRepo.session, mdmRepo.config) { session, cfg ->
-                Triple(session, cfg.apiBaseUrl, cfg.httpBasicUser.isNotBlank())
-            }.distinctUntilChanged().flatMapLatest { (session, _, isDirect1cBasic) ->
-                if (session == null || session.accessToken.isNullOrBlank() || isDirect1cBasic) flowOf()
-                else sseStream.observeEvents { mdmRepo.config.value.apiBaseUrl }
+            combine(authRepo.session, mdmRepo.config, ConnectionSimulation.offline) { session, cfg, offline ->
+                cfg.apiBaseUrl.takeIf { !offline && cfg.httpBasicUser.isBlank() && !session?.accessToken.isNullOrBlank() }
+            }.distinctUntilChanged().flatMapLatest { url ->
+                if (url == null) flowOf() else sseStream.observeEvents { url }
             }.collect { eventName ->
                 RingLogger.log("SSE", "Event received: $eventName -> syncing")
                 if (eventName == "app_update_available") {

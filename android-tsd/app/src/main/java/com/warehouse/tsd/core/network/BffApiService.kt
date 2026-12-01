@@ -460,7 +460,7 @@ object BffClientFactory {
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC
         }
-        return OkHttpClient.Builder()
+        return ConnectionSimulation.newClientBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

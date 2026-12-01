@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.warehouse.tsd.core.network.ConnectionSimulation
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -45,7 +45,7 @@ class OtaUpdateManager(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val client = OkHttpClient.Builder()
+    private val client = ConnectionSimulation.newClientBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
