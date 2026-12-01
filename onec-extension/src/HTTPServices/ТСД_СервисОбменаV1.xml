@@ -14,6 +14,30 @@
 			<SessionMaxAge>20</SessionMaxAge>
 		</Properties>
 		<ChildObjects>
+			<URLTemplate uuid="b2870f31-6d01-4e7f-abe5-0da867ee5a47">
+				<Properties><Name>ЧастьПакетаТерминала</Name><Template>/v1/terminal/sync/part</Template></Properties>
+				<ChildObjects>
+					<Method uuid="3836f832-7fb6-46f6-ae18-c9b7fe0f71c4">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ЧастьПакетаТерминала</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="960aa9a1-958f-4c8e-8fcc-f15add790021">
+				<Properties><Name>ПодтверждениеТерминала</Name><Template>/v1/terminal/sync/ack</Template></Properties>
+				<ChildObjects>
+					<Method uuid="1de0b38e-d033-45d1-9d66-aaf7ae9d8312">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>ПодтверждениеТерминала</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="a83ce807-c41c-4462-8c60-285c4dfca456">
+				<Properties><Name>СтраницаТерминала</Name><Template>/v1/terminal/sync/page</Template></Properties>
+				<ChildObjects>
+					<Method uuid="a78d260b-98f2-4fdc-83ae-74329f1b9464">
+						<Properties><Name>POST</Name><HTTPMethod>POST</HTTPMethod><Handler>СтраницаТерминала</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
 			<!-- === Служебные и BFF-методы === -->
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000031">
 				<Properties>

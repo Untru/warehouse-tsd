@@ -183,11 +183,198 @@
 						</Button>
 					</ChildItems>
 				</Page>
+				<Page name="ТерминалыИДоставка" id="76">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>4. Терминал и доставка</v8:content>
+						</v8:item>
+					</Title>
+					<ExtendedTooltip name="ТерминалыИДоставкаРасширеннаяПодсказка" id="77"/>
+					<ChildItems>
+						<LabelDecoration name="ЗаголовокТерминала" id="78">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>4. Терминал и доставка</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ЗаголовокТерминалаКонтекстноеМеню" id="79"/>
+							<ExtendedTooltip name="ЗаголовокТерминалаРасширеннаяПодсказка" id="80"/>
+						</LabelDecoration>
+						<LabelDecoration name="ПодсказкаТерминал" id="81">
+							<Title formatted="false">
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>После первого подключения выберите терминал по UUID из приложения. Для ручной регистрации скопируйте с устройства UUID и отпечаток SHA-256. В карточке укажите склад и включите «Активен».</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ПодсказкаТерминалКонтекстноеМеню" id="82"/>
+							<ExtendedTooltip name="ПодсказкаТерминалРасширеннаяПодсказка" id="83"/>
+						</LabelDecoration>
+						<InputField name="ВыборТерминала" id="84">
+							<DataPath>Терминал</DataPath>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Терминал</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ВыборТерминалаКонтекстноеМеню" id="85"/>
+							<ExtendedTooltip name="ВыборТерминалаРасширеннаяПодсказка" id="86"/>
+							<Events>
+								<Event name="OnChange">ОбновитьШаг</Event>
+							</Events>
+						</InputField>
+						<UsualGroup name="ДействияТерминала" id="87">
+							<Group>Horizontal</Group>
+							<ExtendedTooltip name="ДействияТерминалаРасширеннаяПодсказка" id="88"/>
+							<ChildItems>
+								<Button name="КарточкаТерминала" id="89">
+									<CommandName>Form.Command.КарточкаТерминала</CommandName>
+									<ExtendedTooltip name="КарточкаТерминалаРасширеннаяПодсказка" id="90"/>
+								</Button>
+								<Button name="НовыйТерминал" id="91">
+									<CommandName>Form.Command.НовыйТерминал</CommandName>
+									<ExtendedTooltip name="НовыйТерминалРасширеннаяПодсказка" id="92"/>
+								</Button>
+								<Button name="Терминалы" id="93">
+									<CommandName>Form.Command.Терминалы</CommandName>
+									<ExtendedTooltip name="ТерминалыРасширеннаяПодсказка" id="94"/>
+								</Button>
+								<Button name="СтарыеТерминалы" id="201"><CommandName>Form.Command.СтарыеТерминалы</CommandName><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Старые ТСД</v8:content></v8:item></Title><ExtendedTooltip name="СтарыеТерминалыРасширеннаяПодсказка" id="202"/></Button>
+							</ChildItems>
+						</UsualGroup>
+						<InputField name="ОператорДоставки" id="95">
+							<DataPath>Пользователь</DataPath>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Сотрудник</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="ОператорДоставкиКонтекстноеМеню" id="96"/>
+							<ExtendedTooltip name="ОператорДоставкиРасширеннаяПодсказка" id="97"/>
+							<Events>
+								<Event name="OnChange">ОбновитьШаг</Event>
+							</Events>
+						</InputField>
+						<InputField name="ПоискЗадания" id="203"><DataPath>ПоискЗадания</DataPath><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Номер или ID задания</v8:content></v8:item></Title><ContextMenu name="ПоискЗаданияКонтекстноеМеню" id="204"/><ExtendedTooltip name="ПоискЗаданияРасширеннаяПодсказка" id="205"/><Events><Event name="OnChange">ОбновитьШаг</Event></Events></InputField>
+						<InputField name="СвязьТерминала" id="250"><DataPath>СвязьТерминала</DataPath><TitleLocation>None</TitleLocation><ReadOnly>true</ReadOnly><Width>80</Width><Height>2</Height><AutoMaxWidth>false</AutoMaxWidth><HorizontalStretch>true</HorizontalStretch><MultiLine>true</MultiLine><ContextMenu name="СвязьТерминалаКонтекстноеМеню" id="251"/><ExtendedTooltip name="СвязьТерминалаРасширеннаяПодсказка" id="252"/></InputField>
+						<InputField name="СводкаТерминала" id="98">
+							<DataPath>СводкаТерминала</DataPath><TitleLocation>None</TitleLocation><ReadOnly>true</ReadOnly><Width>80</Width><Height>3</Height><AutoMaxWidth>false</AutoMaxWidth><HorizontalStretch>true</HorizontalStretch><MultiLine>true</MultiLine>
+							<ContextMenu name="СводкаТерминалаКонтекстноеМеню" id="99"/>
+							<ExtendedTooltip name="СводкаТерминалаРасширеннаяПодсказка" id="100"/>
+						</InputField>
+						<UsualGroup name="ДействияДоставки" id="101">
+							<Group>Horizontal</Group>
+							<ExtendedTooltip name="ДействияДоставкиРасширеннаяПодсказка" id="102"/>
+							<ChildItems>
+								<Button name="ОбновитьДоставку" id="103">
+									<CommandName>Form.Command.ОбновитьДоставку</CommandName>
+									<ExtendedTooltip name="ОбновитьДоставкуРасширеннаяПодсказка" id="104"/>
+								</Button>
+								<Button name="ОжидаютДоставки" id="105">
+									<CommandName>Form.Command.ОжидаютДоставки</CommandName>
+									<ExtendedTooltip name="ОжидаютДоставкиРасширеннаяПодсказка" id="106"/>
+								</Button>
+								<Button name="ВсеЗадания" id="107">
+									<CommandName>Form.Command.ВсеЗадания</CommandName>
+									<ExtendedTooltip name="ВсеЗаданияРасширеннаяПодсказка" id="108"/>
+								</Button>
+								<Button name="ЖурналДоставки" id="109">
+									<CommandName>Form.Command.ЖурналДоставки</CommandName>
+									<ExtendedTooltip name="ЖурналДоставкиРасширеннаяПодсказка" id="110"/>
+								</Button>
+							</ChildItems>
+						</UsualGroup>
+						<Table name="ЗаданияТерминала" id="111">
+							<DataPath>ЗаданияТерминала</DataPath>
+							<ReadOnly>true</ReadOnly>
+							<HeightInTableRows>6</HeightInTableRows>
+							<ContextMenu name="ЗаданияТерминалаКонтекстноеМеню" id="112"/>
+							<AutoCommandBar name="ЗаданияТерминалаКоманднаяПанель" id="113"/>
+							<SearchStringAddition name="ЗаданияТерминалаСтрокаПоиска" id="114"/>
+							<ViewStatusAddition name="ЗаданияТерминалаСостояниеПросмотра" id="115"/>
+							<SearchControlAddition name="ЗаданияТерминалаУправлениеПоиском" id="116"/>
+							<ChildItems>
+								<LabelField name="ДоставкаНомерДокумента" id="117">
+									<DataPath>ЗаданияТерминала.НомерДокумента</DataPath><Width>14</Width>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Документ</v8:content>
+										</v8:item>
+									</Title>
+									<ContextMenu name="ДоставкаНомерДокументаКонтекстноеМеню" id="118"/>
+									<ExtendedTooltip name="ДоставкаНомерДокументаРасширеннаяПодсказка" id="119"/>
+								</LabelField>
+								<LabelField name="ДоставкаВерсия" id="120">
+									<DataPath>ЗаданияТерминала.Версия</DataPath><Width>7</Width>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Текущая версия</v8:content>
+										</v8:item>
+									</Title>
+									<ContextMenu name="ДоставкаВерсияКонтекстноеМеню" id="121"/>
+									<ExtendedTooltip name="ДоставкаВерсияРасширеннаяПодсказка" id="122"/>
+								</LabelField>
+								<LabelField name="ДоставкаПереданнаяВерсия" id="123">
+									<DataPath>ЗаданияТерминала.ПереданнаяВерсия</DataPath><Width>9</Width>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Отправлена</v8:content>
+										</v8:item>
+									</Title>
+									<ContextMenu name="ДоставкаПереданнаяВерсияКонтекстноеМеню" id="124"/>
+									<ExtendedTooltip name="ДоставкаПереданнаяВерсияРасширеннаяПодсказка" id="125"/>
+								</LabelField>
+								<LabelField name="ДоставкаПодтвержденнаяВерсия" id="126">
+									<DataPath>ЗаданияТерминала.ПодтвержденнаяВерсия</DataPath><Width>12</Width>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Подтверждена</v8:content>
+										</v8:item>
+									</Title>
+									<ContextMenu name="ДоставкаПодтвержденнаяВерсияКонтекстноеМеню" id="127"/>
+									<ExtendedTooltip name="ДоставкаПодтвержденнаяВерсияРасширеннаяПодсказка" id="128"/>
+								</LabelField>
+								<LabelField name="ДоставкаСостояние" id="129">
+									<DataPath>ЗаданияТерминала.Состояние</DataPath><Width>31</Width>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Состояние доставки</v8:content>
+										</v8:item>
+									</Title>
+									<ContextMenu name="ДоставкаСостояниеКонтекстноеМеню" id="130"/>
+									<ExtendedTooltip name="ДоставкаСостояниеРасширеннаяПодсказка" id="131"/>
+								</LabelField>
+								<LabelField name="ДоставкаРабочееСостояние" id="208"><DataPath>ЗаданияТерминала.РабочееСостояние</DataPath><Width>20</Width><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Рабочее состояние</v8:content></v8:item></Title><ContextMenu name="ДоставкаРабочееСостояниеКонтекстноеМеню" id="209"/><ExtendedTooltip name="ДоставкаРабочееСостояниеРасширеннаяПодсказка" id="210"/></LabelField>
+								<LabelField name="ДоставкаИдЗадания" id="132">
+									<DataPath>ЗаданияТерминала.ИдЗадания</DataPath><Width>22</Width><Visible>false</Visible>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Идентификатор задания</v8:content>
+										</v8:item>
+									</Title>
+									<ContextMenu name="ДоставкаИдЗаданияКонтекстноеМеню" id="133"/>
+									<ExtendedTooltip name="ДоставкаИдЗаданияРасширеннаяПодсказка" id="134"/>
+								</LabelField>
+							</ChildItems>
+						</Table>
+						<Button name="ПолучателиЗадания" id="206"><CommandName>Form.Command.ПолучателиЗадания</CommandName><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Получатели задания</v8:content></v8:item></Title><ExtendedTooltip name="ПолучателиЗаданияРасширеннаяПодсказка" id="207"/></Button>
+					</ChildItems>
+				</Page>
 				<Page name="Подключение" id="48">
 					<Title>
 						<v8:item>
 							<v8:lang>ru</v8:lang>
-							<v8:content>4. Вход с терминала</v8:content>
+							<v8:content>5. Вход с терминала</v8:content>
 						</v8:item>
 					</Title>
 					<ExtendedTooltip name="ПодключениеРасширеннаяПодсказка" id="49"/>
@@ -196,7 +383,7 @@
 							<Title formatted="false">
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>4. Вход с терминала</v8:content>
+									<v8:content>5. Вход с терминала</v8:content>
 								</v8:item>
 							</Title>
 							<ContextMenu name="ЗаголовокПодключениеКонтекстноеМеню" id="51"/>
@@ -216,7 +403,7 @@
 							<Title formatted="false">
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>На ТСД откройте настройки сервера, укажите адрес публикации с /hs/tsd/v1. Заполните поля «Логин HTTP» и «Пароль HTTP», чтобы включить прямое подключение к 1С. Сохраните настройки и войдите по бейджу и ПИН.</v8:content>
+									<v8:content>На ТСД откройте настройки сервера, укажите адрес публикации с /hs/tsd/v1. Заполните поля «Логин HTTP» и «Пароль HTTP», чтобы включить прямое подключение к 1С. Сохраните настройки, зарегистрируйте установку на шаге «Терминал и доставка» и войдите по бейджу и ПИН.</v8:content>
 								</v8:item>
 							</Title>
 							<ContextMenu name="ИнструкцияВходКонтекстноеМеню" id="57"/>
@@ -394,6 +581,128 @@
 				</v8:StringQualifiers>
 			</Type>
 		</Attribute>
+		<Attribute name="Терминал" id="84">
+			<Type>
+				<v8:Type>cfg:CatalogRef.ТСД_Терминалы</v8:Type>
+			</Type>
+		</Attribute>
+		<Attribute name="СводкаТерминала" id="85">
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
+		<Attribute name="ТолькоОжидающие" id="86">
+			<Type>
+				<v8:Type>xs:boolean</v8:Type>
+			</Type>
+		</Attribute>
+		<Attribute name="ЗаданияТерминала" id="87">
+			<Type>
+				<v8:Type>v8:ValueTable</v8:Type>
+			</Type>
+			<Columns>
+				<Column name="НомерДокумента" id="1">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Документ</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>100</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+				<Column name="Версия" id="2">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Текущая версия</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:decimal</v8:Type>
+						<v8:NumberQualifiers>
+							<v8:Digits>19</v8:Digits>
+							<v8:FractionDigits>0</v8:FractionDigits>
+							<v8:AllowedSign>Any</v8:AllowedSign>
+						</v8:NumberQualifiers>
+					</Type>
+				</Column>
+				<Column name="ПереданнаяВерсия" id="3">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Отправлена</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:decimal</v8:Type>
+						<v8:NumberQualifiers>
+							<v8:Digits>19</v8:Digits>
+							<v8:FractionDigits>0</v8:FractionDigits>
+							<v8:AllowedSign>Any</v8:AllowedSign>
+						</v8:NumberQualifiers>
+					</Type>
+				</Column>
+				<Column name="ПодтвержденнаяВерсия" id="4">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Подтверждена</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:decimal</v8:Type>
+						<v8:NumberQualifiers>
+							<v8:Digits>19</v8:Digits>
+							<v8:FractionDigits>0</v8:FractionDigits>
+							<v8:AllowedSign>Any</v8:AllowedSign>
+						</v8:NumberQualifiers>
+					</Type>
+				</Column>
+				<Column name="Состояние" id="5">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Состояние доставки</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>100</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+				<Column name="ИдЗадания" id="6">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Идентификатор задания</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>150</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+				<Column name="РабочееСостояние" id="7"><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Рабочее состояние</v8:content></v8:item></Title><Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>120</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type></Column>
+			</Columns>
+		</Attribute>
+		<Attribute name="ПоискЗадания" id="211"><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Номер или ID задания</v8:content></v8:item></Title><Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>150</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type></Attribute>
+		<Attribute name="СвязьТерминала" id="250"><Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>0</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type></Attribute>
 	</Attributes>
 	<Commands>
 		<Command name="Карточка" id="84">
@@ -450,5 +759,70 @@
 			</Title>
 			<Action>ЗакончитьНажатие</Action>
 		</Command>
+		<Command name="Терминалы" id="90">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Все терминалы</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ТерминалыНажатие</Action>
+		</Command>
+		<Command name="НовыйТерминал" id="91">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Новый терминал</v8:content>
+				</v8:item>
+			</Title>
+			<Action>НовыйТерминалНажатие</Action>
+		</Command>
+		<Command name="КарточкаТерминала" id="92">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Открыть карточку</v8:content>
+				</v8:item>
+			</Title>
+			<Action>КарточкаТерминалаНажатие</Action>
+		</Command>
+		<Command name="ОбновитьДоставку" id="93">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Обновить</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ОбновитьДоставкуНажатие</Action>
+		</Command>
+		<Command name="ОжидаютДоставки" id="94">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Ожидают получения</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ОжидаютДоставкиНажатие</Action>
+		</Command>
+		<Command name="ВсеЗадания" id="95">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Все задания</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ВсеЗаданияНажатие</Action>
+		</Command>
+		<Command name="ЖурналДоставки" id="96">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Журнал доставки</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ЖурналДоставкиНажатие</Action>
+		</Command>
+		<Command name="СтарыеТерминалы" id="212"><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Старые ТСД без подтверждения</v8:content></v8:item></Title><Action>СтарыеТерминалыНажатие</Action></Command>
+		<Command name="ПолучателиЗадания" id="213"><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Получатели задания</v8:content></v8:item></Title><Action>ПолучателиЗаданияНажатие</Action></Command>
 	</Commands>
 </Form>

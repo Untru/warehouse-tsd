@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
+	<InformationRegister uuid="d9f96fb2-6cb2-48cf-8aff-c43c18b36d12">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_ПозицииСкладов" category="Record">
+				<xr:TypeId>a4a742ae-e013-4a52-84a9-d62e247cf73f</xr:TypeId>
+				<xr:ValueId>7f8554ad-9622-4b52-8b34-a4a02df73150</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_ПозицииСкладов" category="Manager">
+				<xr:TypeId>abd036de-cb61-451d-8e39-63e6dba5ea10</xr:TypeId>
+				<xr:ValueId>3d2109eb-7c30-4f6c-8d26-d8589665ade9</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_ПозицииСкладов" category="Selection">
+				<xr:TypeId>173b873c-7d9d-42fc-8b01-946d4d1b3a68</xr:TypeId>
+				<xr:ValueId>95aaac3a-9014-4298-8214-6257cbf5e134</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_ПозицииСкладов" category="List">
+				<xr:TypeId>2b76f58a-bb05-4d81-81ac-01e881d51477</xr:TypeId>
+				<xr:ValueId>33997050-6ca9-46a1-8fb8-4da6b44ea0af</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_ПозицииСкладов" category="RecordSet">
+				<xr:TypeId>4e4abc0e-e60d-49ee-8658-90fdb2accac6</xr:TypeId>
+				<xr:ValueId>35139bc4-ded8-4c11-8954-b7c304e11411</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_ПозицииСкладов" category="RecordKey">
+				<xr:TypeId>4bc4380b-19fb-40f8-81e2-689f022390fa</xr:TypeId>
+				<xr:ValueId>06107e72-9ef6-4aa3-8cec-1b815d44b492</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_ПозицииСкладов" category="RecordManager">
+				<xr:TypeId>244d914c-a420-4336-8320-ca2b856a5812</xr:TypeId>
+				<xr:ValueId>b766c3d8-7950-4a4a-8803-13475e8972d6</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<Name>ТСД_ПозицииСкладов</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Позиции публикации по складам</v8:content></v8:item>
+			</Synonym>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="447bb73d-10b7-4195-862f-6b661ecc2e7e">
+				<Properties>
+					<Name>Склад</Name>
+					<Type><v8:Type>cfg:CatalogRef.Warehouses</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="72aa8aab-8b2d-4ae3-8f67-bc1fa83fa7c9">
+				<Properties>
+					<Name>Версия</Name>
+					<Type><v8:Type>xs:decimal</v8:Type><v8:NumberQualifiers><v8:Digits>15</v8:Digits><v8:FractionDigits>0</v8:FractionDigits><v8:AllowedSign>Nonnegative</v8:AllowedSign></v8:NumberQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="2280fd22-eba8-4310-8741-8d72aa26ec5e">
+				<Properties>
+					<Name>ПоследняяСверка</Name>
+					<Type><v8:Type>xs:dateTime</v8:Type><v8:DateQualifiers><v8:DateFractions>DateTime</v8:DateFractions></v8:DateQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="c37dddc8-1cc7-4b48-959a-6f09448443ed">
+				<Properties><Name>НижняяГраница</Name><Type><v8:Type>xs:decimal</v8:Type><v8:NumberQualifiers><v8:Digits>15</v8:Digits><v8:FractionDigits>0</v8:FractionDigits><v8:AllowedSign>Nonnegative</v8:AllowedSign></v8:NumberQualifiers></Type></Properties>
+			</Resource>
+			<Resource uuid="52772da4-e79d-4a08-8a38-c5ea27345ea8">
+				<Properties><Name>ПоследнийОбход</Name><Type><v8:Type>xs:dateTime</v8:Type><v8:DateQualifiers><v8:DateFractions>DateTime</v8:DateFractions></v8:DateQualifiers></Type></Properties>
+			</Resource>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>

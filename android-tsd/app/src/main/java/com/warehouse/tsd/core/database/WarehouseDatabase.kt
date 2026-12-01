@@ -1,5 +1,6 @@
 package com.warehouse.tsd.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -102,6 +103,7 @@ data class OperatorEntity(
     val allowedOrganizationsCsv: String = "",
     val allowedDocTypesCsv: String = "",
     val accessRulesJson: String? = null,
+    @ColumnInfo(defaultValue = "''") val connectionBase: String = "",
 )
 
 @Entity(tableName = "documents")
@@ -123,6 +125,7 @@ data class DocumentEntity(
     val external1cRef: String? = null,
     val version: Long = 1L,
     val activeOperatorsCsv: String = "",
+    @ColumnInfo(defaultValue = "''") val terminalCacheKey: String = "",
 )
 
 @Entity(
@@ -174,6 +177,9 @@ data class SyncMetaEntity(
     indices = [Index("syncStatus"), Index("docId")]
 )
 data class ScanEventEntity(
+    @ColumnInfo(defaultValue = "''") val terminalContext: String = "",
+    val warehouseId: String? = null,
+    val reviewReason: String? = null,
     val lineId: String? = null,
     @PrimaryKey val eventId: String,
     val docId: String,
@@ -195,9 +201,13 @@ data class ScanEventEntity(
     val syncStatus: String = "PENDING", // PENDING, SYNCED, CONFLICT, DUPLICATE_CIS, QUARANTINED
 )
 
-@Entity(tableName = "pending_completions_outbox")
+@Entity(tableName = "pending_completions_outbox", primaryKeys = ["docId", "terminalContext"])
 data class PendingCompletionEntity(
-    @PrimaryKey val docId: String,
+    val docId: String,
+    @ColumnInfo(defaultValue = "''") val terminalContext: String = "",
+    val warehouseId: String? = null,
+    val legacyOperatorId: String? = null,
+    val legacyReviewRead: Boolean = false,
     val acceptDiscrepancies: Boolean = false,
     val forceWithStaleParticipants: Boolean = false,
     val comment: String = "",
@@ -211,6 +221,8 @@ data class PendingCompletionEntity(
     indices = [Index("syncStatus"), Index("createdAtEpochMs")]
 )
 data class FreeOperationEntity(
+    @ColumnInfo(defaultValue = "''") val terminalContext: String = "",
+    @ColumnInfo(defaultValue = "''") val terminalWarehouseId: String = "",
     @PrimaryKey val opId: String,
     val opType: String, // WRITE_OFF, STOCK_IN, MIS_SORT, ADHOC_COUNT
     val sectionCode: String = "",
@@ -224,6 +236,29 @@ data class FreeOperationEntity(
     val serverDraftId: String? = null,
     val lastError: String? = null,
 )
+
+@Entity(tableName = "terminal_sync_state")
+data class TerminalSyncState(
+    @PrimaryKey val id: Int = 1,
+    val contextId: String,
+    val scope: String = "",
+    val acknowledgedBatchId: String = "",
+    val pendingBatchId: String = "",
+    val warehouseId: String = "",
+    val accessJson: String? = null,
+    val ready: Boolean = false,
+    val snapshotPageCount: Int = 0,
+    val ownsLegacyQueue: Boolean = false,
+)
+
+internal val TerminalSyncState.cacheKey get() = "$contextId:$scope"
+
+@Entity(tableName = "terminal_snapshot_chunks", primaryKeys = ["pageNumber", "chunkNumber"])
+data class TerminalSnapshotChunk(val pageNumber: Int, val chunkNumber: Int, val payload: ByteArray)
+
+data class PendingLineQuantity(val lineId: String, val quantity: Double)
+
+data class TerminalOperationIssue(val id: String, val kind: String, val reason: String, val contextId: String)
 
 data class BarcodeLookupResult(
     val skuId: String,
@@ -239,6 +274,7 @@ data class BarcodeLookupResult(
 )
 
 data class DocumentLineWithProduct(
+    val terminalCacheKey: String = "",
     val lineId: String,
     val docId: String,
     val skuId: String,
@@ -271,10 +307,12 @@ internal fun receiptRemainder(planned: Double, actual: Double): Double =
 
 data class ReceiptReviewEntry(val label: String?, val quantity: Double?, val status: String)
 
+private const val CURRENT_TERMINAL = "COALESCE((SELECT contextId FROM terminal_sync_state WHERE id = 1), '')"
+
 private const val UNRESOLVED_RECEIPT = """
-    (EXISTS (SELECT 1 FROM scan_events_outbox e WHERE e.docId = documents.docId
+    (EXISTS (SELECT 1 FROM scan_events_outbox e WHERE e.docId = documents.docId AND e.terminalContext = $CURRENT_TERMINAL
              AND e.syncStatus NOT IN ('SYNCED', 'REVIEWED'))
-     OR EXISTS (SELECT 1 FROM pending_completions_outbox c WHERE c.docId = documents.docId
+     OR EXISTS (SELECT 1 FROM pending_completions_outbox c WHERE c.docId = documents.docId AND c.terminalContext = $CURRENT_TERMINAL
                 AND c.syncStatus NOT IN ('SYNCED', 'REVIEWED')))
 """
 
@@ -329,14 +367,86 @@ interface WarehouseDao {
         }
     }
 
+    @Query("SELECT warehouseId FROM documents WHERE docId = :docId")
+    suspend fun documentWarehouse(docId: String): String?
+
+    @Query("SELECT version FROM documents WHERE docId = :docId")
+    suspend fun documentVersion(docId: String): Long?
+
+    @Query("""
+        SELECT lineId, SUM(qtyDelta) AS quantity FROM scan_events_outbox
+        WHERE docId = :docId AND lineId IS NOT NULL AND syncStatus = 'PENDING'
+          AND terminalContext = $CURRENT_TERMINAL
+        GROUP BY lineId
+    """)
+    suspend fun pendingLineQuantities(docId: String): List<PendingLineQuantity>
+
+    @Transaction
+    suspend fun replaceTerminalDocumentAndLines(doc: DocumentEntity, lines: List<DocumentLineEntity>) {
+        if ((documentVersion(doc.docId) ?: Long.MIN_VALUE) > doc.version) return
+        val pending = pendingLineQuantities(doc.docId).associate { it.lineId to it.quantity }
+        val currentLines = if (pending.isEmpty()) lines else lines.map { line ->
+            val additional = pending[line.lineId] ?: return@map line
+            line.copy(actualQty = (line.actualQty + additional).coerceAtLeast(0.0))
+        }
+        val effectiveDoc = if (doc.status == "COMPLETED" && doc.docId.startsWith("plan-") &&
+            hasUnresolvedReceipt(doc.docId)) doc.copy(status = "RECEIPT_REVIEW") else doc
+        upsertDocuments(listOf(effectiveDoc))
+        deleteDocumentLines(doc.docId)
+        if (currentLines.isNotEmpty()) upsertDocumentLines(currentLines)
+    }
+
+    @Query("SELECT * FROM documents WHERE docId = :docId LIMIT 1")
+    suspend fun getDocument(docId: String): DocumentEntity?
+
+    @Query("UPDATE documents SET status = :status, activeOperatorsCsv = :operators WHERE docId = :docId")
+    suspend fun updateTerminalCommandDocument(docId: String, status: String, operators: String)
+
+    @Query("""
+        UPDATE document_lines SET actualQty = :actualQty, conflictState = :conflictState,
+            seriesSummary = :seriesSummary, shortageReported = :shortageReported,
+            recountRequired = :recountRequired, recountBy = :recountBy
+        WHERE docId = :docId AND lineId = :lineId
+    """)
+    suspend fun updateTerminalLineFacts(
+        docId: String, lineId: String, actualQty: Double, conflictState: String, seriesSummary: String,
+        shortageReported: Boolean, recountRequired: Boolean, recountBy: String?,
+    )
+
+    @Transaction
+    suspend fun mergeTerminalCommandResult(doc: DocumentEntity, lines: List<DocumentLineEntity>) {
+        val current = getDocument(doc.docId) ?: return
+        if (doc.terminalCacheKey != current.terminalCacheKey || doc.warehouseId != current.warehouseId) return
+        val status = when {
+            doc.status == "COMPLETED" && doc.docId.startsWith("plan-") && hasUnresolvedReceipt(doc.docId) ->
+                "RECEIPT_REVIEW"
+            doc.status != "COMPLETED" && current.status in setOf("ARCHIVED", "COMPLETED", "RECEIPT_REVIEW") -> current.status
+            else -> doc.status
+        }
+        updateTerminalCommandDocument(doc.docId, status, doc.activeOperatorsCsv)
+        val pending = pendingLineQuantities(doc.docId).associate { it.lineId to it.quantity }
+        for (line in lines) {
+            updateTerminalLineFacts(
+                doc.docId, line.lineId, (line.actualQty + (pending[line.lineId] ?: 0.0)).coerceAtLeast(0.0),
+                line.conflictState, line.seriesSummary, line.shortageReported, line.recountRequired, line.recountBy,
+            )
+        }
+    }
+
     @Query("SELECT cursorValue FROM sync_meta WHERE `key` = 'catalog_cursor' LIMIT 1")
     suspend fun getSyncCursor(): Long?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveSyncCursor(meta: SyncMetaEntity)
 
-    @Query("SELECT * FROM operators WHERE badgeSha256 = :badgeSha256 AND active = 1 LIMIT 1")
-    suspend fun findActiveOperatorByBadgeHash(badgeSha256: String): OperatorEntity?
+    @Query("""
+        SELECT * FROM operators WHERE badgeSha256 = :badgeSha256 AND active = 1
+          AND (connectionBase = :connectionBase OR (:allowLegacy AND connectionBase = ''))
+        LIMIT 1
+    """)
+    suspend fun findActiveOperatorByBadgeHash(
+        badgeSha256: String, connectionBase: String, allowLegacy: Boolean,
+    ): OperatorEntity?
 
     @Query(
         """
@@ -374,13 +484,13 @@ interface WarehouseDao {
     """)
     suspend fun archiveMissingReceipts(activeIds: List<String>)
 
-    @Query("SELECT EXISTS(SELECT 1 FROM scan_events_outbox WHERE docId = :docId AND syncStatus NOT IN ('SYNCED', 'REVIEWED'))")
+    @Query("SELECT EXISTS(SELECT 1 FROM scan_events_outbox WHERE docId = :docId AND terminalContext = $CURRENT_TERMINAL AND syncStatus NOT IN ('SYNCED', 'REVIEWED'))")
     suspend fun hasUnconfirmedScans(docId: String): Boolean
 
-    @Query("SELECT EXISTS(SELECT 1 FROM scan_events_outbox WHERE docId = :docId AND syncStatus = 'PENDING')")
+    @Query("SELECT EXISTS(SELECT 1 FROM scan_events_outbox WHERE docId = :docId AND terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING')")
     suspend fun hasPendingScans(docId: String): Boolean
 
-    @Query("UPDATE scan_events_outbox SET syncStatus = 'REVIEWED' WHERE docId = :docId AND syncStatus IN ('REJECTED','CONFLICT','DUPLICATE_CIS','QUARANTINED')")
+    @Query("UPDATE scan_events_outbox SET syncStatus = 'REVIEWED' WHERE docId = :docId AND terminalContext = $CURRENT_TERMINAL AND syncStatus IN ('REJECTED','CONFLICT','DUPLICATE_CIS','QUARANTINED')")
     suspend fun markRejectedScansReviewed(docId: String)
 
     @Query("SELECT EXISTS(SELECT 1 FROM documents WHERE docId = :docId AND $UNRESOLVED_RECEIPT)")
@@ -391,9 +501,9 @@ interface WarehouseDao {
                e.qtyDelta AS quantity, e.syncStatus AS status
         FROM scan_events_outbox e LEFT JOIN document_lines l ON l.lineId = e.lineId
         LEFT JOIN products p ON p.skuId = e.skuId
-        WHERE e.docId = :docId AND e.syncStatus NOT IN ('SYNCED', 'REVIEWED')
+        WHERE e.docId = :docId AND e.terminalContext = $CURRENT_TERMINAL AND e.syncStatus NOT IN ('SYNCED', 'REVIEWED')
         UNION ALL SELECT lastError, NULL, syncStatus FROM pending_completions_outbox
-        WHERE docId = :docId AND syncStatus NOT IN ('SYNCED', 'REVIEWED')
+        WHERE docId = :docId AND terminalContext = $CURRENT_TERMINAL AND syncStatus NOT IN ('SYNCED', 'REVIEWED')
     """)
     fun observeReceiptReview(docId: String): Flow<List<ReceiptReviewEntry>>
 
@@ -412,7 +522,7 @@ interface WarehouseDao {
         updateDocumentLocalStatus(docId, "ARCHIVED")
     }
 
-    @Query("UPDATE pending_completions_outbox SET syncStatus = 'REVIEWED' WHERE docId = :docId AND syncStatus IN ('FAILED','PENDING')")
+    @Query("UPDATE pending_completions_outbox SET syncStatus = 'REVIEWED' WHERE docId = :docId AND terminalContext = $CURRENT_TERMINAL AND syncStatus IN ('FAILED','PENDING')")
     suspend fun acknowledgeUnsentCompletion(docId: String)
 
     @Query("SELECT status FROM documents WHERE docId = :docId")
@@ -423,7 +533,7 @@ interface WarehouseDao {
 
     @Query(
         """
-        SELECT l.lineId, l.docId, l.skuId, l.characteristicId,
+        SELECT d.terminalCacheKey, l.lineId, l.docId, l.skuId, l.characteristicId,
                COALESCE(l.characteristicName, c.name) AS characteristicName,
                COALESCE(NULLIF(p.article, ''), l.articleFallback, l.skuId) AS article,
                COALESCE(NULLIF(p.name, ''), l.productNameFallback, l.skuId) AS productName,
@@ -435,6 +545,7 @@ interface WarehouseDao {
                l.shortageReported, l.plannedQtyHidden, l.recountRequired, l.recountBy,
                l.plannedQty, l.actualQty, l.conflictState
         FROM document_lines l
+        JOIN documents d ON d.docId = l.docId
         LEFT JOIN products p ON p.skuId = l.skuId
         LEFT JOIN product_characteristics c ON c.characteristicId = l.characteristicId
         WHERE l.docId = :docId
@@ -464,7 +575,7 @@ interface WarehouseDao {
 
     @Query(
         """
-        SELECT l.lineId, l.docId, l.skuId, l.characteristicId,
+        SELECT d.terminalCacheKey, l.lineId, l.docId, l.skuId, l.characteristicId,
                COALESCE(l.characteristicName, c.name) AS characteristicName,
                COALESCE(NULLIF(p.article, ''), l.articleFallback, l.skuId) AS article,
                COALESCE(NULLIF(p.name, ''), l.productNameFallback, l.skuId) AS productName,
@@ -476,6 +587,7 @@ interface WarehouseDao {
                l.shortageReported, l.plannedQtyHidden, l.recountRequired, l.recountBy,
                l.plannedQty, l.actualQty, l.conflictState
         FROM document_lines l
+        JOIN documents d ON d.docId = l.docId
         LEFT JOIN products p ON p.skuId = l.skuId
         LEFT JOIN product_characteristics c ON c.characteristicId = l.characteristicId
         WHERE l.docId = :docId
@@ -490,22 +602,22 @@ interface WarehouseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPendingCompletion(item: PendingCompletionEntity)
 
-    @Query("SELECT * FROM pending_completions_outbox WHERE syncStatus = 'PENDING' ORDER BY queuedAtEpochMs ASC")
+    @Query("SELECT * FROM pending_completions_outbox WHERE terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING' ORDER BY queuedAtEpochMs ASC")
     suspend fun getPendingCompletions(): List<PendingCompletionEntity>
 
-    @Query("SELECT * FROM pending_completions_outbox WHERE docId = :docId LIMIT 1")
+    @Query("SELECT * FROM pending_completions_outbox WHERE docId = :docId AND terminalContext = $CURRENT_TERMINAL LIMIT 1")
     suspend fun getPendingCompletionForDoc(docId: String): PendingCompletionEntity?
 
-    @Query("UPDATE pending_completions_outbox SET syncStatus = :status, lastError = :error WHERE docId = :docId")
+    @Query("UPDATE pending_completions_outbox SET syncStatus = :status, lastError = :error WHERE docId = :docId AND terminalContext = $CURRENT_TERMINAL")
     suspend fun updatePendingCompletionStatus(docId: String, status: String, error: String? = null)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFreeOperation(op: FreeOperationEntity)
 
-    @Query("SELECT * FROM free_operations_outbox WHERE operatorId = :operatorId ORDER BY createdAtEpochMs DESC LIMIT 50")
+    @Query("SELECT * FROM free_operations_outbox WHERE operatorId = :operatorId AND terminalContext = $CURRENT_TERMINAL ORDER BY createdAtEpochMs DESC LIMIT 50")
     fun observeFreeOperations(operatorId: String): Flow<List<FreeOperationEntity>>
 
-    @Query("SELECT * FROM free_operations_outbox WHERE operatorId = :operatorId AND syncStatus = 'PENDING' ORDER BY createdAtEpochMs ASC")
+    @Query("SELECT * FROM free_operations_outbox WHERE operatorId = :operatorId AND terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING' ORDER BY createdAtEpochMs ASC")
     suspend fun getPendingFreeOperations(operatorId: String): List<FreeOperationEntity>
 
     @Query("UPDATE free_operations_outbox SET syncStatus = :status, serverDraftId = :draftId, lastError = :error WHERE opId = :opId")
@@ -513,9 +625,9 @@ interface WarehouseDao {
 
     @Query(
         """
-        SELECT (SELECT COUNT(*) FROM scan_events_outbox WHERE syncStatus = 'PENDING')
-             + (SELECT COUNT(*) FROM pending_completions_outbox WHERE syncStatus = 'PENDING')
-             + (SELECT COUNT(*) FROM free_operations_outbox WHERE syncStatus = 'PENDING')
+        SELECT (SELECT COUNT(*) FROM scan_events_outbox WHERE terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING')
+             + (SELECT COUNT(*) FROM pending_completions_outbox WHERE terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING')
+             + (SELECT COUNT(*) FROM free_operations_outbox WHERE terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING')
         """
     )
     fun observePendingOutboxCount(): Flow<Int>
@@ -533,11 +645,11 @@ interface WarehouseDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertScanEvent(event: ScanEventEntity)
 
-    @Query("SELECT * FROM scan_events_outbox WHERE syncStatus = 'PENDING' ORDER BY scannedAtEpochMs ASC LIMIT :limit")
+    @Query("SELECT * FROM scan_events_outbox WHERE terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING' ORDER BY scannedAtEpochMs ASC LIMIT :limit")
     suspend fun getPendingEvents(limit: Int = 100): List<ScanEventEntity>
 
-    @Query("UPDATE scan_events_outbox SET syncStatus = :status WHERE eventId = :eventId")
-    suspend fun updateEventSyncStatus(eventId: String, status: String)
+    @Query("UPDATE scan_events_outbox SET syncStatus = :status, reviewReason = :reason WHERE eventId = :eventId")
+    suspend fun updateEventSyncStatus(eventId: String, status: String, reason: String? = null)
 
     @Query("""
         SELECT l.* FROM document_lines l JOIN documents d ON d.docId = l.docId
@@ -549,6 +661,7 @@ interface WarehouseDao {
 
     @Transaction
     suspend fun recordRemaining(event: ScanEventEntity): Double {
+        if (!canWriteTerminalDocument(event.terminalContext, event.docId)) return 0.0
         val line = receivableLine(event.docId, requireNotNull(event.lineId)) ?: return 0.0
         val remaining = receiptRemainder(line.plannedQty, line.actualQty)
         val quantity = remaining
@@ -563,6 +676,7 @@ interface WarehouseDao {
         event: ScanEventEntity,
         line: DocumentLineEntity,
     ): Boolean {
+        if (!canWriteTerminalDocument(event.terminalContext, event.docId)) return false
         if (event.docId.startsWith("plan-")) {
             val status = documentStatus(event.docId)
             if (status == null || status in setOf("ARCHIVED", "COMPLETED", "COMPLETED_OFFLINE", "RECEIPT_REVIEW")) return false
@@ -571,6 +685,118 @@ interface WarehouseDao {
         upsertDocumentLines(listOf(line))
         return true
     }
+    @Query("""
+        SELECT eventId AS id, 'SCAN' AS kind, COALESCE(reviewReason, syncStatus) AS reason, terminalContext AS contextId
+        FROM scan_events_outbox
+        WHERE terminalContext = $CURRENT_TERMINAL AND terminalContext != ''
+          AND syncStatus IN ('REJECTED','CONFLICT','DUPLICATE_CIS','QUARANTINED')
+        UNION ALL
+        SELECT docId AS id, 'COMPLETE' AS kind, COALESCE(lastError, 'FAILED') AS reason, terminalContext AS contextId
+        FROM pending_completions_outbox
+        WHERE terminalContext = $CURRENT_TERMINAL AND terminalContext != '' AND syncStatus = 'FAILED'
+        UNION ALL
+        SELECT c.docId AS id, 'LEGACY_COMPLETE' AS kind, 'LEGACY_OWNER_UNKNOWN' AS reason, t.contextId AS contextId
+        FROM pending_completions_outbox c JOIN terminal_sync_state t ON t.id = 1
+        WHERE c.terminalContext = '' AND c.legacyOperatorId IS NULL AND c.legacyReviewRead = 0
+          AND c.syncStatus = 'PENDING' AND t.ownsLegacyQueue = 1
+    """)
+    fun observeTerminalOperationIssues(): Flow<List<TerminalOperationIssue>>
+
+    @Query("""
+        UPDATE scan_events_outbox SET syncStatus = 'REVIEWED'
+        WHERE eventId = :id AND terminalContext = :contextId AND terminalContext = $CURRENT_TERMINAL
+          AND syncStatus IN ('REJECTED','CONFLICT','DUPLICATE_CIS','QUARANTINED')
+    """)
+    suspend fun reviewTerminalScan(id: String, contextId: String)
+
+    @Query("""
+        UPDATE pending_completions_outbox SET syncStatus = 'REVIEWED'
+        WHERE docId = :id AND terminalContext = :contextId AND terminalContext = $CURRENT_TERMINAL AND syncStatus = 'FAILED'
+    """)
+    suspend fun reviewTerminalCompletion(id: String, contextId: String)
+
+    @Query("""
+        UPDATE pending_completions_outbox SET legacyReviewRead = 1
+        WHERE docId = :id AND terminalContext = '' AND legacyOperatorId IS NULL
+          AND EXISTS (SELECT 1 FROM terminal_sync_state WHERE id = 1 AND contextId = :contextId
+                      AND ownsLegacyQueue = 1 AND ready = 1)
+    """)
+    suspend fun reviewUnassignedLegacyCompletion(id: String, contextId: String)
+
+    @Query("SELECT * FROM terminal_sync_state WHERE id = 1")
+    suspend fun getTerminalSyncState(): TerminalSyncState?
+
+    @Query("SELECT * FROM terminal_sync_state WHERE id = 1")
+    fun observeTerminalSyncState(): Flow<TerminalSyncState?>
+
+    @Upsert
+    suspend fun saveTerminalSyncState(state: TerminalSyncState)
+
+    @Query("DELETE FROM terminal_sync_state")
+    suspend fun clearTerminalSyncState()
+
+    @Query("DELETE FROM terminal_snapshot_chunks")
+    suspend fun clearTerminalSnapshot()
+
+    @Insert
+    suspend fun saveTerminalSnapshotChunks(chunks: List<TerminalSnapshotChunk>)
+
+    @Query("SELECT payload FROM terminal_snapshot_chunks WHERE pageNumber = :pageNumber ORDER BY chunkNumber")
+    suspend fun readTerminalSnapshotPage(pageNumber: Int): List<ByteArray>
+
+    @Query("DELETE FROM documents WHERE docId IN (:docIds)")
+    suspend fun removeTerminalDocuments(docIds: List<String>)
+
+    @Query("DELETE FROM documents")
+    suspend fun clearDocuments()
+
+    @Query("DELETE FROM products")
+    suspend fun clearProducts()
+
+    @Query("DELETE FROM sync_meta WHERE `key` = 'catalog_cursor'")
+    suspend fun clearLegacyCursor()
+
+    @Query("UPDATE scan_events_outbox SET terminalContext = :contextId WHERE terminalContext = '' AND operatorId = :operatorId")
+    suspend fun assignLegacyScans(contextId: String, operatorId: String)
+
+    @Query("""
+        UPDATE pending_completions_outbox SET terminalContext = :contextId
+        WHERE terminalContext = '' AND legacyOperatorId = :operatorId
+          AND NOT EXISTS (SELECT 1 FROM pending_completions_outbox c
+                          WHERE c.docId = pending_completions_outbox.docId AND c.terminalContext = :contextId)
+    """)
+    suspend fun assignLegacyCompletions(contextId: String, operatorId: String)
+
+    @Query("""
+        UPDATE free_operations_outbox SET terminalContext = :contextId, terminalWarehouseId = :warehouseId
+        WHERE terminalContext = '' AND operatorId = :operatorId
+    """)
+    suspend fun assignLegacyFreeOperations(contextId: String, operatorId: String, warehouseId: String)
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM documents d JOIN terminal_sync_state t ON t.id = 1
+                      WHERE d.docId = :docId AND t.contextId = :contextId AND t.ready = 1
+                        AND d.terminalCacheKey = (t.contextId || ':' || t.scope)
+                        AND d.status NOT IN ('ARCHIVED', 'COMPLETED', 'COMPLETED_OFFLINE', 'RECEIPT_REVIEW'))
+    """)
+    suspend fun hasReadyTerminalDocument(contextId: String, docId: String): Boolean
+
+    suspend fun canWriteTerminalDocument(contextId: String, docId: String): Boolean =
+        if (contextId.isEmpty()) getTerminalSyncState() == null else hasReadyTerminalDocument(contextId, docId)
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM terminal_sync_state WHERE id = 1 AND contextId = :contextId AND ready = 1)
+    """)
+    suspend fun isReadyTerminalContext(contextId: String): Boolean
+
+    @Transaction
+    suspend fun savePendingFreeOperation(item: FreeOperationEntity): Boolean {
+        val allowed = if (item.terminalContext.isEmpty()) getTerminalSyncState() == null
+            else isReadyTerminalContext(item.terminalContext)
+        if (allowed) upsertFreeOperation(item)
+        return allowed
+    }
+
 }
 
 @Database(
@@ -586,8 +812,10 @@ interface WarehouseDao {
         ScanEventEntity::class,
         PendingCompletionEntity::class,
         FreeOperationEntity::class,
+        TerminalSyncState::class,
+        TerminalSnapshotChunk::class,
     ],
-    version = 11,
+    version = 13,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

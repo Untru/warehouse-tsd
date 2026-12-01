@@ -12,7 +12,9 @@ import com.warehouse.tsd.core.database.DocumentLineWithProduct
 import com.warehouse.tsd.core.database.FreeOperationEntity
 import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.core.database.ScanEventEntity
+import com.warehouse.tsd.core.database.TerminalOperationIssue
 import com.warehouse.tsd.core.database.WarehouseDao
+import com.warehouse.tsd.core.database.cacheKey
 import com.warehouse.tsd.core.diagnostics.RingLogger
 import com.warehouse.tsd.core.feedback.FeedbackType
 import com.warehouse.tsd.core.feedback.WarehouseFeedbackManager
@@ -22,6 +24,9 @@ import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.core.network.BffClientFactory
+import com.warehouse.tsd.core.network.OperatorAccessSnapshot
+import com.warehouse.tsd.core.network.TerminalRegistrationCode
+import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
 import com.warehouse.tsd.core.network.DiscrepancyDto
 import com.warehouse.tsd.core.network.FreeOperationItemDto
 import com.warehouse.tsd.core.network.PrintLabelRequestDto
@@ -151,6 +156,12 @@ data class ReceivingUiState(
     val activeSelection: ActiveItemSelection = ActiveItemSelection(),
     val otaState: OtaUiState = OtaUiState(),
     val freeOps: FreeOpsUiState = FreeOpsUiState(),
+    val warehouseId: String = "",
+    val workspaceAvailable: Boolean = false,
+    val terminalContextId: String? = null,
+    val terminalRegistrationCode: TerminalRegistrationCode? = null,
+    val terminalRegistrationMessage: String? = null,
+    val terminalOperationIssues: List<TerminalOperationIssue> = emptyList(),
 ) {
     val activeLine: DocumentLineWithProduct?
         get() = lines.firstOrNull { it.lineId == activeSelection.selectedLineId }
@@ -193,6 +204,28 @@ class ReceivingViewModel(
     private val otaState = MutableStateFlow(OtaUiState())
     private val freeOpsDraft = MutableStateFlow(FreeOpsUiState())
 
+    private data class WorkspaceAccess(
+        val session: OperatorSession?,
+        val visible: Boolean,
+        val warehouseId: String,
+        val contextId: String?,
+        val cacheKey: String = "",
+    )
+
+    private val workspace = combine(authRepo.session, mdmRepo.config, dao.observeTerminalSyncState()) { session, config, state ->
+        if (session == null || !syncManager.isCurrentEndpoint(config, session)) {
+            return@combine WorkspaceAccess(null, false, "", null)
+        }
+        val expected = syncManager.terminalContext(config, session)
+        if (expected == null && state == null) return@combine WorkspaceAccess(session, true, config.warehouseId, null)
+        if (expected == null || state?.contextId != expected || !state.ready) {
+            return@combine WorkspaceAccess(session, false, "", expected)
+        }
+        val rules = state.accessJson?.let { BffClientFactory.json.decodeFromString<OperatorAccessSnapshot>(it) }
+        val effective = if (rules == null) session else session.copy(role = rules.role, accessRules = rules.accessRules)
+        WorkspaceAccess(effective, true, state.warehouseId, expected, state.cacheKey)
+    }
+
     private val operatorFreeOperations = authRepo.session.flatMapLatest { session ->
         if (session == null) flowOf(emptyList()) else dao.observeFreeOperations(session.operatorId)
     }
@@ -202,9 +235,11 @@ class ReceivingViewModel(
     }
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
-        if (id == null) flowOf(null) else combine(dao.observeDocument(id), authRepo.session) { doc, session ->
-            if (doc != null && (session?.canAccessDocument(doc) != true || doc.status == "ARCHIVED" ||
-                    (doc.docId.startsWith("plan-") && doc.status in setOf("COMPLETED", "RECEIPT_REVIEW")))) {
+        if (id == null) flowOf(null) else combine(dao.observeDocument(id), workspace) { doc, access ->
+            if (doc == null || !access.visible || doc.terminalCacheKey != access.cacheKey ||
+                access.session?.canAccessDocument(doc) != true ||
+                (access.contextId != null && doc.warehouseId != access.warehouseId) || doc.status == "ARCHIVED" ||
+                (doc.docId.startsWith("plan-") && doc.status in setOf("COMPLETED", "RECEIPT_REVIEW"))) {
                 if (activeDocId.value == id) closeDocumentScreen()
                 null
             } else {
@@ -241,11 +276,15 @@ class ReceivingViewModel(
     }
 
     val uiState: StateFlow<ReceivingUiState> = combine(
-        combine(authRepo.session, dao.observeDocuments(), activeDocFlow, activeLinesFlow) { s, docs, cur, lines ->
+        combine(workspace, dao.observeDocuments(), activeDocFlow, activeLinesFlow) { s, docs, cur, lines ->
             Quad(s, docs, cur, lines)
         },
-        combine(dao.observePendingOutboxCount(), mdmRepo.config, lastScan, loginError) { outbox, cfg, scan, lErr ->
-            Quad(outbox, cfg, scan, lErr)
+        combine(dao.observePendingOutboxCount(), mdmRepo.config, lastScan, loginError,
+            combine(syncManager.registrationNotice, dao.observeTerminalOperationIssues()) { notice, failures ->
+                notice to failures
+            },
+        ) { outbox, cfg, scan, lErr, terminal ->
+            UiSource(outbox, cfg, scan, lErr, terminal.first, terminal.second)
         },
         combine(syncStatusText, isBusy, scannedBadge, activeContainerId) { syncTxt, busy, badge, container ->
             Quad(syncTxt, busy, badge, container)
@@ -257,17 +296,24 @@ class ReceivingViewModel(
             Quad(p4, sel, ota, free)
         },
     ) { a, b, c, d, p4SelOtaFree ->
-        val visibleDocs = a.first?.let { sess -> a.second.filter { sess.canAccessDocument(it) } } ?: emptyList()
-        val visibleDocument = a.third?.takeIf { a.first?.canAccessDocument(it) == true }
+        val access = a.first
+        val session = access.session?.takeIf { syncManager.isCurrentEndpoint(b.config, it) }
+        fun canShow(doc: DocumentEntity): Boolean = access.visible && doc.terminalCacheKey == access.cacheKey &&
+            session?.canAccessDocument(doc) == true &&
+            (access.contextId == null || doc.warehouseId == access.warehouseId)
+        val visibleDocs = a.second.filter(::canShow)
+        val visibleDocument = a.third?.takeIf(::canShow)
         ReceivingUiState(
-            session = a.first,
+            session = session,
             documents = visibleDocs,
             activeDocument = visibleDocument,
-            lines = if (visibleDocument == null) emptyList() else a.fourth.filter { it.docId == visibleDocument.docId },
-            pendingOutboxCount = b.first,
-            mdmConfig = b.second,
-            lastScan = b.third,
-            loginError = b.fourth,
+            lines = if (visibleDocument == null) emptyList() else a.fourth.filter {
+                it.docId == visibleDocument.docId && it.terminalCacheKey == access.cacheKey
+            },
+            pendingOutboxCount = if (access.visible) b.outbox else 0,
+            mdmConfig = b.config,
+            lastScan = b.scan.takeIf { access.visible },
+            loginError = b.loginError,
             syncStatusText = c.first,
             isBusy = c.second,
             scannedBadge = c.third,
@@ -279,7 +325,14 @@ class ReceivingViewModel(
             phase4Overlay = p4SelOtaFree.first,
             activeSelection = p4SelOtaFree.second,
             otaState = p4SelOtaFree.third,
-            freeOps = p4SelOtaFree.fourth,
+            freeOps = if (access.visible) p4SelOtaFree.fourth else FreeOpsUiState(),
+            warehouseId = access.warehouseId,
+            workspaceAvailable = access.visible && session != null,
+            terminalContextId = access.contextId,
+            terminalRegistrationCode = syncManager.registrationCode(b.config),
+            terminalRegistrationMessage = b.registration?.takeIf { it.contextId == access.contextId }?.message,
+            terminalOperationIssues = if (access.visible) b.failures.filter { it.contextId == access.contextId }
+                else emptyList(),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -293,6 +346,28 @@ class ReceivingViewModel(
     private val lastActivityEpochMs = MutableStateFlow(System.currentTimeMillis())
 
     init {
+        viewModelScope.launch {
+            combine(authRepo.session, mdmRepo.config) { session, cfg -> session to cfg }.collect { (session, cfg) ->
+                if (session != null && !syncManager.isCurrentEndpoint(cfg, session)) {
+                    logoutWithNotice("Адрес сервера изменился. Войдите ещё раз.")
+                }
+            }
+        }
+        viewModelScope.launch {
+            var previousCache: String? = null
+            workspace.map { it.cacheKey to it.visible }.distinctUntilChanged().collect { (cache, visible) ->
+                val hasNewCache = previousCache != null && previousCache != cache
+                previousCache = cache
+                if (!visible || hasNewCache) {
+                    closeDocumentScreen()
+                    freeOpsDraft.value = FreeOpsUiState()
+                    activeToolModal.value = null
+                    toolResultText.value = null
+                    phase4Overlay.value = Phase4UiOverlay()
+                    completionWarning.value = null
+                }
+            }
+        }
         viewModelScope.launch {
             scanRouter.events.collect { event ->
                 recordUserActivity()
@@ -320,7 +395,7 @@ class ReceivingViewModel(
         // Живое обновление совместной приёмки по SSE (только в режиме BFF; в прямом режиме 1С с Basic Auth используется периодический delta-опрос)
         viewModelScope.launch {
             combine(authRepo.session, mdmRepo.config, ConnectionSimulation.offline) { session, cfg, offline ->
-                cfg.apiBaseUrl.takeIf { !offline && cfg.httpBasicUser.isBlank() && !session?.accessToken.isNullOrBlank() }
+                cfg.apiBaseUrl.takeIf { !offline && !cfg.isDirectTerminalEndpoint() && !session?.accessToken.isNullOrBlank() }
             }.distinctUntilChanged().flatMapLatest { url ->
                 if (url == null) flowOf() else sseStream.observeEvents { url }
             }.collect { eventName ->
@@ -331,6 +406,11 @@ class ReceivingViewModel(
                     syncManager.syncAll()
                 }
             }
+        }
+
+        // Restore or begin the delivery session immediately after updating the application.
+        if (mdmRepo.config.value.isDirectTerminalEndpoint() && !authRepo.session.value?.accessToken.isNullOrBlank()) {
+            syncNow()
         }
 
         // Тихая проверка OTA-обновления APK при запуске приложения
@@ -710,7 +790,8 @@ class ReceivingViewModel(
     // --- Свободные оффлайн-операции (Списание, Оприходование, Пересорт, Пересчёт участка) ---
 
     fun openFreeOps() {
-        if (authRepo.session.value?.canAccessFreeOps(mdmRepo.config.value.warehouseId) != true) return
+        val state = uiState.value
+        if (!state.workspaceAvailable || state.session?.canAccessFreeOps(state.warehouseId) != true) return
         freeOpsDraft.value = freeOpsDraft.value.copy(isOpen = true, statusMessage = null)
     }
 
@@ -813,8 +894,9 @@ class ReceivingViewModel(
 
     fun saveFreeOperationOffline() {
         val cur = freeOpsDraft.value
-        val session = authRepo.session.value ?: return
-        if (!session.canAccessFreeOps(mdmRepo.config.value.warehouseId)) return
+        val state = uiState.value
+        val session = state.session ?: return
+        if (!state.workspaceAvailable || !session.canAccessFreeOps(state.warehouseId)) return
         if (cur.draftItems.isEmpty()) {
             feedback.play(FeedbackType.SCAN_ERROR)
             freeOpsDraft.value = cur.copy(statusMessage = "Добавьте хотя бы одну позицию сканом или поиском")
@@ -826,8 +908,10 @@ class ReceivingViewModel(
                 ListSerializer(FreeOperationItemDto.serializer()),
                 cur.draftItems,
             )
-            dao.upsertFreeOperation(
+            val accepted = dao.savePendingFreeOperation(
                 FreeOperationEntity(
+                    terminalContext = state.terminalContextId.orEmpty(),
+                    terminalWarehouseId = state.warehouseId.takeIf { state.terminalContextId != null }.orEmpty(),
                     opId = opId,
                     opType = cur.opType,
                     sectionCode = cur.sectionCode.trim(),
@@ -840,6 +924,7 @@ class ReceivingViewModel(
                     syncStatus = "PENDING",
                 )
             )
+            if (!accepted) return@launch
             feedback.play(FeedbackType.DOC_COMPLETED)
             RingLogger.log("FREE-OPS", "Saved offline ${cur.opType} ($opId, ${cur.draftItems.size} items)")
             freeOpsDraft.value = cur.copy(
@@ -883,6 +968,21 @@ class ReceivingViewModel(
                 }
             }
             isBusy.value = false
+        }
+    }
+
+    fun reviewTerminalOperation(issue: TerminalOperationIssue) {
+        val session = authRepo.session.value ?: return
+        val config = mdmRepo.config.value
+        if (!syncManager.isCurrentEndpoint(config, session) ||
+            syncManager.terminalContext(config, session) != issue.contextId) return
+        viewModelScope.launch {
+            if (!dao.isReadyTerminalContext(issue.contextId)) return@launch
+            when (issue.kind) {
+                "SCAN" -> dao.reviewTerminalScan(issue.id, issue.contextId)
+                "COMPLETE" -> dao.reviewTerminalCompletion(issue.id, issue.contextId)
+                "LEGACY_COMPLETE" -> dao.reviewUnassignedLegacyCompletion(issue.id, issue.contextId)
+            }
         }
     }
 
@@ -959,6 +1059,8 @@ class ReceivingViewModel(
                 if (activeDocId.value != doc.docId || selectedLineId.value != line.lineId ||
                     authRepo.session.value?.operatorId != session.operatorId) return@withReceivingSeries
                 val event = ScanEventEntity(
+                    terminalContext = state.terminalContextId.orEmpty(),
+                    warehouseId = doc.warehouseId.takeIf { state.terminalContextId != null },
                     lineId = line.lineId, eventId = UUID.randomUUID().toString(), docId = doc.docId,
                     operatorId = session.operatorId, deviceId = deviceId, skuId = line.skuId,
                     characteristicId = line.characteristicId, rawBarcode = line.article.ifBlank { line.skuId },
@@ -1163,8 +1265,9 @@ class ReceivingViewModel(
         docId: String, lineId: String?, event: ScanEvent, parsed: ParsedBarcode, lookup: BarcodeLookupResult, explicitQty: Double?,
         batchOverride: String?, expiryOverride: String?,
     ): Boolean {
-        val session = authRepo.session.value ?: return false
-        val activeDoc = uiState.value.activeDocument
+        val state = uiState.value
+        val session = state.session ?: return false
+        val activeDoc = state.activeDocument?.takeIf { it.docId == docId } ?: return false
 
         val activePkg = if (uiState.value.activeLine?.skuId == lookup.skuId) uiState.value.activePackage else null
         val effPkgId = if (lookup.multiplier > 1.0) lookup.packageId else (activePkg?.packageId ?: lookup.packageId)
@@ -1217,6 +1320,8 @@ class ReceivingViewModel(
             activeContainerId.value.trim().takeIf { it.isNotEmpty() }
         } else null
         val outboxEvent = ScanEventEntity(
+            terminalContext = state.terminalContextId.orEmpty(),
+            warehouseId = activeDoc.warehouseId.takeIf { state.terminalContextId != null },
             lineId = existingLine?.lineId,
             eventId = UUID.randomUUID().toString(),
             docId = docId,
@@ -1238,7 +1343,10 @@ class ReceivingViewModel(
             syncStatus = "PENDING",
         )
 
-        if (!dao.recordOfflineScan(outboxEvent, updatedLine)) {
+        val activeSession = authRepo.session.value
+        if (activeSession?.operatorId != session.operatorId ||
+            !syncManager.isCurrentEndpoint(mdmRepo.config.value, session) ||
+            !dao.recordOfflineScan(outboxEvent, updatedLine)) {
             if (activeDocId.value == docId) closeDocumentScreen()
             feedback.play(FeedbackType.SCAN_ERROR)
             return false
@@ -1271,5 +1379,14 @@ class ReceivingViewModel(
         }
     }
 }
+
+private data class UiSource(
+    val outbox: Int,
+    val config: MdmConfig,
+    val scan: LastScanBanner?,
+    val loginError: String?,
+    val registration: SyncManager.RegistrationNotice?,
+    val failures: List<TerminalOperationIssue>,
+)
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

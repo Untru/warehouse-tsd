@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 SOURCE = Path(__file__).resolve().parent / "src"
 ADOPTED_NAMES = {
+    "GoodsToReceive": "ТоварыКПоступлению",
     "Companies": "Организации",
     "GoodsIssueNote": "РасходныйОрдерНаТовары",
     "GoodsReceiptNote": "ПриходныйОрдерНаТовары",
@@ -25,6 +26,15 @@ ADOPTED_NAMES = {
     "Warehouses": "Склады",
 }
 RU_BSL_NAMES = ADOPTED_NAMES | {
+    "GoodsIssueNoteStatuses": "СтатусыРасходныхОрдеров",
+    "InventoryRecountStatuses": "СтатусыПересчетовТоваров",
+    "ForPicking": "КОтбору",
+    "DuringChecking": "ВПроцессеПроверки",
+    "ForChecking": "КПроверке",
+    "Verified": "Проверен",
+    "ToShip": "КОтгрузке",
+    "InProgress": "ВРаботе",
+    "EnteringResults": "ВнесениеРезультатов",
     "AcceptsBalance": "ПринимаетсяОстаток",
     "BusinessOperation": "ХозяйственнаяОперация",
     "DateOfReceipt": "ДатаПоступления",

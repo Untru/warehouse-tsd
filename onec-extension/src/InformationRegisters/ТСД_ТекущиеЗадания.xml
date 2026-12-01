@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
+	<InformationRegister uuid="274c211f-315f-411a-8fea-99213ea2351b">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_ТекущиеЗадания" category="Record">
+				<xr:TypeId>e675e834-549b-483d-8102-073b1461d8a5</xr:TypeId>
+				<xr:ValueId>a3f71a2b-c4e6-4285-86c1-9195b1e9e915</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_ТекущиеЗадания" category="Manager">
+				<xr:TypeId>b2dce941-88b3-410c-8add-d7a51691ad8e</xr:TypeId>
+				<xr:ValueId>9bea0dd2-6930-4bd8-8a0b-cf5a08fcd07d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_ТекущиеЗадания" category="Selection">
+				<xr:TypeId>8cead8f3-99fe-4caf-8de7-9112f74cb2fb</xr:TypeId>
+				<xr:ValueId>4547e8f7-ea25-41c3-83f8-35baaa445eab</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_ТекущиеЗадания" category="List">
+				<xr:TypeId>73ca7807-1282-4a41-87da-3a5f20462aee</xr:TypeId>
+				<xr:ValueId>7708bf67-0916-4be0-81cb-f1b197b58328</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_ТекущиеЗадания" category="RecordSet">
+				<xr:TypeId>f57d207e-f95d-47f3-8af4-2bf958c2d897</xr:TypeId>
+				<xr:ValueId>3da6d8db-33a8-44c4-802c-94e85a953932</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_ТекущиеЗадания" category="RecordKey">
+				<xr:TypeId>a6c4cfb9-c247-4822-86dc-be1d8779e3c4</xr:TypeId>
+				<xr:ValueId>ca274b28-cc43-4755-8bfd-395a0c7dcaea</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_ТекущиеЗадания" category="RecordManager">
+				<xr:TypeId>94c93c87-83d7-430e-863f-4bbe500b8b97</xr:TypeId>
+				<xr:ValueId>149a8800-12e5-440a-864d-f6ade8ab0b30</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<Name>ТСД_ТекущиеЗадания</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Текущие задания по складам</v8:content></v8:item>
+			</Synonym>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="4ea28695-a068-4a29-8a66-912586523941">
+				<Properties>
+					<Name>Склад</Name>
+					<Type><v8:Type>cfg:CatalogRef.Warehouses</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Dimension uuid="17c7b48e-8794-47cd-83b3-c7c43d36298f">
+				<Properties>
+					<Name>КлючИсточника</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>175</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+					<Indexing>Index</Indexing>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Dimension uuid="94d1457c-30a6-437a-8476-9c15577c1364">
+				<Properties>
+					<Name>ИдЗадания</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>85</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="d0d68e90-a2f5-4a3c-838f-ab4c4f9a0743">
+				<Properties>
+					<Name>Версия</Name>
+					<Type><v8:Type>xs:decimal</v8:Type><v8:NumberQualifiers><v8:Digits>15</v8:Digits><v8:FractionDigits>0</v8:FractionDigits><v8:AllowedSign>Nonnegative</v8:AllowedSign></v8:NumberQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="157dff5c-e15b-4799-824f-01a482bc1c0e">
+				<Properties>
+					<Name>Отпечаток</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>64</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="0af28d81-1d79-4836-8f17-dca6b4194c13">
+				<Properties>
+					<Name>Карточка</Name>
+					<Type><v8:Type>v8:ValueStorage</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Resource uuid="6a3a6eb2-b643-4a0b-85d4-f81059419039">
+				<Properties>
+					<Name>Основание</Name>
+					<Type><v8:Type>v8:ValueStorage</v8:Type></Type>
+				</Properties>
+			</Resource>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>
