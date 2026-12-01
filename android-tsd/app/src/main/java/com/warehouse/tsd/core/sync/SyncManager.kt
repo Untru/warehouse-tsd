@@ -131,12 +131,14 @@ class SyncManager(
 
     suspend fun pushPendingOutbox(): Int {
         var totalSent = 0
-        val pending = dao.getPendingEvents(limit = 200)
-        if (pending.isNotEmpty()) {
+        while (true) {
+            val pending = dao.getPendingEvents(limit = 200)
+            if (pending.isEmpty()) break
             val payload = PushEventsRequestDto(
                 events = pending.map { e ->
                     ScanEventPayloadDto(
                         eventId = e.eventId,
+                        lineId = e.lineId,
                         docId = e.docId,
                         operatorId = e.operatorId,
                         deviceId = e.deviceId,
@@ -157,7 +159,10 @@ class SyncManager(
                 }
             )
             val res = api().pushEvents(payload)
+            var progressed = false
+            val requestedIds = pending.mapTo(mutableSetOf()) { it.eventId }
             for (ack in res.acks) {
+                if (ack.eventId !in requestedIds) continue
                 val mappedStatus = when (ack.status) {
                     "ACCEPTED", "DUPLICATE" -> {
                         totalSent++
@@ -167,15 +172,18 @@ class SyncManager(
                         totalSent++
                         "CONFLICT"
                     }
+                    "REJECTED" -> "REJECTED"
                     "DUPLICATE_CIS" -> "DUPLICATE_CIS"
                     "QUARANTINED_DOC_CLOSED" -> "QUARANTINED"
                     else -> "PENDING"
                 }
+                if (mappedStatus != "PENDING") progressed = true
                 dao.updateEventSyncStatus(ack.eventId, mappedStatus)
             }
             for (doc in res.updatedDocuments) {
                 saveDocumentDto(doc)
             }
+            if (!progressed) break
         }
 
         // Выгружаем оффлайн-завершения заданий (после отправки сканов!)
@@ -190,6 +198,7 @@ class SyncManager(
         if (pendingCompletions.isEmpty()) return 0
         var flushed = 0
         for (item in pendingCompletions) {
+            if (item.docId.startsWith("plan-") && dao.hasUnconfirmedScans(item.docId)) continue
             try {
                 val res = api().completeDocument(
                     docId = item.docId,
@@ -350,15 +359,23 @@ class SyncManager(
         for (doc in delta.documents) {
             saveDocumentDto(doc)
         }
+        if (delta.receivingPlanSnapshot) {
+            dao.archiveMissingReceipts(delta.documents.filter { it.docType == "RECEIVING" }.map { it.docId })
+        }
         dao.saveSyncCursor(SyncMetaEntity(cursorValue = delta.cursor))
         return delta.documents.size
     }
 
-    suspend fun joinDocument(docId: String) {
-        runCatching {
+    suspend fun joinDocument(docId: String): Boolean {
+        return try {
             val doc = api().joinDocument(docId)
             saveDocumentDto(doc)
             prefetchDocumentImages(doc.lines.map { it.skuId }.distinct())
+            true
+        } catch (e: HttpException) {
+            e.code() !in setOf(401, 403, 404, 409)
+        } catch (_: java.io.IOException) {
+            true
         }
     }
 
@@ -496,6 +513,14 @@ class SyncManager(
         if (hasOnlineToken) {
             try {
                 pushPendingOutbox()
+                if (docId.startsWith("plan-") && dao.hasUnconfirmedScans(docId)) {
+                    if (dao.hasPendingScans(docId)) {
+                        return CompleteResult.Error("Ожидается подтверждение сканов. Повторите синхронизацию.")
+                    }
+                    saveDocumentDto(api().joinDocument(docId))
+                    dao.markRejectedScansReviewed(docId)
+                    return CompleteResult.Error("Часть сканов отклонена. Проверьте подтверждённое количество и завершите задание ещё раз.")
+                }
                 val res = api().completeDocument(
                     docId = docId,
                     request = CompleteDocumentRequestDto(

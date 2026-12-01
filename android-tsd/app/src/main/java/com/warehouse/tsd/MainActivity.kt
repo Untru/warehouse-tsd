@@ -2211,9 +2211,10 @@ private fun ReceivingScreen(
     }
 
     state.pendingSeriesPrompt?.let { prompt ->
-        val today = remember { LocalDate.now() }
-        var batch by remember(prompt) { mutableStateOf(prompt.parsed.batchNumber ?: "SER-${today.toString().replace("-", "")}") }
-        var expiry by remember(prompt) { mutableStateOf(prompt.parsed.expiryDateIso ?: today.plusMonths(12).toString()) }
+        val requiresBatch = prompt.lookup.seriesPolicy in setOf("REQUIRED_BATCH", "REQUIRED_BATCH_AND_EXPIRY")
+        val requiresExpiry = prompt.lookup.seriesPolicy in setOf("REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY")
+        var batch by remember(prompt) { mutableStateOf(prompt.parsed.batchNumber.orEmpty()) }
+        var expiry by remember(prompt) { mutableStateOf(prompt.parsed.expiryDateIso.orEmpty()) }
         AlertDialog(
             onDismissRequest = onCancelSeries,
             title = { Text(s.seriesNotSetTitle) },
@@ -2223,17 +2224,6 @@ private fun ReceivingScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(prompt.lookup.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    DarkOutlineButton(
-                        onClick = {
-                            batch = "SER-${today.toString().replace("-", "")}"
-                            expiry = today.plusMonths(12).toString()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp),
-                    ) {
-                        Text(s.generateNewSeries, fontSize = 12.sp)
-                    }
                     OutlinedTextField(
                         value = batch,
                         onValueChange = { batch = it },
@@ -2256,6 +2246,8 @@ private fun ReceivingScreen(
             },
             confirmButton = {
                 DarkPrimaryButton(
+                    enabled = (!requiresBatch || batch.isNotBlank()) &&
+                        (!requiresExpiry || runCatching { LocalDate.parse(expiry) }.isSuccess),
                     onClick = { onConfirmSeries(batch, expiry) },
                     modifier = Modifier.height(38.dp),
                 ) { Text(s.acceptAction) }

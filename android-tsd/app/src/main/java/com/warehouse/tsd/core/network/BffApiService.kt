@@ -153,6 +153,7 @@ data class WarehouseDocumentDto(
 
 @Serializable
 data class DeltaSyncResponseDto(
+    val receivingPlanSnapshot: Boolean = false,
     val cursor: Long,
     val hasMore: Boolean = false,
     val products: List<ProductDto> = emptyList(),
@@ -165,6 +166,7 @@ data class DeltaSyncResponseDto(
 
 @Serializable
 data class ScanEventPayloadDto(
+    val lineId: String? = null,
     val eventId: String,
     val docId: String,
     val operatorId: String,

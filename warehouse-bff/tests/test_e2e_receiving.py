@@ -330,6 +330,32 @@ class EndToEndReceivingTest(unittest.TestCase):
         self.assertGreater(delta["cursor"], cursor1)
         self.assertTrue(any(d["docId"] == doc_id and d["status"] == "COMPLETED" for d in delta["documents"]))
 
+    def test_receipt_scan_preserves_selected_plan_line_and_lot(self) -> None:
+        _, login = self._json("POST", "/api/v1/auth/badge-login",
+                              {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})
+        status, doc = self._json("POST", "/api/v1/admin/documents/import", {
+            "docNumber": "PLAN-TEST", "docType": "RECEIVING",
+            "lines": [{"lineId": key, "skuId": "SKU-001", "plannedQty": 3, "plannedBatchNumber": "BATCH-" + key}
+                      for key in ("A", "B")],
+        })
+        self.assertEqual(status, 201)
+        event = {"eventId": str(uuid.uuid4()), "docId": doc["docId"], "skuId": "SKU-001",
+                 "qtyDelta": 1, "rawBarcode": "4607001234567"}
+        def push(payload: dict) -> dict:
+            status, body = self._json("POST", "/api/v1/sync/events", {"events": [payload]},
+                                      token=login["accessToken"])
+            self.assertEqual(status, 200)
+            return body
+        self.assertEqual(push(event)["acks"][0]["status"], "REJECTED")
+        event["lineId"] = "B"
+        confirmed = push(event)
+        self.assertEqual(confirmed["acks"][0]["status"], "ACCEPTED")
+        self.assertEqual(push(event)["acks"][0]["status"], "DUPLICATE")
+        first, second = confirmed["updatedDocuments"][0]["lines"]
+        self.assertEqual((first["actualQty"], first["seriesBreakdown"]), (0, []))
+        self.assertEqual((second["lineId"], second["actualQty"]), ("B", 1))
+        self.assertEqual(second["seriesBreakdown"][0]["batchNumber"], "BATCH-B")
+
     def test_05_characteristics_packages_series_duplicate_cis_pallets_and_stale_guard(self) -> None:
         _, auth1 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00001", "pin": "1234", "deviceId": "TSD-01"})
         _, auth2 = self._json("POST", "/api/v1/auth/badge-login", {"badgeCode": "EMP-00002", "pin": "1234", "deviceId": "TSD-02"})

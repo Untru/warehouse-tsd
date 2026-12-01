@@ -173,6 +173,7 @@ data class SyncMetaEntity(
     indices = [Index("syncStatus"), Index("docId")]
 )
 data class ScanEventEntity(
+    val lineId: String? = null,
     @PrimaryKey val eventId: String,
     val docId: String,
     val operatorId: String,
@@ -332,8 +333,26 @@ interface WarehouseDao {
     )
     suspend fun findByArticleOrSku(code: String): BarcodeLookupResult?
 
-    @Query("SELECT * FROM documents ORDER BY docNumber DESC")
+    @Query("SELECT * FROM documents WHERE status != 'ARCHIVED' ORDER BY docNumber DESC")
     fun observeDocuments(): Flow<List<DocumentEntity>>
+
+    @Query("""
+        UPDATE documents SET status = 'ARCHIVED'
+        WHERE docType = 'RECEIVING' AND status NOT IN ('ARCHIVED', 'COMPLETED')
+          AND docId NOT IN (:activeIds)
+          AND NOT EXISTS (SELECT 1 FROM scan_events_outbox e WHERE e.docId = documents.docId AND e.syncStatus NOT IN ('SYNCED', 'REVIEWED'))
+          AND NOT EXISTS (SELECT 1 FROM pending_completions_outbox c WHERE c.docId = documents.docId AND c.syncStatus != 'SYNCED')
+    """)
+    suspend fun archiveMissingReceipts(activeIds: List<String>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM scan_events_outbox WHERE docId = :docId AND syncStatus NOT IN ('SYNCED', 'REVIEWED'))")
+    suspend fun hasUnconfirmedScans(docId: String): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM scan_events_outbox WHERE docId = :docId AND syncStatus = 'PENDING')")
+    suspend fun hasPendingScans(docId: String): Boolean
+
+    @Query("UPDATE scan_events_outbox SET syncStatus = 'REVIEWED' WHERE docId = :docId AND syncStatus IN ('REJECTED','CONFLICT','DUPLICATE_CIS','QUARANTINED')")
+    suspend fun markRejectedScansReviewed(docId: String)
 
     @Query("SELECT * FROM documents WHERE docId = :docId LIMIT 1")
     fun observeDocument(docId: String): Flow<DocumentEntity?>
@@ -442,10 +461,10 @@ interface WarehouseDao {
         SELECT * FROM document_lines
         WHERE docId = :docId AND skuId = :skuId
           AND COALESCE(characteristicId, '') = COALESCE(:characteristicId, '')
-        LIMIT 1
+        ORDER BY routeOrder, lineId
         """
     )
-    suspend fun findDocumentLine(docId: String, skuId: String, characteristicId: String? = null): DocumentLineEntity?
+    suspend fun findDocumentLines(docId: String, skuId: String, characteristicId: String? = null): List<DocumentLineEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertScanEvent(event: ScanEventEntity)
@@ -480,7 +499,7 @@ interface WarehouseDao {
         PendingCompletionEntity::class,
         FreeOperationEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

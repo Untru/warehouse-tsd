@@ -867,7 +867,10 @@ class ReceivingViewModel(
         activeSeriesOverride.value = null
         lastScan.value = null
         viewModelScope.launch {
-            syncManager.joinDocument(docId)
+            if (!syncManager.joinDocument(docId) && activeDocId.value == docId) {
+                closeDocumentScreen()
+                syncStatusText.value = "Задание недоступно. Обновите список."
+            }
         }
     }
 
@@ -1022,7 +1025,18 @@ class ReceivingViewModel(
         RingLogger.log("SCAN-MATCH", "raw='${event.rawData}' -> sku=${lookup.skuId} (${lookup.name}) x${lookup.multiplier}")
 
         val docId = activeDocId.value ?: return
-        val existingLine = dao.findDocumentLine(docId, lookup.skuId, lookup.characteristicId)
+        val candidates = dao.findDocumentLines(docId, lookup.skuId, lookup.characteristicId)
+        val matching = candidates.filter {
+            (parsed.batchNumber == null || it.plannedBatchNumber == null || it.plannedBatchNumber == parsed.batchNumber) &&
+                (parsed.expiryDateIso == null || it.plannedExpiryDate == null || it.plannedExpiryDate == parsed.expiryDateIso)
+        }
+        val existingLine = matching.singleOrNull() ?: matching.find { it.lineId == selectedLineId.value }
+        if (candidates.isNotEmpty() && existingLine == null) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source,
+                "Выберите строку плана с нужными назначением и серией", true)
+            return
+        }
         // Переключаем Hero-карточку на отсканированную позицию!
         if (existingLine != null && selectedLineId.value != existingLine.lineId) {
             selectedLineId.value = existingLine.lineId
@@ -1044,7 +1058,8 @@ class ReceivingViewModel(
         val needsBoth = delta > 0 && lookup.seriesPolicy == "REQUIRED_BATCH_AND_EXPIRY" &&
             (effBatch.isNullOrBlank() || effExpiry.isNullOrBlank())
 
-        if (needsExpiry || needsBoth) {
+        val needsBatch = delta > 0 && lookup.seriesPolicy == "REQUIRED_BATCH" && effBatch.isNullOrBlank()
+        if (needsExpiry || needsBatch || needsBoth) {
             feedback.play(FeedbackType.OVER_RECEIPT_WARNING)
             pendingSeriesPrompt.value = SeriesPrompt(event, parsed, lookup, delta)
             return
@@ -1069,7 +1084,20 @@ class ReceivingViewModel(
         val effPkgId = if (lookup.multiplier > 1.0) lookup.packageId else (activePkg?.packageId ?: lookup.packageId)
         val effMult = if (lookup.multiplier > 1.0) lookup.multiplier else (activePkg?.multiplier ?: lookup.multiplier)
         val delta = explicitQty ?: effMult
-        val existingLine = dao.findDocumentLine(docId, lookup.skuId, lookup.characteristicId)
+        val candidates = dao.findDocumentLines(docId, lookup.skuId, lookup.characteristicId)
+        val existingLine = candidates.find { it.lineId == selectedLineId.value } ?: candidates.singleOrNull()
+        if (existingLine == null && (candidates.isNotEmpty() || activeDoc?.allowUnexpectedSku == false)) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, "Позиция не выбрана в плане", true)
+            return
+        }
+        if (docId.startsWith("plan-") && existingLine != null &&
+            ((existingLine.actualQty + delta < 0) ||
+            (activeDoc?.allowOverReceipt == false && existingLine.actualQty + delta > existingLine.plannedQty))) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, "Количество за пределами плана", true)
+            return
+        }
         val newActual = ((existingLine?.actualQty ?: 0.0) + delta).coerceAtLeast(0.0)
         val isBlindLine = existingLine?.plannedQtyHidden == true
         val planned = existingLine?.plannedQty ?: 0.0
@@ -1103,6 +1131,7 @@ class ReceivingViewModel(
             activeContainerId.value.trim().takeIf { it.isNotEmpty() }
         } else null
         val outboxEvent = ScanEventEntity(
+            lineId = existingLine?.lineId,
             eventId = UUID.randomUUID().toString(),
             docId = docId,
             operatorId = session.operatorId,

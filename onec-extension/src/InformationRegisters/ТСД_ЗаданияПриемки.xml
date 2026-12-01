@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
+	<InformationRegister uuid="02c04304-e348-4f08-bcae-5eda5dbab6a1">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_ЗаданияПриемки" category="Record">
+				<xr:TypeId>5c3d2ccc-945e-4d4b-92f5-e87b50be8c59</xr:TypeId>
+				<xr:ValueId>493d0545-b80d-43dd-a2fa-2acd763b6ec7</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_ЗаданияПриемки" category="Manager">
+				<xr:TypeId>4f9a7d24-427c-4f5e-a872-90cb063fb00b</xr:TypeId>
+				<xr:ValueId>a811a4d8-3c89-4e1f-8516-c06a5e4fc42d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_ЗаданияПриемки" category="Selection">
+				<xr:TypeId>4fb4e179-ec8d-44ac-8eed-19f9316c2abe</xr:TypeId>
+				<xr:ValueId>945bfb36-4cb8-46bb-ae7d-aa6b6b9788b5</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_ЗаданияПриемки" category="List">
+				<xr:TypeId>fd6ac989-e812-46b1-8334-4b24ee510444</xr:TypeId>
+				<xr:ValueId>7481065c-b9b6-4fda-9759-318d4431dddd</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_ЗаданияПриемки" category="RecordSet">
+				<xr:TypeId>09187bc4-fe2f-4cad-8129-57dda0d0559c</xr:TypeId>
+				<xr:ValueId>51a42a40-da62-44fa-9a3b-a0a81c68943b</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_ЗаданияПриемки" category="RecordKey">
+				<xr:TypeId>a113b762-6f09-4beb-b0c9-63e99c64cb64</xr:TypeId>
+				<xr:ValueId>53c6cf0d-cbc6-4b39-9082-4d1232f43e2e</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_ЗаданияПриемки" category="RecordManager">
+				<xr:TypeId>2cdccdba-698e-494d-9c59-7fc3f8ed8016</xr:TypeId>
+				<xr:ValueId>4dec9e92-51ac-472b-9b43-e2feb04cd89d</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<Name>ТСД_ЗаданияПриемки</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Задания приёмки</v8:content></v8:item>
+			</Synonym>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="3f4cd362-bad4-425b-a4b3-3a3485bb7f09">
+				<Properties>
+					<Name>КлючПлана</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>32</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Dimension uuid="c020b33f-0920-4363-8be7-2565f1e35964">
+				<Properties>
+					<Name>НомерПриемки</Name>
+					<Type><v8:Type>xs:decimal</v8:Type><v8:NumberQualifiers><v8:Digits>9</v8:Digits><v8:FractionDigits>0</v8:FractionDigits><v8:AllowedSign>Nonnegative</v8:AllowedSign></v8:NumberQualifiers></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="96fdcda6-08a5-4b58-abd7-8e00f3052ab7">
+				<Properties><Name>Данные</Name><Type><v8:Type>v8:ValueStorage</v8:Type></Type></Properties>
+			</Resource>
+			<Resource uuid="89c91132-3b72-40b0-886d-780028f7e259">
+				<Properties><Name>Ордер</Name><Type><v8:Type>cfg:DocumentRef.GoodsReceiptNote</v8:Type></Type></Properties>
+			</Resource>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>

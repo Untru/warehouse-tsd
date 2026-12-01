@@ -2,6 +2,8 @@ package com.warehouse.tsd
 
 import android.app.Application
 import android.content.Context
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Room
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -39,7 +41,11 @@ class WarehouseTsdApplication : Application(), SingletonImageLoader.Factory {
             applicationContext,
             WarehouseDatabase::class.java,
             "warehouse_tsd_v2.db",
-        ).fallbackToDestructiveMigration().build()
+        ).addMigrations(object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE scan_events_outbox ADD COLUMN lineId TEXT")
+            }
+        }).fallbackToDestructiveMigration().build()
 
         mdmConfigRepository = MdmConfigRepository(applicationContext)
         authRepository = AuthRepository(applicationContext, database.warehouseDao(), mdmConfigRepository)
