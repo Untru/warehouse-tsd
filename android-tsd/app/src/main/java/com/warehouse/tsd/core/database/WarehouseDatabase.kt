@@ -263,6 +263,18 @@ data class DocumentLineWithProduct(
     val conflictState: String,
 )
 
+data class ReceiptReviewEntry(val label: String?, val quantity: Double?, val status: String)
+
+private const val UNRESOLVED_RECEIPT = """
+    (EXISTS (SELECT 1 FROM scan_events_outbox e WHERE e.docId = documents.docId
+             AND e.syncStatus NOT IN ('SYNCED', 'REVIEWED'))
+     OR EXISTS (SELECT 1 FROM pending_completions_outbox c WHERE c.docId = documents.docId
+                AND c.syncStatus NOT IN ('SYNCED', 'REVIEWED')))
+"""
+
+private const val WORKING_DOCUMENT =
+    "status != 'ARCHIVED' AND (docId NOT LIKE 'plan-%' OR status != 'COMPLETED')"
+
 @Dao
 interface WarehouseDao {
 
@@ -294,6 +306,13 @@ interface WarehouseDao {
 
     @Transaction
     suspend fun replaceDocumentAndLines(doc: DocumentEntity, lines: List<DocumentLineEntity>) {
+        if (doc.docId.startsWith("plan-")) {
+            if (doc.status == "COMPLETED" && hasUnresolvedReceipt(doc.docId)) {
+                updateDocumentLocalStatus(doc.docId, "RECEIPT_REVIEW")
+                return
+            }
+            if (doc.status != "COMPLETED" && (documentStatus(doc.docId) == "COMPLETED" || hasPendingScans(doc.docId))) return
+        }
         upsertDocuments(listOf(doc))
         deleteDocumentLines(doc.docId)
         if (lines.isNotEmpty()) {
@@ -333,15 +352,16 @@ interface WarehouseDao {
     )
     suspend fun findByArticleOrSku(code: String): BarcodeLookupResult?
 
-    @Query("SELECT * FROM documents WHERE status != 'ARCHIVED' ORDER BY docNumber DESC")
+    @Query("SELECT * FROM documents WHERE $WORKING_DOCUMENT ORDER BY docNumber DESC")
     fun observeDocuments(): Flow<List<DocumentEntity>>
 
     @Query("""
-        UPDATE documents SET status = 'ARCHIVED'
-        WHERE docType = 'RECEIVING' AND status NOT IN ('ARCHIVED', 'COMPLETED')
-          AND docId NOT IN (:activeIds)
-          AND NOT EXISTS (SELECT 1 FROM scan_events_outbox e WHERE e.docId = documents.docId AND e.syncStatus NOT IN ('SYNCED', 'REVIEWED'))
-          AND NOT EXISTS (SELECT 1 FROM pending_completions_outbox c WHERE c.docId = documents.docId AND c.syncStatus != 'SYNCED')
+        UPDATE documents SET status = CASE
+            WHEN docId LIKE 'plan-%' AND $UNRESOLVED_RECEIPT THEN 'RECEIPT_REVIEW'
+            ELSE 'ARCHIVED' END
+        WHERE docType = 'RECEIVING' AND status != 'ARCHIVED' AND docId NOT IN (:activeIds)
+          AND (status != 'COMPLETED' OR (docId LIKE 'plan-%' AND $UNRESOLVED_RECEIPT))
+          AND (docId LIKE 'plan-%' OR NOT $UNRESOLVED_RECEIPT)
     """)
     suspend fun archiveMissingReceipts(activeIds: List<String>)
 
@@ -353,6 +373,41 @@ interface WarehouseDao {
 
     @Query("UPDATE scan_events_outbox SET syncStatus = 'REVIEWED' WHERE docId = :docId AND syncStatus IN ('REJECTED','CONFLICT','DUPLICATE_CIS','QUARANTINED')")
     suspend fun markRejectedScansReviewed(docId: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM documents WHERE docId = :docId AND $UNRESOLVED_RECEIPT)")
+    suspend fun hasUnresolvedReceipt(docId: String): Boolean
+
+    @Query("""
+        SELECT COALESCE(NULLIF(l.productNameFallback, ''), p.name, e.rawBarcode) AS label,
+               e.qtyDelta AS quantity, e.syncStatus AS status
+        FROM scan_events_outbox e LEFT JOIN document_lines l ON l.lineId = e.lineId
+        LEFT JOIN products p ON p.skuId = e.skuId
+        WHERE e.docId = :docId AND e.syncStatus NOT IN ('SYNCED', 'REVIEWED')
+        UNION ALL SELECT lastError, NULL, syncStatus FROM pending_completions_outbox
+        WHERE docId = :docId AND syncStatus NOT IN ('SYNCED', 'REVIEWED')
+    """)
+    fun observeReceiptReview(docId: String): Flow<List<ReceiptReviewEntry>>
+
+    @Transaction
+    suspend fun markAlreadyCompleted(docId: String) {
+        updatePendingCompletionStatus(docId, "SYNCED", null)
+        val needsReview = docId.startsWith("plan-") && hasUnresolvedReceipt(docId)
+        updateDocumentLocalStatus(docId, if (needsReview) "RECEIPT_REVIEW" else "COMPLETED")
+    }
+
+    @Transaction
+    suspend fun acknowledgeReceiptReview(docId: String) {
+        if (documentStatus(docId) != "RECEIPT_REVIEW" || hasPendingScans(docId)) return
+        markRejectedScansReviewed(docId)
+        acknowledgeUnsentCompletion(docId)
+        updateDocumentLocalStatus(docId, "ARCHIVED")
+    }
+
+    @Query("UPDATE pending_completions_outbox SET syncStatus = 'REVIEWED' WHERE docId = :docId AND syncStatus IN ('FAILED','PENDING')")
+    suspend fun acknowledgeUnsentCompletion(docId: String)
+
+    @Query("SELECT status FROM documents WHERE docId = :docId")
+    suspend fun documentStatus(docId: String): String?
 
     @Query("SELECT * FROM documents WHERE docId = :docId LIMIT 1")
     fun observeDocument(docId: String): Flow<DocumentEntity?>
@@ -479,9 +534,14 @@ interface WarehouseDao {
     suspend fun recordOfflineScan(
         event: ScanEventEntity,
         line: DocumentLineEntity,
-    ) {
+    ): Boolean {
+        if (event.docId.startsWith("plan-")) {
+            val status = documentStatus(event.docId)
+            if (status == null || status in setOf("ARCHIVED", "COMPLETED", "COMPLETED_OFFLINE", "RECEIPT_REVIEW")) return false
+        }
         insertScanEvent(event)
         upsertDocumentLines(listOf(line))
+        return true
     }
 }
 

@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -192,7 +193,15 @@ class ReceivingViewModel(
     }
 
     private val activeDocFlow = activeDocId.flatMapLatest { id ->
-        if (id == null) flowOf(null) else dao.observeDocument(id)
+        if (id == null) flowOf(null) else dao.observeDocument(id).map { doc ->
+            if (doc != null && (doc.status == "ARCHIVED" ||
+                    (doc.docId.startsWith("plan-") && doc.status in setOf("COMPLETED", "RECEIPT_REVIEW")))) {
+                if (activeDocId.value == id) closeDocumentScreen()
+                null
+            } else {
+                doc
+            }
+        }
     }
 
     private val activeLinesFlow = activeDocId.flatMapLatest { id ->
@@ -860,6 +869,12 @@ class ReceivingViewModel(
         }
     }
 
+    fun receiptReview(docId: String) = dao.observeReceiptReview(docId)
+
+    fun acknowledgeReceiptReview(docId: String) {
+        viewModelScope.launch { dao.acknowledgeReceiptReview(docId) }
+    }
+
     fun openDocument(docId: String) {
         activeDocId.value = docId
         selectedLineId.value = null
@@ -965,14 +980,20 @@ class ReceivingViewModel(
                 is CompleteResult.Completed -> {
                     completionWarning.value = null
                     feedback.play(FeedbackType.DOC_COMPLETED)
-                    lastScan.value = LastScanBanner(
-                        barcode = docId,
-                        productName = "Задание завершено",
-                        skuId = null,
-                        source = ScanSource.MANUAL_INPUT,
-                        statusText = "Подтверждено сервером: ${res.external1cRef}",
-                        isError = false,
-                    )
+                    if (docId.startsWith("plan-")) {
+                        if (activeDocId.value == docId) closeDocumentScreen()
+                        syncStatusText.value = "Приёмка завершена: ${res.external1cRef}"
+                        syncManager.syncAll()
+                    } else {
+                        lastScan.value = LastScanBanner(
+                            barcode = docId,
+                            productName = "Задание завершено",
+                            skuId = null,
+                            source = ScanSource.MANUAL_INPUT,
+                            statusText = "Подтверждено сервером: ${res.external1cRef}",
+                            isError = false,
+                        )
+                    }
                 }
                 is CompleteResult.QueuedOffline -> {
                     completionWarning.value = null
@@ -1152,7 +1173,11 @@ class ReceivingViewModel(
             syncStatus = "PENDING",
         )
 
-        dao.recordOfflineScan(outboxEvent, updatedLine)
+        if (!dao.recordOfflineScan(outboxEvent, updatedLine)) {
+            if (activeDocId.value == docId) closeDocumentScreen()
+            feedback.play(FeedbackType.SCAN_ERROR)
+            return
+        }
 
         val isWarning = conflict != "NONE"
         feedback.play(if (isWarning) FeedbackType.OVER_RECEIPT_WARNING else FeedbackType.SCAN_OK)

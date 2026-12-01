@@ -295,6 +295,36 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val simulatedOffline by ConnectionSimulation.offline.collectAsStateWithLifecycle()
+                    var reviewId by remember { mutableStateOf<String?>(null) }
+                    reviewId?.let { id ->
+                        val doc = state.documents.find { it.docId == id && it.status == "RECEIPT_REVIEW" }
+                        if (doc == null) {
+                            LaunchedEffect(id) { reviewId = null }
+                        } else {
+                            val entries by remember(id) { viewModel.receiptReview(id) }.collectAsStateWithLifecycle(emptyList())
+                            val strings = LocalStrings.current
+                            AlertDialog(
+                                onDismissRequest = { reviewId = null },
+                                title = { Text("${strings.reviewReceipt} · ${doc.docNumber}") },
+                                text = {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        Text(strings.reviewReceiptHint)
+                                        entries.forEach {
+                                            val label = it.label ?: strings.finishReceiving
+                                            Text(listOfNotNull(label, it.quantity?.let(::fmtQty), it.status).joinToString(" · "))
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        enabled = entries.isNotEmpty() && entries.none { it.quantity != null && it.status == "PENDING" },
+                                        onClick = { viewModel.acknowledgeReceiptReview(id) },
+                                    ) { Text(strings.reviewAcknowledged) }
+                                },
+                                dismissButton = { TextButton(onClick = { reviewId = null }) { Text(strings.close) } },
+                            )
+                        }
+                    }
                     ConnectionTestLayout(simulatedOffline, onToggle = {
                         val enableOffline = !ConnectionSimulation.offline.value
                         ConnectionSimulation.setOffline(applicationContext, enableOffline)
@@ -357,7 +387,10 @@ class MainActivity : ComponentActivity() {
                                 onRunLookup = viewModel::runLookup,
                                 onRunTransfer = viewModel::runTransfer,
                                 onInputFocusChanged = viewModel::setManualInputFocused,
-                                onSelectDoc = viewModel::openDocument,
+                                onSelectDoc = { id ->
+                                    if (state.documents.any { it.docId == id && it.status == "RECEIPT_REVIEW" }) reviewId = id
+                                    else viewModel.openDocument(id)
+                                },
                                 onLogout = viewModel::logout,
                             )
                             else -> ReceivingScreen(
@@ -1382,13 +1415,14 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val titlePrefix = when (doc.docType) {
+                val titlePrefix = if (doc.status == "RECEIPT_REVIEW") s.reviewReceipt else when (doc.docType) {
                     "SHIPPING" -> s.docTypeShipping
                     "INVENTORY" -> if (doc.blindCount) s.docTypeInventoryBlind else s.docTypeInventory
                     else -> s.docTypeReceiving
                 }
                 val statusLabel = when (doc.status) {
                     "COMPLETED_OFFLINE" -> s.statusCompletedOffline
+                    "RECEIPT_REVIEW" -> s.reviewReceipt
                     "COMPLETED" -> s.statusCompleted
                     "IN_PROGRESS" -> s.statusInProgress
                     else -> doc.status

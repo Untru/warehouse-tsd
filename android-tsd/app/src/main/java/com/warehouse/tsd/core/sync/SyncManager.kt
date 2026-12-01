@@ -49,6 +49,8 @@ import com.warehouse.tsd.core.network.SyncFreeOpsRequestDto
 import com.warehouse.tsd.core.network.TransferRequestDto
 import com.warehouse.tsd.core.network.TransferResponseDto
 import com.warehouse.tsd.core.network.WarehouseDocumentDto
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import retrofit2.HttpException
 import java.time.Instant
@@ -83,6 +85,9 @@ class SyncManager(
     private val mdmRepo: MdmConfigRepository,
     private val authRepo: AuthRepository,
 ) {
+    // A delayed join or delta must never overwrite a newer scan acknowledgement or receipt round.
+    private val documentExchange = Mutex()
+
     private fun api(): BffApiService {
         val cfg = mdmRepo.config.value
         return BffClientFactory.create(
@@ -108,12 +113,12 @@ class SyncManager(
         )
     }
 
-    suspend fun syncAll(): SyncSummary {
+    suspend fun syncAll(): SyncSummary = documentExchange.withLock {
         if (authRepo.session.value?.accessToken.isNullOrBlank()) {
             return SyncSummary(error = "Оффлайн-сессия: войдите онлайн для синхронизации")
         }
         return try {
-            val pushed = pushPendingOutbox()
+            val pushed = flushOutbox()
             val updatedDocs = pullCatalogAndDocs()
             SyncSummary(syncedEvents = pushed, updatedDocuments = updatedDocs)
         } catch (http: HttpException) {
@@ -129,7 +134,9 @@ class SyncManager(
         }
     }
 
-    suspend fun pushPendingOutbox(): Int {
+    suspend fun pushPendingOutbox(): Int = documentExchange.withLock { flushOutbox() }
+
+    private suspend fun flushOutbox(): Int {
         var totalSent = 0
         while (true) {
             val pending = dao.getPendingEvents(limit = 200)
@@ -198,7 +205,8 @@ class SyncManager(
         if (pendingCompletions.isEmpty()) return 0
         var flushed = 0
         for (item in pendingCompletions) {
-            if (item.docId.startsWith("plan-") && dao.hasUnconfirmedScans(item.docId)) continue
+            if (item.docId.startsWith("plan-") &&
+                (dao.hasUnconfirmedScans(item.docId) || dao.documentStatus(item.docId) == "RECEIPT_REVIEW")) continue
             try {
                 val res = api().completeDocument(
                     docId = item.docId,
@@ -216,8 +224,7 @@ class SyncManager(
                 val errBody = http.response()?.errorBody()?.string().orEmpty()
                 val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
                 if (http.code() == 409 && parsed?.code == "ALREADY_COMPLETED") {
-                    dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
-                    dao.updateDocumentLocalStatus(item.docId, "COMPLETED")
+                    dao.markAlreadyCompleted(item.docId)
                     flushed++
                 } else if (http.code() == 401) {
                     throw http
@@ -274,7 +281,7 @@ class SyncManager(
         return synced
     }
 
-    suspend fun pullCatalogAndDocs(): Int {
+    private suspend fun pullCatalogAndDocs(): Int {
         val cfg = mdmRepo.config.value
         val currentCursor = dao.getSyncCursor() ?: 0L
         val delta = if (currentCursor == 0L) {
@@ -366,7 +373,7 @@ class SyncManager(
         return delta.documents.size
     }
 
-    suspend fun joinDocument(docId: String): Boolean {
+    suspend fun joinDocument(docId: String): Boolean = documentExchange.withLock {
         return try {
             val doc = api().joinDocument(docId)
             saveDocumentDto(doc)
@@ -407,15 +414,17 @@ class SyncManager(
     }.getOrDefault(false)
 
     suspend fun reportLineShortage(docId: String, lineId: String): Boolean = runCatching {
-        val updated = api().reportShortage(docId, lineId, ReportShortageRequestDto())
-        saveDocumentDto(updated)
+        documentExchange.withLock {
+            saveDocumentDto(api().reportShortage(docId, lineId, ReportShortageRequestDto()))
+        }
         true
     }.getOrDefault(false)
 
     suspend fun submitLineRecount(docId: String, lineId: String, countedQty: Double): Result<WarehouseDocumentDto> =
         try {
-            val updated = api().submitLineRecount(docId, lineId, RecountRequestDto(countedQty))
-            saveDocumentDto(updated)
+            val updated = documentExchange.withLock {
+                api().submitLineRecount(docId, lineId, RecountRequestDto(countedQty)).also { saveDocumentDto(it) }
+            }
             Result.success(updated)
         } catch (http: HttpException) {
             val errBody = http.response()?.errorBody()?.string().orEmpty()
@@ -508,16 +517,20 @@ class SyncManager(
         docId: String,
         acceptDiscrepancies: Boolean,
         comment: String = "",
-    ): CompleteResult {
+    ): CompleteResult = documentExchange.withLock {
         val hasOnlineToken = !authRepo.session.value?.accessToken.isNullOrBlank()
         if (hasOnlineToken) {
             try {
-                pushPendingOutbox()
+                flushOutbox()
                 if (docId.startsWith("plan-") && dao.hasUnconfirmedScans(docId)) {
                     if (dao.hasPendingScans(docId)) {
                         return CompleteResult.Error("Ожидается подтверждение сканов. Повторите синхронизацию.")
                     }
-                    saveDocumentDto(api().joinDocument(docId))
+                    val current = api().joinDocument(docId)
+                    saveDocumentDto(current)
+                    if (current.status == "COMPLETED") {
+                        return CompleteResult.Error("Этап уже завершён. Проверьте неотправленные операции в списке заданий.")
+                    }
                     dao.markRejectedScansReviewed(docId)
                     return CompleteResult.Error("Часть сканов отклонена. Проверьте подтверждённое количество и завершите задание ещё раз.")
                 }
@@ -536,9 +549,12 @@ class SyncManager(
                 if (http.code() == 409) {
                     val errBody = http.response()?.errorBody()?.string().orEmpty()
                     val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
+                    if (docId.startsWith("plan-") && parsed?.code == "DOC_CLOSED") {
+                        dao.markAlreadyCompleted(docId)
+                        return CompleteResult.Error(parsed.message ?: "Этап уже завершён")
+                    }
                     if (parsed?.code == "ALREADY_COMPLETED") {
-                        dao.updatePendingCompletionStatus(docId, "SYNCED", null)
-                        dao.updateDocumentLocalStatus(docId, "COMPLETED")
+                        dao.markAlreadyCompleted(docId)
                         return CompleteResult.Completed("ALREADY_COMPLETED")
                     }
                     val discs = parsed?.details?.discrepancies.orEmpty()
