@@ -67,7 +67,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.feature.receiving.SeriesOverride
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import java.text.NumberFormat
 import java.time.LocalDate
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -2865,15 +2870,23 @@ private fun StickyActiveLineStrip(
                     }
                     if (onAcceptRemaining != null && !line.plannedQtyHidden) {
                         val remaining = receiptRemainder(line.plannedQty, line.actualQty)
+                        val numberFormat = remember(s.lang) {
+                            NumberFormat.getNumberInstance(Locale.forLanguageTag(s.lang.code)).apply {
+                                isGroupingUsed = false
+                                maximumFractionDigits = 6
+                            }
+                        }
+                        val quantityLabel = numberFormat.format(remaining)
                         DarkOutlineButton(
                             onClick = { onAcceptRemaining(line) },
                             enabled = remaining > 0,
                             cornerRadius = 9.dp,
                             contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier.height(34.dp),
+                            modifier = Modifier.height(34.dp).widthIn(min = 48.dp).semantics {
+                                contentDescription = "${s.acceptRemainder} $quantityLabel ${line.baseUnit}"
+                            },
                         ) {
-                            Text(s.acceptRemainder + " " + remaining.toBigDecimal().stripTrailingZeros().toPlainString() + " " + line.baseUnit,
-                                fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(quantityLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                     if (line.recountRequired) {
