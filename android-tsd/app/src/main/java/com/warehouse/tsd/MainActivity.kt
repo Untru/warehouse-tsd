@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,15 +50,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -2274,11 +2276,13 @@ private fun WarehouseDocumentScreen(
     var showDocMenu by remember { mutableStateOf(false) }
     var showManualInput by remember { mutableStateOf(false) }
     var showProductDetail by remember { mutableStateOf(false) }
-    var showQuantityDialog by remember(doc.docId, activeLine?.lineId) { mutableStateOf(false) }
+    var quantityLineId by remember(doc.docId) { mutableStateOf<String?>(null) }
     var queueFilter by remember(doc.docId) { mutableStateOf("ALL") }
     val isShipping = doc.docType == "SHIPPING"
     val directShipment = doc.isDirectShipment(state.mdmConfig)
-    val canEdit = doc.canEditLines(state.mdmConfig) && !state.isBusy
+    val editableDocument = doc.canEditLines(state.mdmConfig)
+    val canEdit = editableDocument && !state.isBusy
+    val canFinish = canEdit && state.lines.isNotEmpty()
     val focusManager = LocalFocusManager.current
     val workListState = rememberLazyListState()
     LaunchedEffect(doc.docId, activeLine?.lineId) {
@@ -2291,15 +2295,16 @@ private fun WarehouseDocumentScreen(
         else -> s.finishReceiving
     }
 
-    if (showQuantityDialog && activeLine != null && canEdit) {
+    val quantityLine = quantityLineId?.let { id -> state.lines.firstOrNull { it.lineId == id } }
+    if (quantityLine != null && canEdit) {
         LineQuantityDialog(
-            line = activeLine,
+            line = quantityLine,
             allowOverPlan = doc.allowOverReceipt,
             onSetQuantity = { amount ->
-                showQuantityDialog = false
-                onEnterQuantity(activeLine.lineId, amount)
+                quantityLineId = null
+                onEnterQuantity(quantityLine.lineId, amount)
             },
-            onClose = { showQuantityDialog = false },
+            onClose = { quantityLineId = null },
             onInputFocusChanged = onInputFocusChanged,
         )
     }
@@ -2623,6 +2628,24 @@ private fun WarehouseDocumentScreen(
             DarkIndustrialDock(
                 actions = listOf(
                     DockAction(icon = DockIcon.BACK, label = s.dockBackList, onClick = onBack),
+                    DockAction(
+                        icon = DockIcon.CHECK,
+                        label = when (doc.status) {
+                            "COMPLETED" -> s.done
+                            "COMPLETED_OFFLINE" -> s.statusCompletedOffline
+                            else -> s.dockFinish
+                        },
+                        contentDescription = when {
+                            state.isCompletingDocument -> s.finishInProgress
+                            doc.status == "COMPLETED" -> s.documentCompleted
+                            doc.status == "COMPLETED_OFFLINE" -> s.statusCompletedOffline
+                            else -> finishActionLabel
+                        },
+                        highlighted = canFinish,
+                        enabled = canFinish,
+                        loading = state.isCompletingDocument,
+                        onClick = { onComplete(false, "") },
+                    ),
                     DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showDocMenu, onClick = { showDocMenu = true }),
                 )
             )
@@ -2654,6 +2677,16 @@ private fun WarehouseDocumentScreen(
                 contentPadding = PaddingValues(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (directShipment) {
+                    item(key = "direct-shipment-hint") {
+                        Text(
+                            s.directShipmentHint,
+                            color = Color(0xFF475569),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp),
+                        )
+                    }
+                }
                 item(key = "active-line") {
                     ActiveDocumentLine(
                         line = activeLine,
@@ -2683,7 +2716,9 @@ private fun WarehouseDocumentScreen(
                         onSelectPackage = onSelectPackage,
                         onOpenManualSeries = onOpenManualSeries,
                         onQuickAdjust = onQuickAdjust,
-                        onOpenQuantity = { showQuantityDialog = true },
+                        onOpenQuantity = if (editableDocument && activeLine != null) {
+                            { quantityLineId = activeLine.lineId }
+                        } else null,
                         onAcceptRemaining = onAcceptRemaining,
                         onOpenRecount = { activeLine?.let(onOpenRecount) },
                         onSync = onSync,
@@ -2827,43 +2862,15 @@ private fun WarehouseDocumentScreen(
                     items(filteredLines, key = { it.lineId }) { line ->
                         Box(Modifier.padding(horizontal = 12.dp)) {
                             QueueLineCard(
-                            line = line,
-                            isSelected = line.lineId == activeLine?.lineId,
-                            mediaBaseUrl = state.mdmConfig.apiBaseUrl,
+                                line = line,
+                                isSelected = line.lineId == activeLine?.lineId,
+                                mediaBaseUrl = state.mdmConfig.apiBaseUrl,
+                                editQuantityEnabled = canEdit,
                                 onClick = { onSelectLine(line.lineId) },
+                                onEditQuantity = if (editableDocument) { { quantityLineId = line.lineId } } else null,
                             )
                         }
                     }
-                }
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (directShipment) {
-                    Text(
-                        s.directShipmentHint,
-                        color = Color(0xFF475569),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Button(
-                    onClick = { onComplete(false, "") },
-                    enabled = canEdit && state.lines.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857), contentColor = Color.White),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("finishDocument"),
-                ) {
-                    if (state.isCompletingDocument) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    val label = when (doc.status) {
-                        "COMPLETED" -> s.documentCompleted
-                        "COMPLETED_OFFLINE" -> s.statusCompletedOffline
-                        else -> finishActionLabel
-                    }
-                    Text(label, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2952,7 +2959,7 @@ private fun ActiveDocumentLine(
     onSelectPackage: (String?) -> Unit,
     onOpenManualSeries: () -> Unit,
     onQuickAdjust: (Double) -> Unit,
-    onOpenQuantity: () -> Unit,
+    onOpenQuantity: (() -> Unit)?,
     onAcceptRemaining: (DocumentLineWithProduct) -> Unit,
     onOpenRecount: () -> Unit,
     onSync: () -> Unit,
@@ -2979,7 +2986,7 @@ private fun ActiveDocumentLine(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (line == null) {
                     Text(s.noLinesYet, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -3002,7 +3009,7 @@ private fun ActiveDocumentLine(
                         AsyncImage(
                             model = productThumbnailUrl(mediaBaseUrl, line.skuId, line.imageHash ?: "0"),
                             contentDescription = null,
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F5F9)),
+                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F5F9)),
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
@@ -3031,6 +3038,9 @@ private fun ActiveDocumentLine(
                                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(16.dp)),
                             )
                         }
+                    }
+                    if (onOpenQuantity != null) {
+                        LineQuantityEditButton(line, actionsEnabled, onOpenQuantity)
                     }
                 }
                 DocumentScanButton(DockIcon.CAMERA, s.scanWithCamera, actionsEnabled, onOpenCamera)
@@ -3088,7 +3098,6 @@ private fun ActiveDocumentLine(
                     allowOverPlan = allowOverPlan,
                     showRemainder = showPlanRemainder && !line.plannedQtyHidden,
                     onQuickAdjust = onQuickAdjust,
-                    onEnterQuantity = onOpenQuantity,
                     onAcceptRemaining = { onAcceptRemaining(line) },
                 )
             }
@@ -3133,6 +3142,18 @@ private fun DocumentScanButton(icon: DockIcon, label: String, enabled: Boolean, 
 }
 
 @Composable
+private fun LineQuantityEditButton(line: DocumentLineWithProduct, enabled: Boolean, onClick: () -> Unit) {
+    val s = LocalStrings.current
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Icon(
+            imageVector = Icons.Filled.Edit,
+            contentDescription = "${s.editLineQuantity} · ${line.productName}",
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
 private fun DocumentQuantityActions(
     line: DocumentLineWithProduct,
     step: Double,
@@ -3140,7 +3161,6 @@ private fun DocumentQuantityActions(
     allowOverPlan: Boolean,
     showRemainder: Boolean,
     onQuickAdjust: (Double) -> Unit,
-    onEnterQuantity: () -> Unit,
     onAcceptRemaining: () -> Unit,
 ) {
     val s = LocalStrings.current
@@ -3175,11 +3195,6 @@ private fun DocumentQuantityActions(
             }
         }
     }
-    DarkOutlineButton(
-        onClick = onEnterQuantity,
-        enabled = actionsEnabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("enterLineQuantity"),
-    ) { Text(s.enterQuantityManually, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
@@ -3384,7 +3399,9 @@ private fun QueueLineCard(
     line: DocumentLineWithProduct,
     isSelected: Boolean,
     mediaBaseUrl: String,
+    editQuantityEnabled: Boolean,
     onClick: () -> Unit,
+    onEditQuantity: (() -> Unit)?,
 ) {
     val s = LocalStrings.current
     val progress = when {
@@ -3415,7 +3432,7 @@ private fun QueueLineCard(
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(start = 8.dp, end = if (onEditQuantity == null) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AsyncImage(
@@ -3427,7 +3444,7 @@ private fun QueueLineCard(
                     .background(Color(0xFFF1F5F9)),
             )
             Spacer(Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(
                     line.productName,
                     fontSize = 12.sp,
@@ -3486,7 +3503,7 @@ private fun QueueLineCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
+            Column(modifier = Modifier.widthIn(max = 96.dp), horizontalAlignment = Alignment.End) {
                 Text(
                     if (line.plannedQtyHidden) formatLineQuantity(line.actualQty, s.lang.code)
                     else "${formatLineQuantity(line.actualQty, s.lang.code)} / ${formatLineQuantity(line.plannedQty, s.lang.code)}",
@@ -3501,6 +3518,9 @@ private fun QueueLineCard(
                     lineHeight = 11.sp,
                     color = Color(0xFF64748B),
                 )
+            }
+            if (onEditQuantity != null) {
+                LineQuantityEditButton(line, editQuantityEnabled, onEditQuantity)
             }
         }
     }

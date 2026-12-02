@@ -1159,8 +1159,10 @@ class ReceivingViewModel(
     }
 
     fun enterLineQuantity(lineId: String, quantity: Double) {
-        val line = uiState.value.activeLine?.takeIf { it.lineId == lineId } ?: return
-        if (quantity >= 0.0) adjustLineQuantity(line, quantity, setTotal = true)
+        if (!quantity.isFinite() || quantity < 0.0) return
+        val line = uiState.value.lines.firstOrNull { it.lineId == lineId } ?: return
+        selectLine(lineId)
+        adjustLineQuantity(line, quantity, setTotal = true)
     }
 
     private fun adjustLineQuantity(
@@ -1177,7 +1179,7 @@ class ReceivingViewModel(
             pendingSeriesPrompt.value != null) return
         recordUserActivity()
         if (selectedLineId.value == null) selectedLineId.value = line.lineId
-        val series = state.activeSelection.seriesOverride
+        val series = activeSeriesOverride.value
         val raw = line.article.ifBlank { line.skuId }
         val event = ScanEvent(raw, source = ScanSource.MANUAL_INPUT)
         val lookup = BarcodeLookupResult(

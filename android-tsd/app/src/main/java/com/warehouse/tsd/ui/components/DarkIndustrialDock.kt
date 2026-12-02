@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +44,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -169,6 +173,8 @@ data class DockAction(
     val selected: Boolean = false,
     val highlighted: Boolean = false,
     val enabled: Boolean = true,
+    val loading: Boolean = false,
+    val contentDescription: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -214,7 +220,8 @@ fun DarkIndustrialDock(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable(enabled = act.enabled, onClick = act.onClick),
+                        .clickable(enabled = act.enabled, role = Role.Button, onClick = act.onClick)
+                        .semantics { act.contentDescription?.let { contentDescription = it } },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (act.selected || act.highlighted) {
@@ -233,7 +240,11 @@ fun DarkIndustrialDock(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        MinimalVectorIcon(icon = act.icon, color = tint, modifier = Modifier.size(18.dp))
+                        if (act.loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DockAccent, strokeWidth = 2.dp)
+                        } else {
+                            MinimalVectorIcon(icon = act.icon, color = tint, modifier = Modifier.size(18.dp))
+                        }
                         Text(
                             text = act.label,
                             color = tint,
