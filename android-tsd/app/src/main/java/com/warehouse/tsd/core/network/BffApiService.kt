@@ -175,6 +175,9 @@ data class WarehouseDocumentDto(
     val activeOperators: List<String> = emptyList(),
     val activeOperatorNames: List<String> = emptyList(),
     val documentDate: String? = null,
+    val previousReceiptNumber: String? = null,
+    val nativePickingAvailable: Boolean = false,
+    val nativePickingReason: String? = null,
     val lines: List<DocumentLineDto> = emptyList(),
 )
 
@@ -336,6 +339,12 @@ data class LookupStockByCellDto(
 )
 
 @Serializable
+data class LookupStockByWarehouseDto(
+    val warehouseName: String,
+    val qty: Double,
+)
+
+@Serializable
 data class LookupResponseDto(
     val type: String,
     val cellCode: String? = null,
@@ -344,6 +353,7 @@ data class LookupResponseDto(
     val product: ProductDto? = null,
     val totalQty: Double = 0.0,
     val stockByCell: List<LookupStockByCellDto> = emptyList(),
+    val stockByWarehouse: List<LookupStockByWarehouseDto>? = null,
 )
 
 @Serializable
@@ -382,6 +392,8 @@ data class FreeOperationItemDto(
     val qty: Double = 1.0,
     val batchNumber: String? = null,
     val expiryDate: String? = null,
+    val characteristicId: String? = null,
+    val misSortDirection: String? = null,
 )
 
 @Serializable
@@ -400,6 +412,7 @@ data class SyncFreeOpsRequestDto(
     val warehouseId: String? = null,
     val organizationId: String? = null,
     val operations: List<FreeOperationPayloadDto> = emptyList(),
+    val retryAware: Boolean = false,
 )
 
 @Serializable

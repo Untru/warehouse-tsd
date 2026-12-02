@@ -4,6 +4,7 @@ import com.warehouse.tsd.core.database.AcceptedLineSeries
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
+import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -14,14 +15,16 @@ private val decimalQuantity = Regex("(?:[0-9]+(?:[.,][0-9]{1,6})?|[.,][0-9]{1,6}
 internal fun clampLineRemoval(requested: Double, available: Double): Double =
     if (requested < 0.0) requested.coerceAtLeast(-available.coerceAtLeast(0.0)) else requested
 
-internal fun parseLineQuantity(text: String): Double? {
+internal fun parseLineQuantity(text: String, maxFractionDigits: Int = 6): Double? {
     val amount = text.trim()
     if (amount.length > MAX_QUANTITY_INPUT_LENGTH || !decimalQuantity.matches(amount)) return null
-    return amount.replace(',', '.').toDoubleOrNull()
+    val normalized = amount.replace(',', '.')
+    if (normalized.substringAfter('.', "").length > maxFractionDigits) return null
+    return normalized.toDoubleOrNull()
 }
 
 internal fun quantityDelta(total: Double, current: Double): Double =
-    (total.toBigDecimal() - current.toBigDecimal()).toDouble()
+    (total.toBigDecimal() - current.toBigDecimal()).setScale(6, RoundingMode.HALF_UP).toDouble()
 
 internal fun formatLineQuantity(value: Double, languageCode: String): String =
     NumberFormat.getNumberInstance(Locale.forLanguageTag(languageCode)).apply {
@@ -53,4 +56,4 @@ internal fun DocumentEntity.isDirectShipment(config: MdmConfig): Boolean =
     docType == "SHIPPING" && config.isDirectTerminalEndpoint()
 
 internal fun DocumentEntity.canEditLines(config: MdmConfig): Boolean =
-    (status == "NEW" || status == "IN_PROGRESS") && !isDirectShipment(config)
+    (status == "NEW" || status == "IN_PROGRESS") && (!isDirectShipment(config) || nativePickingAvailable)

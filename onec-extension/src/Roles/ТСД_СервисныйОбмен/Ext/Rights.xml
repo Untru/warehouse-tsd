@@ -28,6 +28,16 @@
 		<right><name>Edit</name><value>true</value></right>
 	</object>
 	<object>
+		<name>InformationRegister.ТСД_ЗаданияОтгрузки</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ЧерновикиСвободныхОпераций</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
 		<name>InformationRegister.ТСД_ЗаданияПриемки</name>
 		<right><name>Read</name><value>true</value></right>
 		<right><name>Update</name><value>true</value></right>
@@ -83,6 +93,10 @@
 	</object>
 	<object>
 		<name>AccumulationRegister.GoodsToReceive</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>AccumulationRegister.ProductStock</name>
 		<right><name>Read</name><value>true</value></right>
 	</object>
 	<object>

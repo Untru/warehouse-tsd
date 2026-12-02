@@ -1,6 +1,9 @@
 package com.warehouse.tsd.feature.receiving
 
 import com.warehouse.tsd.core.database.AcceptedLineSeries
+import com.warehouse.tsd.core.database.DocumentEntity
+import com.warehouse.tsd.core.mdm.MdmConfig
+import com.warehouse.tsd.core.network.FreeOperationItemDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,6 +28,8 @@ class LineQuantityTest {
         assertEquals(0.0, parseLineQuantity("0")!!, 0.0)
         assertEquals(0.125, parseLineQuantity(" 0,125 ")!!, 0.000001)
         assertEquals(12.5, parseLineQuantity("12.5")!!, 0.000001)
+        assertEquals(0.125, parseLineQuantity("0,125", 3)!!, 0.000001)
+        assertNull(parseLineQuantity("0,1234", 3))
         for (value in listOf("", "-1", "NaN", "Infinity", "2,2.5", "1e3", "0.0000001", "9999999999999999")) {
             assertNull(parseLineQuantity(value))
         }
@@ -37,6 +42,7 @@ class LineQuantityTest {
         assertEquals(-1.0, quantityDelta(target, 6.0), 0.0)
         assertEquals(0.0, quantityDelta(target, target), 0.0)
         assertEquals(0.2, quantityDelta(0.3, 0.1), 0.0)
+        assertEquals(0.1, quantityDelta(0.4, 0.1 + 0.2), 0.0)
     }
 
     @Test
@@ -61,5 +67,26 @@ class LineQuantityTest {
         assertEquals("0,2", formatLineQuantity(0.2, "ru"))
         assertEquals("0,2", formatLineQuantity(0.2, "ro"))
         assertEquals("0.2", formatLineQuantity(0.2, "en"))
+    }
+
+    @Test
+    fun directShipmentRequiresPickingCapabilityFromTheServer() {
+        val doc = DocumentEntity("outbound", "OUT–1", "SHIPPING", "NEW", counterpartyName = null)
+        val native = MdmConfig(apiBaseUrl = "http://localhost/ber710_tsd/hs/tsd/v1")
+        assertFalse(doc.canEditLines(native))
+        assertTrue(doc.canEditLines(MdmConfig()))
+        assertTrue(doc.copy(nativePickingAvailable = true).canEditLines(native))
+        assertFalse(doc.copy(nativePickingAvailable = true, status = "COMPLETED").canEditLines(native))
+    }
+
+    @Test
+    fun misSortRequiresTwoDistinctItemsBeforeSaving() {
+        val product = FreeOperationItemDto(skuId = "shirt", characteristicId = "blue", misSortDirection = "OUT")
+        val draft = FreeOpsUiState(opType = "MIS_SORT", draftItems = listOf(product))
+        val received = product.copy(characteristicId = "red", misSortDirection = "IN")
+        assertFalse(draft.canSave)
+        assertFalse(draft.copy(draftItems = listOf(product, received.copy(characteristicId = "blue"))).canSave)
+        assertFalse(draft.copy(draftItems = listOf(product, received.copy(misSortDirection = null))).canSave)
+        assertTrue(draft.copy(draftItems = listOf(product, received)).canSave)
     }
 }

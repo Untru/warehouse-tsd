@@ -61,6 +61,12 @@ class WarehouseTsdApplication : Application(), SingletonImageLoader.Factory {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE documents ADD COLUMN documentDate TEXT")
             }
+        }, object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE documents ADD COLUMN previousReceiptNumber TEXT")
+                db.execSQL("ALTER TABLE documents ADD COLUMN nativePickingAvailable INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE documents ADD COLUMN nativePickingReason TEXT")
+            }
         }).build()
 
         mdmConfigRepository = MdmConfigRepository(applicationContext)

@@ -119,6 +119,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.DocumentLineWithProduct
+import com.warehouse.tsd.core.database.FreeOperationEntity
 import com.warehouse.tsd.core.diagnostics.RingLogger
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.ScannerInputMode
@@ -152,6 +153,7 @@ import com.warehouse.tsd.ui.components.MinimalVectorIcon
 import com.warehouse.tsd.ui.components.OutlineBorderColor
 import com.warehouse.tsd.ui.components.SheetMenuItem
 import com.warehouse.tsd.ui.i18n.AppLanguage
+import com.warehouse.tsd.ui.i18n.AppStrings
 import com.warehouse.tsd.ui.i18n.LocalStrings
 import com.warehouse.tsd.ui.i18n.stringsForCode
 import kotlinx.coroutines.delay
@@ -1269,7 +1271,7 @@ private fun DocumentListScreen(
                         ) {
                             AsyncImage(
                                 model = productThumbnailUrl(state.mdmConfig.apiBaseUrl, lookupSkuId, state.phase4Overlay.lookupImageHash ?: "0"),
-                                contentDescription = lookupSkuId,
+                                contentDescription = state.phase4Overlay.lookupProductName,
                                 modifier = Modifier.size(122.dp),
                             )
                         }
@@ -1669,6 +1671,9 @@ private fun DocumentDateFilterDialog(
 @Composable
 private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
     val s = LocalStrings.current
+    val previousReceipt = doc.previousReceiptNumber?.takeIf {
+        it.isNotBlank() && doc.docType == "RECEIVING" && (doc.status == "NEW" || doc.status == "IN_PROGRESS")
+    }
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -1688,7 +1693,7 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
                     "INVENTORY" -> if (doc.blindCount) s.docTypeInventoryBlind else s.docTypeInventory
                     else -> s.docTypeReceiving
                 }
-                val statusLabel = s.documentStatusLabel(doc.status)
+                val statusLabel = if (previousReceipt != null) s.partialReceiptStatus else s.documentStatusLabel(doc.status)
                 val statusColor = when (doc.status) {
                     "COMPLETED_OFFLINE" -> Color(0xFFB45309)
                     "COMPLETED" -> Color(0xFF047857)
@@ -1724,6 +1729,15 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
             ).joinToString(" · ")
             if (scopeTag.isNotBlank()) {
                 Text(scopeTag, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F766E), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (previousReceipt != null) {
+                Text(
+                    "${s.previousReceiptLabel} · $previousReceipt",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF0F766E),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (doc.activeOperatorsCsv.isNotBlank()) {
                 Text("${s.participantsPrefix}${doc.activeOperatorsCsv}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1783,6 +1797,11 @@ private fun FreeOpsScreen(
             (q.isEmpty() || h.sectionCode.lowercase().contains(q) || h.reason.lowercase().contains(q) || h.opType.lowercase().contains(q))
         }
     }
+    val latestSaved = state.savedHistory.firstOrNull { it.opId == state.latestSavedOperationId }
+    val statusText = state.statusMessage ?: latestSaved?.deliveryStatus(s) ?:
+        s.freeOperations.pending.takeIf { state.latestSavedOperationId != null }
+    val statusIsError = if (state.statusMessage != null) state.statusIsError else
+        latestSaved?.lastError != null || latestSaved?.syncStatus == "REJECTED"
 
     if (showFreeMenu) {
         val menuItems = buildList {
@@ -1796,15 +1815,17 @@ private fun FreeOpsScreen(
                     )
                 )
             }
-            add(
-                SheetMenuItem(
-                    icon = DockIcon.CHECK,
-                    title = s.saveDraftTitle(state.draftItems.size),
-                    subtitle = s.saveDraftSub,
-                    isPrimary = state.draftItems.isNotEmpty(),
-                    onClick = onSaveOffline,
+            if (state.canSave) {
+                add(
+                    SheetMenuItem(
+                        icon = DockIcon.CHECK,
+                        title = s.saveDraftTitle(state.draftItems.size),
+                        subtitle = s.saveDraftSub,
+                        isPrimary = true,
+                        onClick = onSaveOffline,
+                    )
                 )
-            )
+            }
             add(
                 SheetMenuItem(
                     icon = DockIcon.SYNC,
@@ -1877,8 +1898,9 @@ private fun FreeOpsScreen(
                     DockAction(
                         icon = DockIcon.CHECK,
                         label = s.dockSave,
-                        highlighted = state.draftItems.isNotEmpty(),
-                        enabled = state.draftItems.isNotEmpty(),
+                        highlighted = state.canSave,
+                        enabled = state.canSave,
+                        loading = state.savingOperationId != null,
                         onClick = onSaveOffline,
                     ),
                     DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showFreeMenu, onClick = { showFreeMenu = true }),
@@ -2044,20 +2066,22 @@ private fun FreeOpsScreen(
                 HorizontalDivider(thickness = 1.5.dp, color = DockBg)
             }
 
-            if (!state.statusMessage.isNullOrBlank()) {
+            if (!statusText.isNullOrBlank() && listTab == "DRAFT") {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (state.statusMessage.startsWith("Не найдено")) Color(0xFFFEF2F2) else Color(0xFFECFDF5),
-                    border = BorderStroke(1.dp, if (state.statusMessage.startsWith("Не найдено")) Color(0xFFDC2626) else Color(0xFF10B981)),
+                    color = if (statusIsError) Color(0xFFFEF2F2) else Color(0xFFF8FAFC),
+                    border = BorderStroke(1.dp, if (statusIsError) Color(0xFFDC2626) else OutlineBorderColor),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 10.dp, end = 10.dp, top = 6.dp),
                 ) {
                     Text(
-                        state.statusMessage,
+                        statusText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (state.statusMessage.startsWith("Не найдено")) Color(0xFF991B1B) else Color(0xFF065F46),
+                        color = if (statusIsError) Color(0xFF991B1B) else DockBg,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                     )
                 }
@@ -2105,6 +2129,16 @@ private fun FreeOpsScreen(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (listTab == "DRAFT") {
+                    if (state.needsMisSortPair) {
+                        item(key = "mis-sort-pair") {
+                            Text(
+                                s.freeOperations.misSortPairRequired,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF475569),
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
+                    }
                     if (filteredDraftItems.isEmpty()) {
                         item(key = "draft-empty") {
                             Box(
@@ -2136,6 +2170,14 @@ private fun FreeOpsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
+                                        if (state.opType == "MIS_SORT") {
+                                            Text(
+                                                if (item.misSortDirection == "OUT") s.freeOperations.misSortFrom
+                                                else s.freeOperations.misSortTo,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF475569),
+                                            )
+                                        }
                                         Text(
                                             item.productName,
                                             fontSize = 12.sp,
@@ -2144,7 +2186,7 @@ private fun FreeOpsScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toInt().toString() else "%.2f".format(item.qty)
+                                        val qtyStr = formatLineQuantity(item.qty, s.lang.code)
                                         Text(
                                             "${item.article} · $qtyStr ${item.baseUnit}" +
                                                 (item.batchNumber?.let { "${s.seriesShortPrefix}$it" } ?: ""),
@@ -2193,14 +2235,9 @@ private fun FreeOpsScreen(
                     } else {
                         items(filteredHistory, key = { it.opId }) { h ->
                             val tName = typeLabels.firstOrNull { it.first == h.opType }?.second ?: h.opType
-                            val statusTxt = when (h.syncStatus) {
-                                "SYNCED" -> s.draftSynced(h.serverDraftId ?: s.ok)
-                                "REJECTED" -> s.draftRejected(h.lastError ?: "")
-                                else -> s.draftPending
-                            }
-                            val statusCol = when (h.syncStatus) {
-                                "SYNCED" -> Color(0xFF047857)
-                                "REJECTED" -> Color(0xFFB91C1C)
+                            val statusCol = when {
+                                h.syncStatus == "SYNCED" -> Color(0xFF047857)
+                                h.syncStatus == "REJECTED" || !h.lastError.isNullOrBlank() -> Color(0xFFB91C1C)
                                 else -> Color(0xFFB45309)
                             }
                             Card(
@@ -2210,18 +2247,13 @@ private fun FreeOpsScreen(
                                 shape = RoundedCornerShape(10.dp),
                             ) {
                                 Column(modifier = Modifier.padding(9.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            "$tName${if (h.sectionCode.isNotBlank()) " · ${h.sectionCode}" else ""}",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = DockBg,
-                                        )
-                                        Text(statusTxt, fontSize = 10.sp, color = statusCol, fontWeight = FontWeight.SemiBold)
-                                    }
+                                    Text(
+                                        "$tName${if (h.sectionCode.isNotBlank()) " · ${h.sectionCode}" else ""}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DockBg,
+                                    )
+                                    Text(h.deliveryStatus(s), fontSize = 11.sp, color = statusCol, fontWeight = FontWeight.SemiBold)
                                     if (h.reason.isNotBlank()) {
                                         Text(h.reason, fontSize = 11.sp, color = Color(0xFF64748B))
                                     }
@@ -2233,6 +2265,12 @@ private fun FreeOpsScreen(
             }
         }
     }
+}
+
+private fun FreeOperationEntity.deliveryStatus(s: AppStrings): String = when (syncStatus) {
+    "SYNCED" -> s.freeOperations.sent(serverDraftId.orEmpty())
+    "REJECTED" -> s.freeOperations.rejected(lastError.orEmpty())
+    else -> lastError?.takeIf { it.isNotBlank() }?.let(s.freeOperations.retry) ?: s.freeOperations.pending
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -2280,6 +2318,7 @@ private fun WarehouseDocumentScreen(
     var queueFilter by remember(doc.docId) { mutableStateOf("ALL") }
     val isShipping = doc.docType == "SHIPPING"
     val directShipment = doc.isDirectShipment(state.mdmConfig)
+    val viewOnlyShipment = directShipment && !doc.nativePickingAvailable && doc.status in setOf("NEW", "IN_PROGRESS")
     val editableDocument = doc.canEditLines(state.mdmConfig)
     val canEdit = editableDocument && !state.isBusy
     val canFinish = canEdit && state.lines.isNotEmpty()
@@ -2300,6 +2339,7 @@ private fun WarehouseDocumentScreen(
         LineQuantityDialog(
             line = quantityLine,
             allowOverPlan = doc.allowOverReceipt,
+            maxFractionDigits = if (directShipment) 3 else 6,
             onSetQuantity = { amount ->
                 quantityLineId = null
                 onEnterQuantity(quantityLine.lineId, amount)
@@ -2311,7 +2351,7 @@ private fun WarehouseDocumentScreen(
 
     if (showDocMenu) {
         val menuItems = buildList {
-            if (isShipping && canEdit && activeLine != null &&
+            if (isShipping && !directShipment && canEdit && activeLine != null &&
                 !activeLine.plannedQtyHidden && activeLine.actualQty < activeLine.plannedQty) {
                 add(
                     SheetMenuItem(
@@ -2375,7 +2415,7 @@ private fun WarehouseDocumentScreen(
             seriesOverride = state.activeSelection.seriesOverride,
             mediaBaseUrl = state.mdmConfig.apiBaseUrl,
             onSelectPackage = onSelectPackage,
-            onOpenManualSeries = if (canEdit) {
+            onOpenManualSeries = if (canEdit && !directShipment) {
                 {
                     showProductDetail = false
                     onOpenManualSeries()
@@ -2385,7 +2425,7 @@ private fun WarehouseDocumentScreen(
         )
     }
 
-    if (state.phase4Overlay.showManualSeriesDialog && activeLine != null && canEdit) {
+    if (state.phase4Overlay.showManualSeriesDialog && activeLine != null && canEdit && !directShipment) {
         val fields = SeriesFields.forPolicy(activeLine.seriesPolicy)
         val current = state.activeSelection.seriesOverride
         SeriesEntryDialog(
@@ -2626,7 +2666,7 @@ private fun WarehouseDocumentScreen(
         },
         bottomBar = {
             DarkIndustrialDock(
-                actions = listOf(
+                actions = listOfNotNull(
                     DockAction(icon = DockIcon.BACK, label = s.dockBackList, onClick = onBack),
                     DockAction(
                         icon = DockIcon.CHECK,
@@ -2645,7 +2685,7 @@ private fun WarehouseDocumentScreen(
                         enabled = canFinish,
                         loading = state.isCompletingDocument,
                         onClick = { onComplete(false, "") },
-                    ),
+                    ).takeUnless { viewOnlyShipment },
                     DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showDocMenu, onClick = { showDocMenu = true }),
                 )
             )
@@ -2677,10 +2717,27 @@ private fun WarehouseDocumentScreen(
                 contentPadding = PaddingValues(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (directShipment) {
+                if (viewOnlyShipment) {
                     item(key = "direct-shipment-hint") {
+                        Surface(
+                            color = Color(0xFFFFFBEB),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp),
+                        ) {
+                            Text(
+                                doc.nativePickingReason?.takeIf { it.isNotBlank() }
+                                    ?.let { "${s.directShipmentHint}\n$it" } ?: s.directShipmentHint,
+                                color = Color(0xFF92400E),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(8.dp),
+                            )
+                        }
+                    }
+                }
+                if (isShipping && doc.activeOperatorsCsv.isNotBlank()) {
+                    item(key = "shipment-participants") {
                         Text(
-                            s.directShipmentHint,
+                            s.participantsPrefix + doc.activeOperatorsCsv,
                             color = Color(0xFF475569),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp),
@@ -2694,6 +2751,8 @@ private fun WarehouseDocumentScreen(
                         selectedPackage = activePkg,
                         seriesOverride = state.activeSelection.seriesOverride,
                         actionsEnabled = canEdit,
+                        showActions = !viewOnlyShipment,
+                        manualSeriesEnabled = !directShipment,
                         allowOverPlan = doc.allowOverReceipt,
                         showPlanRemainder = (doc.docType == "RECEIVING" || isShipping) && !doc.blindCount,
                         usePallets = doc.usePallets,
@@ -2882,16 +2941,18 @@ private fun WarehouseDocumentScreen(
 private fun LineQuantityDialog(
     line: DocumentLineWithProduct,
     allowOverPlan: Boolean,
+    maxFractionDigits: Int,
     onSetQuantity: (Double) -> Unit,
     onClose: () -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
 ) {
     val s = LocalStrings.current
     var input by remember(line.lineId) { mutableStateOf("") }
-    val amount = parseLineQuantity(input)
+    val amount = parseLineQuantity(input, maxFractionDigits)
     val exceedsPlan = amount != null && !allowOverPlan && !line.plannedQtyHidden &&
         exceedsRemainingPlan(quantityDelta(amount, line.actualQty), line.actualQty, line.plannedQty)
     val error = when {
+        amount == null && maxFractionDigits == 3 && parseLineQuantity(input) != null -> s.shipmentQuantityPrecision
         input.isNotBlank() && amount == null -> s.invalidQuantity
         exceedsPlan -> s.quantityOutsidePlan
         else -> null
@@ -2942,6 +3003,8 @@ private fun ActiveDocumentLine(
     selectedPackage: PackageEntity?,
     seriesOverride: SeriesOverride?,
     actionsEnabled: Boolean,
+    showActions: Boolean,
+    manualSeriesEnabled: Boolean,
     allowOverPlan: Boolean,
     showPlanRemainder: Boolean,
     usePallets: Boolean,
@@ -2972,7 +3035,7 @@ private fun ActiveDocumentLine(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (usePallets) {
+            if (usePallets && showActions) {
                 OutlinedTextField(
                     value = activeContainerId,
                     onValueChange = onContainerChanged,
@@ -3043,17 +3106,19 @@ private fun ActiveDocumentLine(
                         LineQuantityEditButton(line, actionsEnabled, onOpenQuantity)
                     }
                 }
-                DocumentScanButton(DockIcon.CAMERA, s.scanWithCamera, actionsEnabled, onOpenCamera)
-                DocumentScanButton(DockIcon.KEYBOARD, s.barcodeKeyboard, actionsEnabled, onToggleManualInput)
+                if (showActions) {
+                    DocumentScanButton(DockIcon.CAMERA, s.scanWithCamera, actionsEnabled, onOpenCamera)
+                    DocumentScanButton(DockIcon.KEYBOARD, s.barcodeKeyboard, actionsEnabled, onToggleManualInput)
+                }
             }
             if (line == null) {
                 DarkOutlineButton(
                     onClick = onSync,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(s.refresh) }
-            } else {
+            } else if (showActions) {
                 val packagesAvailable = packages.size > 1
-                val showSeries = line.seriesPolicy != "NONE" || seriesOverride != null
+                val showSeries = manualSeriesEnabled && (line.seriesPolicy != "NONE" || seriesOverride != null)
                 if (packagesAvailable || showSeries || line.recountRequired) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         if (packagesAvailable) {

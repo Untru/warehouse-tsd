@@ -1,0 +1,38 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<AccumulationRegister uuid="b1de63b3-8484-40f1-b9cc-29fe559f619c">
+		<InternalInfo>
+			<xr:GeneratedType name="AccumulationRegisterRecord.ProductStock" category="Record">
+				<xr:TypeId>8b84d3ff-b4eb-4b8f-858b-dc75e0e89737</xr:TypeId>
+				<xr:ValueId>d3d5b4ec-a256-4806-be2f-de01c3389fbf</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterManager.ProductStock" category="Manager">
+				<xr:TypeId>156217e2-827c-4c6a-867d-7f502bf98028</xr:TypeId>
+				<xr:ValueId>e81f7bd1-5b8e-4561-b5ff-816b3aac9964</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterSelection.ProductStock" category="Selection">
+				<xr:TypeId>814ed56e-e37f-493b-b304-c45f197218bf</xr:TypeId>
+				<xr:ValueId>7fb07278-9f4d-43cd-a8d0-abb2922b9b74</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterList.ProductStock" category="List">
+				<xr:TypeId>7949858b-8c82-44ea-a964-abb871ce9005</xr:TypeId>
+				<xr:ValueId>e084605f-b063-439c-8b0b-4a3e56a495fc</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterRecordSet.ProductStock" category="RecordSet">
+				<xr:TypeId>039dcc7e-b7c4-4f0c-9ba8-806651edfa75</xr:TypeId>
+				<xr:ValueId>d37cb27d-d562-4264-9242-5e9bdb1f562c</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterRecordKey.ProductStock" category="RecordKey">
+				<xr:TypeId>79a08689-97d2-4e77-8e3d-1f518c963974</xr:TypeId>
+				<xr:ValueId>9bef47fb-69a6-4edb-ac6c-0ba35c1e7b00</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>ProductStock</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>80440cbb-f97b-4620-8eca-b89f9a033f08</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</AccumulationRegister>
+</MetaDataObject>

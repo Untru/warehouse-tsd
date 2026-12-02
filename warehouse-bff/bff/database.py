@@ -2766,6 +2766,8 @@ class WarehouseStore:
                             "qty": float(it.get("qty") or 1.0),
                             "batchNumber": str(it.get("batchNumber") or "").strip() or None,
                             "expiryDate": str(it.get("expiryDate") or "").strip() or None,
+                            "characteristicId": str(it.get("characteristicId") or "").strip() or None,
+                            "misSortDirection": str(it.get("misSortDirection") or "").strip() or None,
                         }
                     )
 

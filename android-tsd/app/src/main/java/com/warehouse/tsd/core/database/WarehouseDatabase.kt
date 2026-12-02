@@ -127,6 +127,9 @@ data class DocumentEntity(
     val activeOperatorsCsv: String = "",
     @ColumnInfo(defaultValue = "''") val terminalCacheKey: String = "",
     val documentDate: String? = null,
+    val previousReceiptNumber: String? = null,
+    @ColumnInfo(defaultValue = "0") val nativePickingAvailable: Boolean = false,
+    val nativePickingReason: String? = null,
 )
 
 @Entity(
@@ -402,18 +405,26 @@ interface WarehouseDao {
     @Query("SELECT * FROM documents WHERE docId = :docId LIMIT 1")
     suspend fun getDocument(docId: String): DocumentEntity?
 
-    @Query("UPDATE documents SET status = :status, activeOperatorsCsv = :operators WHERE docId = :docId")
-    suspend fun updateTerminalCommandDocument(docId: String, status: String, operators: String)
+    @Query("""
+        UPDATE documents SET status = :status, activeOperatorsCsv = :operators, previousReceiptNumber = :previousReceipt,
+            nativePickingAvailable = :pickingAvailable, nativePickingReason = :pickingReason
+        WHERE docId = :docId
+    """)
+    suspend fun updateTerminalCommandDocument(
+        docId: String, status: String, operators: String, previousReceipt: String?,
+        pickingAvailable: Boolean, pickingReason: String?,
+    )
 
     @Query("""
         UPDATE document_lines SET actualQty = :actualQty, conflictState = :conflictState,
             seriesSummary = :seriesSummary, shortageReported = :shortageReported,
-            recountRequired = :recountRequired, recountBy = :recountBy
+            recountRequired = :recountRequired, recountBy = :recountBy,
+            seriesPolicyFallback = COALESCE(:terminalSeriesPolicy, seriesPolicyFallback)
         WHERE docId = :docId AND lineId = :lineId
     """)
     suspend fun updateTerminalLineFacts(
         docId: String, lineId: String, actualQty: Double, conflictState: String, seriesSummary: String,
-        shortageReported: Boolean, recountRequired: Boolean, recountBy: String?,
+        shortageReported: Boolean, recountRequired: Boolean, recountBy: String?, terminalSeriesPolicy: String?,
     )
 
     @Transaction
@@ -426,12 +437,16 @@ interface WarehouseDao {
             doc.status != "COMPLETED" && current.status in setOf("ARCHIVED", "COMPLETED", "RECEIPT_REVIEW") -> current.status
             else -> doc.status
         }
-        updateTerminalCommandDocument(doc.docId, status, doc.activeOperatorsCsv)
+        updateTerminalCommandDocument(
+            doc.docId, status, doc.activeOperatorsCsv, doc.previousReceiptNumber,
+            doc.nativePickingAvailable, doc.nativePickingReason,
+        )
         val pending = pendingLineQuantities(doc.docId).associate { it.lineId to it.quantity }
         for (line in lines) {
             updateTerminalLineFacts(
                 doc.docId, line.lineId, (line.actualQty + (pending[line.lineId] ?: 0.0)).coerceAtLeast(0.0),
                 line.conflictState, line.seriesSummary, line.shortageReported, line.recountRequired, line.recountBy,
+                line.seriesPolicyFallback.takeIf { doc.nativePickingAvailable },
             )
         }
     }
@@ -541,7 +556,9 @@ interface WarehouseDao {
                COALESCE(NULLIF(p.article, ''), l.articleFallback, l.skuId) AS article,
                COALESCE(NULLIF(p.name, ''), l.productNameFallback, l.skuId) AS productName,
                COALESCE(NULLIF(p.baseUnit, ''), l.baseUnitFallback, 'шт') AS baseUnit,
-               COALESCE(NULLIF(NULLIF(l.seriesPolicyFallback, 'NONE'), ''), NULLIF(p.seriesPolicy, ''), 'NONE') AS seriesPolicy,
+               CASE WHEN d.nativePickingAvailable THEN l.seriesPolicyFallback
+                    ELSE COALESCE(NULLIF(NULLIF(l.seriesPolicyFallback, 'NONE'), ''), NULLIF(p.seriesPolicy, ''), 'NONE')
+               END AS seriesPolicy,
                COALESCE(p.imageHash, l.imageHashFallback) AS imageHash,
                l.expectedCellCode, l.routeOrder, l.expectedExpiryDate,
                l.plannedBatchNumber, l.plannedExpiryDate, l.seriesSummary,
@@ -583,7 +600,9 @@ interface WarehouseDao {
                COALESCE(NULLIF(p.article, ''), l.articleFallback, l.skuId) AS article,
                COALESCE(NULLIF(p.name, ''), l.productNameFallback, l.skuId) AS productName,
                COALESCE(NULLIF(p.baseUnit, ''), l.baseUnitFallback, 'шт') AS baseUnit,
-               COALESCE(NULLIF(NULLIF(l.seriesPolicyFallback, 'NONE'), ''), NULLIF(p.seriesPolicy, ''), 'NONE') AS seriesPolicy,
+               CASE WHEN d.nativePickingAvailable THEN l.seriesPolicyFallback
+                    ELSE COALESCE(NULLIF(NULLIF(l.seriesPolicyFallback, 'NONE'), ''), NULLIF(p.seriesPolicy, ''), 'NONE')
+               END AS seriesPolicy,
                COALESCE(p.imageHash, l.imageHashFallback) AS imageHash,
                l.expectedCellCode, l.routeOrder, l.expectedExpiryDate,
                l.plannedBatchNumber, l.plannedExpiryDate, l.seriesSummary,
@@ -835,7 +854,7 @@ interface WarehouseDao {
         TerminalSyncState::class,
         TerminalSnapshotChunk::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {
