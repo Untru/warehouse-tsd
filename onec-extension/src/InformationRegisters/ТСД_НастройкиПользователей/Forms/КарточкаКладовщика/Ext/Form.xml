@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:dcscor="http://v8.1c.ru/8.1/data-composition-system/core" xmlns:dcsset="http://v8.1c.ru/8.1/data-composition-system/settings" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<AutoCommandBar name="ФормаКоманднаяПанель" id="-1">
+		<Autofill>true</Autofill>
+	</AutoCommandBar>
+	<Events>
+		<Event name="OnCreateAtServer">ПриСозданииНаСервере</Event>
+		<Event name="BeforeWriteAtServer">ПередЗаписьюНаСервере</Event>
+	</Events>
+	<ChildItems>
+		<InputField name="Пользователь" id="2">
+			<DataPath>Запись.Пользователь</DataPath>
+			<Title>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>Сотрудник</v8:content></v8:item>
+				<v8:item><v8:lang>en</v8:lang><v8:content>Employee</v8:content></v8:item>
+				<v8:item><v8:lang>ro</v8:lang><v8:content>Angajat</v8:content></v8:item>
+			</Title>
+			<ContextMenu name="ПользовательКонтекстноеМеню" id="3"/>
+			<ExtendedTooltip name="ПользовательРасширеннаяПодсказка" id="4"/>
+		</InputField>
+		<InputField name="КодБейджа" id="5">
+			<DataPath>Запись.КодБейджа</DataPath>
+			<Title>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>Код бейджа</v8:content></v8:item>
+				<v8:item><v8:lang>en</v8:lang><v8:content>Badge code</v8:content></v8:item>
+				<v8:item><v8:lang>ro</v8:lang><v8:content>Cod ecuson</v8:content></v8:item>
+			</Title>
+			<ContextMenu name="КодБейджаКонтекстноеМеню" id="6"/>
+			<ExtendedTooltip name="КодБейджаРасширеннаяПодсказка" id="7"/>
+		</InputField>
+		<InputField name="ПИН" id="8">
+			<DataPath>Запись.ПИН</DataPath>
+			<Title>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ПИН</v8:content></v8:item>
+				<v8:item><v8:lang>en</v8:lang><v8:content>PIN</v8:content></v8:item>
+				<v8:item><v8:lang>ro</v8:lang><v8:content>PIN</v8:content></v8:item>
+			</Title>
+			<PasswordMode>true</PasswordMode>
+			<ContextMenu name="ПИНКонтекстноеМеню" id="9"/>
+			<ExtendedTooltip name="ПИНРасширеннаяПодсказка" id="10"/>
+		</InputField>
+		<InputField name="РольТСД" id="11">
+			<DataPath>Запись.РольТСД</DataPath>
+			<Title>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>Роль ТСД</v8:content></v8:item>
+				<v8:item><v8:lang>en</v8:lang><v8:content>TSD role</v8:content></v8:item>
+				<v8:item><v8:lang>ro</v8:lang><v8:content>Rol TSD</v8:content></v8:item>
+			</Title>
+			<ListChoiceMode>true</ListChoiceMode>
+			<ContextMenu name="РольТСДКонтекстноеМеню" id="12"/>
+			<ExtendedTooltip name="РольТСДРасширеннаяПодсказка" id="13"/>
+			<Events>
+				<Event name="OnChange">РольПриИзменении</Event>
+			</Events>
+		</InputField>
+		<LabelDecoration name="ПодсказкаРоли" id="14">
+			<ContextMenu name="ПодсказкаРолиКонтекстноеМеню" id="15"/>
+			<ExtendedTooltip name="ПодсказкаРолиРасширеннаяПодсказка" id="16"/>
+		</LabelDecoration>
+		<CheckBoxField name="Активен" id="17">
+			<DataPath>Запись.Активен</DataPath>
+			<Title>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>Активен</v8:content></v8:item>
+				<v8:item><v8:lang>en</v8:lang><v8:content>Active</v8:content></v8:item>
+				<v8:item><v8:lang>ro</v8:lang><v8:content>Activ</v8:content></v8:item>
+			</Title>
+			<TitleLocation>Right</TitleLocation>
+			<ContextMenu name="АктивенКонтекстноеМеню" id="18"/>
+			<ExtendedTooltip name="АктивенРасширеннаяПодсказка" id="19"/>
+		</CheckBoxField>
+	</ChildItems>
+	<Attributes>
+		<Attribute name="Запись" id="1">
+			<Type>
+				<v8:Type>cfg:InformationRegisterRecordManager.ТСД_НастройкиПользователей</v8:Type>
+			</Type>
+			<MainAttribute>true</MainAttribute>
+			<SavedData>true</SavedData>
+		</Attribute>
+	</Attributes>
+</Form>

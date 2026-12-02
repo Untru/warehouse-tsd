@@ -38,6 +38,7 @@
 			</Synonym>
 			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
 			<WriteMode>Independent</WriteMode>
+			<DefaultRecordForm>InformationRegister.ТСД_НастройкиПользователей.Form.КарточкаКладовщика</DefaultRecordForm>
 		</Properties>
 		<ChildObjects>
 			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000071">
@@ -63,7 +64,7 @@
 			<Resource uuid="7c6b9a10-2e4d-4b88-9c31-100000000074">
 				<Properties>
 					<Name>РольТСД</Name>
-					<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Роль ТСД (PICKER / RECEIVER / SHIFT_LEAD / ADMIN)</v8:content></v8:item></Synonym>
+					<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Роль ТСД</v8:content></v8:item></Synonym>
 					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>20</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
 				</Properties>
 			</Resource>
@@ -73,6 +74,7 @@
 					<Type><v8:Type>xs:boolean</v8:Type></Type>
 				</Properties>
 			</Resource>
+			<Form>КарточкаКладовщика</Form>
 		</ChildObjects>
 	</InformationRegister>
 </MetaDataObject>

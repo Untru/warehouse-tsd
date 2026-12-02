@@ -46,7 +46,7 @@
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.11.0</Version>
+			<Version>0.11.1</Version>
 		</Properties>
 		<ChildObjects>
 			<Subsystem>ТСД_Склад</Subsystem>
