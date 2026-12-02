@@ -173,6 +173,7 @@ data class WarehouseDocumentDto(
     val version: Long = 1L,
     val activeOperators: List<String> = emptyList(),
     val activeOperatorNames: List<String> = emptyList(),
+    val documentDate: String? = null,
     val lines: List<DocumentLineDto> = emptyList(),
 )
 

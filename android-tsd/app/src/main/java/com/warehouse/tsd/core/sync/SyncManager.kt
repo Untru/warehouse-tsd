@@ -986,6 +986,7 @@ class SyncManager(
             external1cRef = dto.external1cRef,
             version = dto.version,
             activeOperatorsCsv = participants,
+            documentDate = dto.documentDate,
             terminalCacheKey = cacheKey.orEmpty(),
         )
         val lineEntities = dto.lines.map { l ->

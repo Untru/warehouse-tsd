@@ -35,10 +35,10 @@ android {
 
     defaultConfig {
         applicationId = "com.warehouse.tsd"
-        minSdk = 28
+        minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.11.0"
+        versionCode = 25
+        versionName = "0.11.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

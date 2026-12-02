@@ -126,6 +126,7 @@ data class DocumentEntity(
     val version: Long = 1L,
     val activeOperatorsCsv: String = "",
     @ColumnInfo(defaultValue = "''") val terminalCacheKey: String = "",
+    val documentDate: String? = null,
 )
 
 @Entity(
@@ -815,7 +816,7 @@ interface WarehouseDao {
         TerminalSyncState::class,
         TerminalSnapshotChunk::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
 abstract class WarehouseDatabase : RoomDatabase() {

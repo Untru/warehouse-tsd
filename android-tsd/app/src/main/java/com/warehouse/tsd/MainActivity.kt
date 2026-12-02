@@ -46,6 +46,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -114,6 +116,9 @@ import com.warehouse.tsd.core.diagnostics.RingLogger
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.feature.receiving.CameraScannerOverlay
+import com.warehouse.tsd.feature.receiving.DocumentSort
+import com.warehouse.tsd.feature.receiving.documentDay
+import com.warehouse.tsd.feature.receiving.inDocumentDateRange
 import com.warehouse.tsd.feature.receiving.FreeOpsUiState
 import com.warehouse.tsd.feature.receiving.LastScanBanner
 import com.warehouse.tsd.feature.receiving.OtaUiState
@@ -806,23 +811,6 @@ private fun BadgeLoginScreen(
                 }
                 if (showSettings) {
                     terminalRegistration?.let { RegistrationDetails(it, config.appLanguage) }
-                    Text(s.languageLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        AppLanguage.entries.forEach { lang ->
-                            DarkChip(
-                                label = "${lang.nativeName} (${lang.shortLabel})",
-                                selected = lang == curLang,
-                                onClick = { onSelectLanguage(lang.code) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
@@ -1023,6 +1011,24 @@ private fun DocumentListScreen(
     var searchQuery by remember { mutableStateOf("") }
     var warehouseFilter by remember { mutableStateOf<String?>(null) }
     var orgFilter by remember { mutableStateOf<String?>(null) }
+    var fromDate by remember { mutableStateOf("") }
+    var toDate by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(DocumentSort.NEWEST) }
+    var showDateFilter by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
+    if (showDateFilter) {
+        DocumentDateFilterDialog(
+            initialFrom = fromDate,
+            initialTo = toDate,
+            onApply = { from, to ->
+                fromDate = from
+                toDate = to
+                showDateFilter = false
+            },
+            onClose = { showDateFilter = false },
+        )
+    }
 
     val availableWarehouses = remember(state.documents) {
         state.documents.mapNotNull { d ->
@@ -1037,17 +1043,18 @@ private fun DocumentListScreen(
         }.distinctBy { it.first }
     }
 
-    val scopeFilteredDocs = remember(state.documents, warehouseFilter, orgFilter) {
+    val scopeFilteredDocs = remember(state.documents, warehouseFilter, orgFilter, fromDate, toDate) {
         state.documents.filter { d ->
             (warehouseFilter == null || d.warehouseId == warehouseFilter) &&
-                (orgFilter == null || d.organizationId == orgFilter)
+                (orgFilter == null || d.organizationId == orgFilter) &&
+                d.inDocumentDateRange(fromDate, toDate)
         }
     }
     val receivingCount = scopeFilteredDocs.count { it.docType == "RECEIVING" || (it.docType != "SHIPPING" && it.docType != "INVENTORY") }
     val shippingCount = scopeFilteredDocs.count { it.docType == "SHIPPING" }
     val inventoryCount = scopeFilteredDocs.count { it.docType == "INVENTORY" }
 
-    val filteredDocs = remember(scopeFilteredDocs, docTypeFilter, searchQuery) {
+    val filteredDocs = remember(scopeFilteredDocs, docTypeFilter, searchQuery, sort) {
         val q = searchQuery.trim().lowercase()
         scopeFilteredDocs.filter { d ->
             val typeOk = when (docTypeFilter) {
@@ -1063,7 +1070,7 @@ private fun DocumentListScreen(
                 (d.warehouseName?.lowercase()?.contains(q) == true) ||
                 (d.organizationName?.lowercase()?.contains(q) == true)
             typeOk && queryOk
-        }
+        }.sortedWith(sort.comparator)
     }
 
     if (showMoreMenu) {
@@ -1415,6 +1422,37 @@ private fun DocumentListScreen(
                         )
                     }
 
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        val dateActive = fromDate.isNotEmpty() || toDate.isNotEmpty()
+                        DarkChip(
+                            label = if (dateActive) {
+                                listOf(fromDate, toDate).joinToString(" – ") { it.ifEmpty { "…" } }
+                            } else s.taskDateFilter,
+                            selected = dateActive,
+                            onClick = { showDateFilter = true },
+                        )
+                        Box {
+                            DarkChip(
+                                label = s.taskSort,
+                                selected = sort != DocumentSort.NEWEST,
+                                onClick = { showSortMenu = true },
+                            )
+                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                DocumentSort.entries.forEach { option ->
+                                    val label = when (option) {
+                                        DocumentSort.NEWEST -> s.taskNewest
+                                        DocumentSort.OLDEST -> s.taskOldest
+                                        DocumentSort.NUMBER -> s.taskNumber
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(label, fontWeight = if (sort == option) FontWeight.Bold else FontWeight.Normal) },
+                                        onClick = { sort = option; showSortMenu = false },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Фильтры по Складу / Организации (показываются только если у сотрудника >1 склада или организации)
                     if (availableWarehouses.size > 1 || availableOrgs.size > 1) {
                         Row(
@@ -1521,6 +1559,35 @@ private fun DocumentListScreen(
 }
 
 @Composable
+private fun DocumentDateFilterDialog(
+    initialFrom: String,
+    initialTo: String,
+    onApply: (String, String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val s = LocalStrings.current
+    var from by remember { mutableStateOf(initialFrom) }
+    var to by remember { mutableStateOf(initialTo) }
+    val valid = from.isEmpty() || to.isEmpty() || from <= to
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(s.taskDateFilter) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CalendarField(from, s.taskDateFrom) { from = it }
+                CalendarField(to, s.taskDateTo) { to = it }
+                if (!valid) Text(s.taskDateInvalid, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { onApply("", "") }) { Text(s.taskAllDates) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(from, to) }, enabled = valid) { Text(s.apply) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(s.cancel) } },
+    )
+}
+
+@Composable
 private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
     val s = LocalStrings.current
     Card(
@@ -1571,6 +1638,7 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
             val scopeTag = listOfNotNull(
                 doc.warehouseName?.takeIf { it.isNotBlank() },
                 doc.organizationName?.takeIf { it.isNotBlank() },
+                doc.documentDay,
             ).joinToString(" · ")
             if (scopeTag.isNotBlank()) {
                 Text(scopeTag, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F766E), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -3005,9 +3073,13 @@ private fun SeriesEntryDialog(
 
 @Composable
 private fun ExpiryCalendarField(isoDate: String, onSelect: (String) -> Unit) {
-    val s = LocalStrings.current
+    CalendarField(isoDate, LocalStrings.current.expiryFieldLabel, onSelect)
+}
+
+@Composable
+private fun CalendarField(isoDate: String, label: String, onSelect: (String) -> Unit) {
     val context = LocalContext.current
-    val locale = Locale.forLanguageTag(s.lang.code)
+    val locale = Locale.forLanguageTag(LocalStrings.current.lang.code)
     val selected = isoDate.takeIf(SeriesFields::validDate)?.let(LocalDate::parse)
     val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
     OutlinedButton(onClick = {
@@ -3018,7 +3090,7 @@ private fun ExpiryCalendarField(isoDate: String, onSelect: (String) -> Unit) {
             onSelect(LocalDate.of(year, month + 1, date).toString())
         }, day.year, day.monthValue - 1, day.dayOfMonth).show()
     }, modifier = Modifier.fillMaxWidth()) {
-        Text(listOfNotNull(s.expiryFieldLabel, selected?.format(formatter)).joinToString(" · "))
+        Text(listOfNotNull(label, selected?.format(formatter)).joinToString(" · "))
     }
 }
 
