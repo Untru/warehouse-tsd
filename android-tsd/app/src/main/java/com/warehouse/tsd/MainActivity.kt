@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -74,7 +75,11 @@ import java.text.NumberFormat
 import android.app.DatePickerDialog
 import android.content.res.Configuration
 import android.view.ContextThemeWrapper
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import com.warehouse.tsd.core.network.TerminalRegistrationCode
+import com.warehouse.tsd.core.database.TerminalOperationIssue
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import com.warehouse.tsd.feature.receiving.SeriesFields
@@ -353,6 +358,7 @@ class MainActivity : ComponentActivity() {
                         } else when {
                             state.session == null -> BadgeLoginScreen(
                                 config = state.mdmConfig,
+                                terminalRegistration = state.terminalRegistrationCode,
                                 scannedBadge = state.scannedBadge,
                                 loginError = state.loginError,
                                 isBusy = state.isBusy,
@@ -387,6 +393,7 @@ class MainActivity : ComponentActivity() {
                             )
                             state.activeDocument == null -> DocumentListScreen(
                                 state = state,
+                                onReviewTerminalIssue = viewModel::reviewTerminalOperation,
                                 onSync = viewModel::syncNow,
                                 onOpenLogs = {
                                     logsRefreshTick++
@@ -546,8 +553,80 @@ private fun OtaUpdateCard(
 }
 
 @Composable
+private fun TerminalIssuesDialog(
+    issues: List<TerminalOperationIssue>,
+    russian: Boolean,
+    onReview: (TerminalOperationIssue) -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (russian) "Отклонённые операции" else "Rejected operations") },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 350.dp)) {
+                items(issues, key = { it.kind + ":" + it.id }) { issue ->
+                    Text(terminalIssueMessage(issue, russian))
+                    TextButton(onClick = { onReview(issue) }) {
+                        Text(if (russian) "Отметить прочитанным" else "Mark reviewed")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text(if (russian) "Закрыть" else "Close") }
+        },
+    )
+}
+
+private fun terminalIssueMessage(issue: TerminalOperationIssue, russian: Boolean): String = when (issue.reason) {
+    "CONFLICT_WAREHOUSE_CHANGED" -> if (russian) "Склад задания изменился" else "The task warehouse changed"
+    "QUARANTINED_DOC_CLOSED", "DOC_CLOSED" -> if (russian) "Задание уже закрыто" else "The task is already closed"
+    "CONFLICT_OVER_RECEIPT" -> if (russian) "Скан сверх допустимого количества" else "Scan exceeds the allowed quantity"
+    "CONFLICT_UNEXPECTED_SKU" -> if (russian) "Товар отсутствует в задании" else "Product is not in the task"
+    "DUPLICATE_CIS" -> if (russian) "Код маркировки уже принят" else "Marking code already accepted"
+    "LEGACY_OWNER_UNKNOWN" -> if (russian) {
+        "Не удалось определить оператора старого завершения. Оно осталось в локальной очереди для разбора администратором."
+    } else {
+        "The operator of an old completion is unknown. It remains in the local queue for administrator review."
+    }
+    "ACCESS_DENIED", "FORBIDDEN" -> if (russian) "Нет доступа к операции" else "No access to the operation"
+    else -> if (issue.kind == "COMPLETE") {
+        if (russian) "Сервер отклонил завершение задания" else "The server rejected task completion"
+    } else {
+        if (russian) "Сервер отклонил скан" else "The server rejected the scan"
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun RegistrationDetails(
+    code: TerminalRegistrationCode,
+    language: String,
+    onRetry: (() -> Unit)? = null,
+) {
+    val clipboard = LocalClipboardManager.current
+    val russian = language == "ru"
+    val instruction = if (russian) {
+        "Выберите терминал в мастере регистрации 1С. При ручной регистрации передайте администратору ID и отпечаток."
+    } else {
+        "Select this terminal in the 1C registration wizard. For manual registration, share the ID and fingerprint with your administrator."
+    }
+    Text(instruction, color = Color(0xFFCBD5E1), fontSize = 12.sp)
+    Text("ID: ${code.id}", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+    val fingerprint = code.fingerprint.chunked(8).joinToString(" ")
+    Text("SHA-256: $fingerprint", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+    TextButton(onClick = { clipboard.setText(AnnotatedString(code.copyText())) }) {
+        Text(if (russian) "Скопировать ID и отпечаток" else "Copy ID and fingerprint")
+    }
+    if (onRetry != null) {
+        TextButton(onClick = onRetry) { Text(if (russian) "Повторить проверку" else "Retry registration") }
+    }
+}
+
+@Composable
 private fun BadgeLoginScreen(
     config: MdmConfig,
+    terminalRegistration: TerminalRegistrationCode?,
     scannedBadge: String?,
     loginError: String?,
     isBusy: Boolean,
@@ -726,6 +805,7 @@ private fun BadgeLoginScreen(
                     Text(if (showSettings) s.hideServerSettings else s.showServerSettings)
                 }
                 if (showSettings) {
+                    terminalRegistration?.let { RegistrationDetails(it, config.appLanguage) }
                     Text(s.languageLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                     Spacer(Modifier.height(4.dp))
                     Row(
@@ -914,6 +994,7 @@ private fun BadgeLoginScreen(
 @Composable
 private fun DocumentListScreen(
     state: ReceivingUiState,
+    onReviewTerminalIssue: (TerminalOperationIssue) -> Unit,
     onSync: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenLanguage: () -> Unit,
@@ -928,6 +1009,15 @@ private fun DocumentListScreen(
     onLogout: () -> Unit,
 ) {
     val s = LocalStrings.current
+    var showTerminalIssues by remember(state.terminalContextId, state.workspaceAvailable) { mutableStateOf(false) }
+    if (showTerminalIssues && state.terminalOperationIssues.isNotEmpty()) {
+        TerminalIssuesDialog(
+            issues = state.terminalOperationIssues,
+            russian = state.mdmConfig.appLanguage == "ru",
+            onReview = onReviewTerminalIssue,
+            onClose = { showTerminalIssues = false },
+        )
+    }
     var showMoreMenu by remember { mutableStateOf(false) }
     var docTypeFilter by remember { mutableStateOf("ALL") } // ALL, RECEIVING, SHIPPING, INVENTORY
     var searchQuery by remember { mutableStateOf("") }
@@ -1197,6 +1287,20 @@ private fun DocumentListScreen(
                         )
                     }
                 }
+                state.terminalRegistrationMessage?.let { message ->
+                    Text(message, color = Color(0xFFFDE68A), fontSize = 12.sp)
+                    state.terminalRegistrationCode?.let {
+                        RegistrationDetails(it, state.mdmConfig.appLanguage, onRetry = onSync)
+                    }
+                }
+                if (state.terminalOperationIssues.isNotEmpty()) {
+                    val count = state.terminalOperationIssues.size
+                    val label = if (state.mdmConfig.appLanguage == "ru") "Операций требуют проверки: $count"
+                        else "Operations requiring review: $count"
+                    TextButton(onClick = { showTerminalIssues = true }) {
+                        Text(label, color = Color(0xFFFDE68A), fontSize = 12.sp)
+                    }
+                }
                 if (!state.syncStatusText.isNullOrBlank()) {
                     Text(
                         state.syncStatusText,
@@ -1214,10 +1318,10 @@ private fun DocumentListScreen(
                     DockAction(icon = DockIcon.TASKS, label = s.dockTasks, selected = true, onClick = { }),
                     DockAction(
                         icon = DockIcon.PLUS, label = s.dockOps,
-                        enabled = state.session?.canAccessFreeOps(state.mdmConfig.warehouseId) == true,
+                        enabled = state.workspaceAvailable && state.session?.canAccessFreeOps(state.warehouseId) == true,
                         onClick = onOpenFreeOps,
                     ),
-                    DockAction(icon = DockIcon.SEARCH, label = s.dockInfo, onClick = { onOpenTool("LOOKUP") }),
+                    DockAction(icon = DockIcon.SEARCH, label = s.dockInfo, enabled = state.workspaceAvailable, onClick = { onOpenTool("LOOKUP") }),
                     DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showMoreMenu, onClick = { showMoreMenu = true }),
                 )
             )

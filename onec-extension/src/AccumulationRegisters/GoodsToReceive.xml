@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
+	<AccumulationRegister uuid="ff58e6c0-8882-419d-87c1-2d5b8285da05">
+		<InternalInfo>
+			<xr:GeneratedType name="AccumulationRegisterRecord.GoodsToReceive" category="Record">
+				<xr:TypeId>af81140a-bc74-44c6-87e9-53c3947ecbf0</xr:TypeId>
+				<xr:ValueId>aa13d700-fa44-4524-87dd-48ad1e4e5ff1</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterManager.GoodsToReceive" category="Manager">
+				<xr:TypeId>0f1c3fe2-e3e0-4de6-8de5-1dd33820bd48</xr:TypeId>
+				<xr:ValueId>24e307d8-1274-479a-8479-7a35ed79879f</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterSelection.GoodsToReceive" category="Selection">
+				<xr:TypeId>0a5a5a3b-b7ed-41bb-8f8e-d964b3d50d4a</xr:TypeId>
+				<xr:ValueId>61fffc55-83fa-4b4c-88c2-af493cd241bf</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterList.GoodsToReceive" category="List">
+				<xr:TypeId>4cf1008b-cff4-4e75-8069-40cf58c38e77</xr:TypeId>
+				<xr:ValueId>2a535f13-2556-4210-8d0f-d2eb918a1c1c</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterRecordSet.GoodsToReceive" category="RecordSet">
+				<xr:TypeId>7be9c3bd-2411-42a7-88a0-434f64864313</xr:TypeId>
+				<xr:ValueId>427c3475-f9c1-4577-89ea-12dbb3c72ac0</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="AccumulationRegisterRecordKey.GoodsToReceive" category="RecordKey">
+				<xr:TypeId>b25af689-5d65-4683-87c4-35fef3b3ceab</xr:TypeId>
+				<xr:ValueId>dabbf887-98c6-4a85-8862-a1bc1fc3a232</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>GoodsToReceive</Name>
+			<ExtendedConfigurationObject>f8018ad0-db23-426a-af1c-59a7ce7041b1</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</AccumulationRegister>
+</MetaDataObject>

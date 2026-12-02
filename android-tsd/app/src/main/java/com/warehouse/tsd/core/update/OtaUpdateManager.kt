@@ -12,7 +12,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import com.warehouse.tsd.core.network.ConnectionSimulation
+import okhttp3.HttpUrl
 import okhttp3.Request
+import com.warehouse.tsd.core.network.TerminalInstallation
+import com.warehouse.tsd.core.network.terminalIdentityInterceptor
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -41,13 +44,17 @@ enum class InstallLaunchResult {
  * Проверяет /api/v1/app/update, скачивает APK в cacheDir/updates/, проверяет SHA-256
  * и запускает системный установщик Android через FileProvider.
  */
-class OtaUpdateManager(private val context: Context) {
+class OtaUpdateManager(
+    private val context: Context,
+    terminalIdentity: (HttpUrl) -> TerminalInstallation? = { null },
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
     private val client = ConnectionSimulation.newClientBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .addNetworkInterceptor(terminalIdentityInterceptor(terminalIdentity))
         .build()
 
     suspend fun checkForUpdate(apiBaseUrl: String, deviceToken: String): AppUpdateInfoDto? =

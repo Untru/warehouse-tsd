@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
+	<ScheduledJob uuid="92d312dc-58a9-4f0d-923c-ec9620c01a10">
+		<Properties>
+			<Name>ТСД_ПубликацияЗаданий</Name>
+			<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Публикация складских заданий</v8:content></v8:item></Synonym>
+			<MethodName>CommonModule.ТСД_ЖурналСервер.ОбслужитьСклады</MethodName>
+			<Use>true</Use>
+			<Predefined>true</Predefined>
+			<RestartCountOnFailure>3</RestartCountOnFailure>
+			<RestartIntervalOnFailure>60</RestartIntervalOnFailure>
+		</Properties>
+	</ScheduledJob>
+</MetaDataObject>
