@@ -1,2 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExchangePlanContent xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" version="2.20"/>
+<ExchangePlanContent xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" version="2.20">
+	<Item><Metadata>Document.PurchaseOrder</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.InventoryTransfer</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.VendorInvoice</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.ReturnOfGoodsFromCustomer</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.RequestForReturnOfGoodsFromCustomer</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.ReceiptOfGoodsFromCustodian</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.ByAssemblyDisassemblyOrder</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.SaleAdjustment</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.TransferOrder</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.AssemblyFromComponents</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.GoodsReceiptForStorage</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.OtherGoodsRecordingAsReceived</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.GoodsIssueNote</Metadata><AutoRecord>Deny</AutoRecord></Item>
+	<Item><Metadata>Document.InventoryRecount</Metadata><AutoRecord>Deny</AutoRecord></Item>
+</ExchangePlanContent>

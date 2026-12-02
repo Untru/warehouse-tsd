@@ -9,6 +9,17 @@ import xml.etree.ElementTree as ET
 
 SOURCE = Path(__file__).resolve().parent / "src"
 ADOPTED_NAMES = {
+    "InventoryTransfer": "ПеремещениеТоваров",
+    "VendorInvoice": "ПриобретениеТоваровУслуг",
+    "ReturnOfGoodsFromCustomer": "ВозвратТоваровОтКлиента",
+    "RequestForReturnOfGoodsFromCustomer": "ЗаявкаНаВозвратТоваровОтКлиента",
+    "ReceiptOfGoodsFromCustodian": "ПоступлениеТоваровОтХранителя",
+    "ByAssemblyDisassemblyOrder": "ЗаказНаСборку",
+    "SaleAdjustment": "КорректировкаРеализации",
+    "TransferOrder": "ЗаказНаПеремещение",
+    "AssemblyFromComponents": "СборкаТоваров",
+    "GoodsReceiptForStorage": "ПриемкаТоваровНаХранение",
+    "OtherGoodsRecordingAsReceived": "ПрочееОприходованиеТоваров",
     "GoodsToReceive": "ТоварыКПоступлению",
     "Companies": "Организации",
     "GoodsIssueNote": "РасходныйОрдерНаТовары",

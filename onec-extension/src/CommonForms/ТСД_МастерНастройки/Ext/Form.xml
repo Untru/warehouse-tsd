@@ -367,6 +367,61 @@
 								</LabelField>
 							</ChildItems>
 						</Table>
+						<UsualGroup name="ПроверкаДокумента" id="253">
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Почему нет документа на ТСД</v8:content>
+								</v8:item>
+								<v8:item>
+									<v8:lang>en</v8:lang>
+									<v8:content>Why a document is missing from the terminal</v8:content>
+								</v8:item>
+								<v8:item>
+									<v8:lang>ro</v8:lang>
+									<v8:content>De ce lipsește documentul de pe terminal</v8:content>
+								</v8:item>
+							</Title>
+							<ExtendedTooltip name="ПроверкаДокументаРасширеннаяПодсказка" id="254"/>
+							<ChildItems>
+								<InputField name="ДокументДиагностики" id="255">
+									<DataPath>ДокументДиагностики</DataPath>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Документ 1С</v8:content>
+										</v8:item>
+										<v8:item>
+											<v8:lang>en</v8:lang>
+											<v8:content>1C document</v8:content>
+										</v8:item>
+										<v8:item>
+											<v8:lang>ro</v8:lang>
+											<v8:content>Document 1C</v8:content>
+										</v8:item>
+									</Title>
+									<ContextMenu name="ДокументДиагностикиКонтекстноеМеню" id="256"/>
+									<ExtendedTooltip name="ДокументДиагностикиРасширеннаяПодсказка" id="257"/>
+									<Events>
+										<Event name="OnChange">ОбновитьШаг</Event>
+									</Events>
+								</InputField>
+								<InputField name="ПричинаПоДокументу" id="258">
+									<DataPath>ПричинаПоДокументу</DataPath>
+									<ReadOnly>true</ReadOnly>
+									<TitleLocation>None</TitleLocation>
+									<MultiLine>true</MultiLine>
+									<Height>3</Height>
+									<HorizontalStretch>true</HorizontalStretch>
+									<ContextMenu name="ПричинаПоДокументуКонтекстноеМеню" id="259"/>
+									<ExtendedTooltip name="ПричинаПоДокументуРасширеннаяПодсказка" id="260"/>
+								</InputField>
+								<Button name="ОткрытьДокументЗадания" id="261">
+									<CommandName>Form.Command.ОткрытьДокументЗадания</CommandName>
+									<ExtendedTooltip name="ОткрытьДокументЗаданияРасширеннаяПодсказка" id="262"/>
+								</Button>
+							</ChildItems>
+						</UsualGroup>
 						<Button name="ПолучателиЗадания" id="206"><CommandName>Form.Command.ПолучателиЗадания</CommandName><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Получатели задания</v8:content></v8:item></Title><ExtendedTooltip name="ПолучателиЗаданияРасширеннаяПодсказка" id="207"/></Button>
 					</ChildItems>
 				</Page>
@@ -703,6 +758,35 @@
 		</Attribute>
 		<Attribute name="ПоискЗадания" id="211"><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Номер или ID задания</v8:content></v8:item></Title><Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>150</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type></Attribute>
 		<Attribute name="СвязьТерминала" id="250"><Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>0</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type></Attribute>
+		<Attribute name="ДокументДиагностики" id="251">
+			<Type>
+				<v8:Type>cfg:DocumentRef.PurchaseOrder</v8:Type>
+				<v8:Type>cfg:DocumentRef.InventoryTransfer</v8:Type>
+				<v8:Type>cfg:DocumentRef.GoodsReceiptNote</v8:Type>
+				<v8:Type>cfg:DocumentRef.GoodsIssueNote</v8:Type>
+				<v8:Type>cfg:DocumentRef.InventoryRecount</v8:Type>
+				<v8:Type>cfg:DocumentRef.SalesOrder</v8:Type>
+				<v8:Type>cfg:DocumentRef.VendorInvoice</v8:Type>
+				<v8:Type>cfg:DocumentRef.ReturnOfGoodsFromCustomer</v8:Type>
+				<v8:Type>cfg:DocumentRef.RequestForReturnOfGoodsFromCustomer</v8:Type>
+				<v8:Type>cfg:DocumentRef.ReceiptOfGoodsFromCustodian</v8:Type>
+				<v8:Type>cfg:DocumentRef.ByAssemblyDisassemblyOrder</v8:Type>
+				<v8:Type>cfg:DocumentRef.SaleAdjustment</v8:Type>
+				<v8:Type>cfg:DocumentRef.TransferOrder</v8:Type>
+				<v8:Type>cfg:DocumentRef.AssemblyFromComponents</v8:Type>
+				<v8:Type>cfg:DocumentRef.GoodsReceiptForStorage</v8:Type>
+				<v8:Type>cfg:DocumentRef.OtherGoodsRecordingAsReceived</v8:Type>
+			</Type>
+		</Attribute>
+		<Attribute name="ПричинаПоДокументу" id="252">
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
+		</Attribute>
 	</Attributes>
 	<Commands>
 		<Command name="Карточка" id="84">
@@ -824,5 +908,22 @@
 		</Command>
 		<Command name="СтарыеТерминалы" id="212"><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Старые ТСД без подтверждения</v8:content></v8:item></Title><Action>СтарыеТерминалыНажатие</Action></Command>
 		<Command name="ПолучателиЗадания" id="213"><Title><v8:item><v8:lang>ru</v8:lang><v8:content>Получатели задания</v8:content></v8:item></Title><Action>ПолучателиЗаданияНажатие</Action></Command>
+		<Command name="ОткрытьДокументЗадания" id="214">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Открыть документ выбранного задания</v8:content>
+				</v8:item>
+				<v8:item>
+					<v8:lang>en</v8:lang>
+					<v8:content>Open the selected task document</v8:content>
+				</v8:item>
+				<v8:item>
+					<v8:lang>ro</v8:lang>
+					<v8:content>Deschideți documentul sarcinii selectate</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ОткрытьДокументЗаданияНажатие</Action>
+		</Command>
 	</Commands>
 </Form>

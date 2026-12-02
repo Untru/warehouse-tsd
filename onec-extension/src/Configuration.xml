@@ -46,7 +46,7 @@
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.11.1</Version>
+			<Version>0.11.2</Version>
 		</Properties>
 		<ChildObjects>
 			<Subsystem>ТСД_Склад</Subsystem>
@@ -56,6 +56,7 @@
 			<Role>ТСД_СервисныйОбмен</Role>
 			<CommonModule>ТСД_ТерминалыСервер</CommonModule>
 			<CommonModule>ТСД_ЖурналСервер</CommonModule>
+			<CommonModule>ТСД_РегистрацияУзловСервер</CommonModule>
 			<CommonModule>ТСД_ДоставкаСервер</CommonModule>
 			<CommonModule>ТСД_ПраваСервер</CommonModule>
 			<CommonModule>ТСД_ИнтеграцияСервер</CommonModule>
@@ -77,6 +78,17 @@
 			<Document>GoodsReceiptNote</Document>
 			<Document>InventoryRecount</Document>
 			<Document>PurchaseOrder</Document>
+			<Document>InventoryTransfer</Document>
+			<Document>VendorInvoice</Document>
+			<Document>ReturnOfGoodsFromCustomer</Document>
+			<Document>RequestForReturnOfGoodsFromCustomer</Document>
+			<Document>ReceiptOfGoodsFromCustodian</Document>
+			<Document>ByAssemblyDisassemblyOrder</Document>
+			<Document>SaleAdjustment</Document>
+			<Document>TransferOrder</Document>
+			<Document>AssemblyFromComponents</Document>
+			<Document>GoodsReceiptForStorage</Document>
+			<Document>OtherGoodsRecordingAsReceived</Document>
 			<Document>SalesOrder</Document>
 			<InformationRegister>ТСД_ПодключенияСтарыхКлиентов</InformationRegister>
 			<InformationRegister>ТСД_ТекущиеЗадания</InformationRegister>

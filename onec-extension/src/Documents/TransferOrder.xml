@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="6c32cea7-9592-5232-87be-dbddd8e682b1">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.TransferOrder" category="Object">
+				<xr:TypeId>9703cae2-a44e-5190-af81-25557654ef53</xr:TypeId>
+				<xr:ValueId>14db9fef-c7da-5450-9e45-8e7086904a3c</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.TransferOrder" category="Ref">
+				<xr:TypeId>76eddbcd-41e9-5880-9fcd-bb5137e7f0ac</xr:TypeId>
+				<xr:ValueId>dbe4741c-6386-5c19-a679-d36d2352fc81</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.TransferOrder" category="Selection">
+				<xr:TypeId>6c05726f-05fa-5d00-aafd-2d548e48b65c</xr:TypeId>
+				<xr:ValueId>fcb5178d-6803-5a0f-a560-1e2464eb1b4e</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.TransferOrder" category="List">
+				<xr:TypeId>a096f306-e458-52ac-b7df-699d82b0c1dc</xr:TypeId>
+				<xr:ValueId>0b32e324-46eb-5ff9-80ca-21242f348037</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.TransferOrder" category="Manager">
+				<xr:TypeId>f2ccee95-a438-5753-8f14-0a6d9dda519a</xr:TypeId>
+				<xr:ValueId>acfe7623-1403-5d24-a56a-92a49470508f</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>TransferOrder</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>a0254d97-793a-47e1-8640-7712761e87f0</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

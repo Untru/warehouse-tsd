@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="ba4803e6-b734-5ef0-9c15-1e27b6139029">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.SaleAdjustment" category="Object">
+				<xr:TypeId>3419aad8-e0a6-5724-a61a-2b9f9267a982</xr:TypeId>
+				<xr:ValueId>456e6190-34b6-55ff-ae6b-2313696efbab</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.SaleAdjustment" category="Ref">
+				<xr:TypeId>646c91c0-d74f-5978-9920-896d0092410b</xr:TypeId>
+				<xr:ValueId>33141944-5e96-517c-bda8-d1fa3b39bf0d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.SaleAdjustment" category="Selection">
+				<xr:TypeId>9bb66e1d-45f4-5b0f-b1fc-b1bbfb26d5af</xr:TypeId>
+				<xr:ValueId>82a8c13e-b3ad-5105-a0e7-51e353451304</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.SaleAdjustment" category="List">
+				<xr:TypeId>3d0b76d5-182e-59b5-af7b-acef56f2ca56</xr:TypeId>
+				<xr:ValueId>1eb5a426-f29f-5963-a014-43efe7306235</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.SaleAdjustment" category="Manager">
+				<xr:TypeId>7b964635-b1ea-504a-8e70-ace7ea2bb626</xr:TypeId>
+				<xr:ValueId>e105dada-d833-5fbb-989c-76a7d32f9dfe</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>SaleAdjustment</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>69ec59c6-f56d-4522-9097-9fe67516b81d</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

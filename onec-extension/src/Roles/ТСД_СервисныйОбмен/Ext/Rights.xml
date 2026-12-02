@@ -75,6 +75,7 @@
 	<object>
 		<name>ExchangePlan.ТСД_ОбменСТерминалами</name>
 		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
 	</object>
 	<object>
 		<name>AccumulationRegister.GoodsToReceive</name>
