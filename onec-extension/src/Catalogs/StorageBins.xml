@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Catalog uuid="9e0be752-c8bc-4670-9380-7786e52ab94a">
+		<InternalInfo>
+			<xr:GeneratedType name="CatalogObject.StorageBins" category="Object">
+				<xr:TypeId>28eda5c0-0d41-45e5-97bd-9940dee1446c</xr:TypeId>
+				<xr:ValueId>013e1679-6eb0-4255-9526-2658c5cd9b8a</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogRef.StorageBins" category="Ref">
+				<xr:TypeId>f573f7c0-9656-4b0b-9d9a-8d9d4acdb052</xr:TypeId>
+				<xr:ValueId>d421385a-b6c8-4fcf-a430-1ec72c382cbe</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogSelection.StorageBins" category="Selection">
+				<xr:TypeId>6113afed-e4d3-476c-bdbb-a5ac4f4953b6</xr:TypeId>
+				<xr:ValueId>1c8de800-e742-4e81-8ced-e8c992c0093d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogList.StorageBins" category="List">
+				<xr:TypeId>dd1f4bd5-9b4d-430b-9850-a16d416028f4</xr:TypeId>
+				<xr:ValueId>ad343026-b905-4dc2-8d04-1e938baaff81</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogManager.StorageBins" category="Manager">
+				<xr:TypeId>09da6979-bb10-4367-871f-1de8333a28f3</xr:TypeId>
+				<xr:ValueId>301105bd-ec32-4e34-ae6e-d1cb81254030</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>StorageBins</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>45fc64e2-aecd-481a-bcbe-307fcba05f97</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Catalog>
+</MetaDataObject>

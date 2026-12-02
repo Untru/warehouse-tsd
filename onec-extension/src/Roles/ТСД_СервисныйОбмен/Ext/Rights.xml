@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Rights xmlns="http://v8.1c.ru/8.2/roles" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Rights" version="2.15">
+<Rights xmlns="http://v8.1c.ru/8.2/roles" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Rights" version="2.20">
 	<setForNewObjects>false</setForNewObjects>
 	<setForAttributesByDefault>true</setForAttributesByDefault>
 	<independentRightsOfChildObjects>false</independentRightsOfChildObjects>
@@ -24,6 +24,13 @@
 		<right><name>Edit</name><value>true</value></right>
 	</object>
 	<object>
+		<name>InformationRegister.ТСД_ЗаданияПриемки</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+		<right><name>View</name><value>true</value></right>
+		<right><name>Edit</name><value>true</value></right>
+	</object>
+	<object>
 		<name>InformationRegister.ТСД_ПакетыОбмена</name>
 		<right><name>Read</name><value>true</value></right>
 		<right><name>Update</name><value>true</value></right>
@@ -40,9 +47,6 @@
 	<object>
 		<name>InformationRegister.ТСД_ПраваПользователей</name>
 		<right><name>Read</name><value>true</value></right>
-		<right><name>Update</name><value>true</value></right>
-		<right><name>View</name><value>true</value></right>
-		<right><name>Edit</name><value>true</value></right>
 	</object>
 	<object>
 		<name>InformationRegister.ТСД_НастройкиСкладов</name>
@@ -50,5 +54,70 @@
 		<right><name>Update</name><value>true</value></right>
 		<right><name>View</name><value>true</value></right>
 		<right><name>Edit</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Catalog.ТСД_Операции</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Catalog.ТСД_ПравилаДоступа</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Constant.ТСД_ПравилаДоступаПеренесены</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Catalog.ТСД_Терминалы</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Insert</name><value>true</value></right>
+	</object>
+	<object>
+		<name>ExchangePlan.ТСД_ОбменСТерминалами</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>AccumulationRegister.GoodsToReceive</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ТекущиеЗадания</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ЖурналЗаданий</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ПозицииСкладов</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_КПересчетуЗаданий</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_СостояниеДоставки</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_СтраницыДоставки</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ДоставкаЗаданий</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ПодключенияСтарыхКлиентов</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
 	</object>
 </Rights>

@@ -3,7 +3,9 @@ package com.warehouse.tsd
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import com.warehouse.tsd.core.network.ConnectionSimulation
 import android.view.KeyEvent
+import com.warehouse.tsd.core.database.receiptRemainder
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -65,7 +68,23 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.feature.receiving.SeriesOverride
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import java.text.NumberFormat
+import android.app.DatePickerDialog
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import com.warehouse.tsd.core.network.TerminalRegistrationCode
+import com.warehouse.tsd.core.database.TerminalOperationIssue
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import com.warehouse.tsd.feature.receiving.SeriesFields
 import java.time.LocalDate
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -293,7 +312,42 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    Surface(modifier = Modifier.fillMaxSize()) {
+                    val simulatedOffline by ConnectionSimulation.offline.collectAsStateWithLifecycle()
+                    var reviewId by remember { mutableStateOf<String?>(null) }
+                    reviewId?.let { id ->
+                        val doc = state.documents.find { it.docId == id && it.status == "RECEIPT_REVIEW" }
+                        if (doc == null) {
+                            LaunchedEffect(id) { reviewId = null }
+                        } else {
+                            val entries by remember(id) { viewModel.receiptReview(id) }.collectAsStateWithLifecycle(emptyList())
+                            val strings = LocalStrings.current
+                            AlertDialog(
+                                onDismissRequest = { reviewId = null },
+                                title = { Text("${strings.reviewReceipt} · ${doc.docNumber}") },
+                                text = {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        Text(strings.reviewReceiptHint)
+                                        entries.forEach {
+                                            val label = it.label ?: strings.finishReceiving
+                                            Text(listOfNotNull(label, it.quantity?.let(::fmtQty), it.status).joinToString(" · "))
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        enabled = entries.isNotEmpty() && entries.none { it.quantity != null && it.status == "PENDING" },
+                                        onClick = { viewModel.acknowledgeReceiptReview(id) },
+                                    ) { Text(strings.reviewAcknowledged) }
+                                },
+                                dismissButton = { TextButton(onClick = { reviewId = null }) { Text(strings.close) } },
+                            )
+                        }
+                    }
+                    ConnectionTestLayout(simulatedOffline, onToggle = {
+                        val enableOffline = !ConnectionSimulation.offline.value
+                        ConnectionSimulation.setOffline(applicationContext, enableOffline)
+                        if (!enableOffline && state.session != null) viewModel.syncNow()
+                    }) {
                         if (showCameraScanner) {
                             CameraScannerOverlay(
                                 onBarcodeScanned = { raw, sym ->
@@ -304,6 +358,7 @@ class MainActivity : ComponentActivity() {
                         } else when {
                             state.session == null -> BadgeLoginScreen(
                                 config = state.mdmConfig,
+                                terminalRegistration = state.terminalRegistrationCode,
                                 scannedBadge = state.scannedBadge,
                                 loginError = state.loginError,
                                 isBusy = state.isBusy,
@@ -338,6 +393,7 @@ class MainActivity : ComponentActivity() {
                             )
                             state.activeDocument == null -> DocumentListScreen(
                                 state = state,
+                                onReviewTerminalIssue = viewModel::reviewTerminalOperation,
                                 onSync = viewModel::syncNow,
                                 onOpenLogs = {
                                     logsRefreshTick++
@@ -351,7 +407,10 @@ class MainActivity : ComponentActivity() {
                                 onRunLookup = viewModel::runLookup,
                                 onRunTransfer = viewModel::runTransfer,
                                 onInputFocusChanged = viewModel::setManualInputFocused,
-                                onSelectDoc = viewModel::openDocument,
+                                onSelectDoc = { id ->
+                                    if (state.documents.any { it.docId == id && it.status == "RECEIPT_REVIEW" }) reviewId = id
+                                    else viewModel.openDocument(id)
+                                },
                                 onLogout = viewModel::logout,
                             )
                             else -> ReceivingScreen(
@@ -371,6 +430,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectLine = viewModel::selectLine,
                                 onSelectPackage = viewModel::selectPackage,
                                 onQuickAdjust = viewModel::quickAdjustActiveLine,
+                                onAcceptRemaining = viewModel::acceptRemaining,
                                 onOpenManualSeries = viewModel::openManualSeriesDialog,
                                 onDismissManualSeries = viewModel::dismissManualSeriesDialog,
                                 onApplyManualSeries = viewModel::applyManualSeries,
@@ -493,8 +553,80 @@ private fun OtaUpdateCard(
 }
 
 @Composable
+private fun TerminalIssuesDialog(
+    issues: List<TerminalOperationIssue>,
+    russian: Boolean,
+    onReview: (TerminalOperationIssue) -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (russian) "Отклонённые операции" else "Rejected operations") },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 350.dp)) {
+                items(issues, key = { it.kind + ":" + it.id }) { issue ->
+                    Text(terminalIssueMessage(issue, russian))
+                    TextButton(onClick = { onReview(issue) }) {
+                        Text(if (russian) "Отметить прочитанным" else "Mark reviewed")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text(if (russian) "Закрыть" else "Close") }
+        },
+    )
+}
+
+private fun terminalIssueMessage(issue: TerminalOperationIssue, russian: Boolean): String = when (issue.reason) {
+    "CONFLICT_WAREHOUSE_CHANGED" -> if (russian) "Склад задания изменился" else "The task warehouse changed"
+    "QUARANTINED_DOC_CLOSED", "DOC_CLOSED" -> if (russian) "Задание уже закрыто" else "The task is already closed"
+    "CONFLICT_OVER_RECEIPT" -> if (russian) "Скан сверх допустимого количества" else "Scan exceeds the allowed quantity"
+    "CONFLICT_UNEXPECTED_SKU" -> if (russian) "Товар отсутствует в задании" else "Product is not in the task"
+    "DUPLICATE_CIS" -> if (russian) "Код маркировки уже принят" else "Marking code already accepted"
+    "LEGACY_OWNER_UNKNOWN" -> if (russian) {
+        "Не удалось определить оператора старого завершения. Оно осталось в локальной очереди для разбора администратором."
+    } else {
+        "The operator of an old completion is unknown. It remains in the local queue for administrator review."
+    }
+    "ACCESS_DENIED", "FORBIDDEN" -> if (russian) "Нет доступа к операции" else "No access to the operation"
+    else -> if (issue.kind == "COMPLETE") {
+        if (russian) "Сервер отклонил завершение задания" else "The server rejected task completion"
+    } else {
+        if (russian) "Сервер отклонил скан" else "The server rejected the scan"
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun RegistrationDetails(
+    code: TerminalRegistrationCode,
+    language: String,
+    onRetry: (() -> Unit)? = null,
+) {
+    val clipboard = LocalClipboardManager.current
+    val russian = language == "ru"
+    val instruction = if (russian) {
+        "Выберите терминал в мастере регистрации 1С. При ручной регистрации передайте администратору ID и отпечаток."
+    } else {
+        "Select this terminal in the 1C registration wizard. For manual registration, share the ID and fingerprint with your administrator."
+    }
+    Text(instruction, color = Color(0xFFCBD5E1), fontSize = 12.sp)
+    Text("ID: ${code.id}", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+    val fingerprint = code.fingerprint.chunked(8).joinToString(" ")
+    Text("SHA-256: $fingerprint", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+    TextButton(onClick = { clipboard.setText(AnnotatedString(code.copyText())) }) {
+        Text(if (russian) "Скопировать ID и отпечаток" else "Copy ID and fingerprint")
+    }
+    if (onRetry != null) {
+        TextButton(onClick = onRetry) { Text(if (russian) "Повторить проверку" else "Retry registration") }
+    }
+}
+
+@Composable
 private fun BadgeLoginScreen(
     config: MdmConfig,
+    terminalRegistration: TerminalRegistrationCode?,
     scannedBadge: String?,
     loginError: String?,
     isBusy: Boolean,
@@ -673,6 +805,7 @@ private fun BadgeLoginScreen(
                     Text(if (showSettings) s.hideServerSettings else s.showServerSettings)
                 }
                 if (showSettings) {
+                    terminalRegistration?.let { RegistrationDetails(it, config.appLanguage) }
                     Text(s.languageLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
                     Spacer(Modifier.height(4.dp))
                     Row(
@@ -861,6 +994,7 @@ private fun BadgeLoginScreen(
 @Composable
 private fun DocumentListScreen(
     state: ReceivingUiState,
+    onReviewTerminalIssue: (TerminalOperationIssue) -> Unit,
     onSync: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenLanguage: () -> Unit,
@@ -875,6 +1009,15 @@ private fun DocumentListScreen(
     onLogout: () -> Unit,
 ) {
     val s = LocalStrings.current
+    var showTerminalIssues by remember(state.terminalContextId, state.workspaceAvailable) { mutableStateOf(false) }
+    if (showTerminalIssues && state.terminalOperationIssues.isNotEmpty()) {
+        TerminalIssuesDialog(
+            issues = state.terminalOperationIssues,
+            russian = state.mdmConfig.appLanguage == "ru",
+            onReview = onReviewTerminalIssue,
+            onClose = { showTerminalIssues = false },
+        )
+    }
     var showMoreMenu by remember { mutableStateOf(false) }
     var docTypeFilter by remember { mutableStateOf("ALL") } // ALL, RECEIVING, SHIPPING, INVENTORY
     var searchQuery by remember { mutableStateOf("") }
@@ -1144,6 +1287,20 @@ private fun DocumentListScreen(
                         )
                     }
                 }
+                state.terminalRegistrationMessage?.let { message ->
+                    Text(message, color = Color(0xFFFDE68A), fontSize = 12.sp)
+                    state.terminalRegistrationCode?.let {
+                        RegistrationDetails(it, state.mdmConfig.appLanguage, onRetry = onSync)
+                    }
+                }
+                if (state.terminalOperationIssues.isNotEmpty()) {
+                    val count = state.terminalOperationIssues.size
+                    val label = if (state.mdmConfig.appLanguage == "ru") "Операций требуют проверки: $count"
+                        else "Operations requiring review: $count"
+                    TextButton(onClick = { showTerminalIssues = true }) {
+                        Text(label, color = Color(0xFFFDE68A), fontSize = 12.sp)
+                    }
+                }
                 if (!state.syncStatusText.isNullOrBlank()) {
                     Text(
                         state.syncStatusText,
@@ -1159,8 +1316,12 @@ private fun DocumentListScreen(
             DarkIndustrialDock(
                 actions = listOf(
                     DockAction(icon = DockIcon.TASKS, label = s.dockTasks, selected = true, onClick = { }),
-                    DockAction(icon = DockIcon.PLUS, label = s.dockOps, onClick = onOpenFreeOps),
-                    DockAction(icon = DockIcon.SEARCH, label = s.dockInfo, onClick = { onOpenTool("LOOKUP") }),
+                    DockAction(
+                        icon = DockIcon.PLUS, label = s.dockOps,
+                        enabled = state.workspaceAvailable && state.session?.canAccessFreeOps(state.warehouseId) == true,
+                        onClick = onOpenFreeOps,
+                    ),
+                    DockAction(icon = DockIcon.SEARCH, label = s.dockInfo, enabled = state.workspaceAvailable, onClick = { onOpenTool("LOOKUP") }),
                     DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showMoreMenu, onClick = { showMoreMenu = true }),
                 )
             )
@@ -1376,13 +1537,14 @@ private fun DocumentSummaryCard(doc: DocumentEntity, onClick: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val titlePrefix = when (doc.docType) {
+                val titlePrefix = if (doc.status == "RECEIPT_REVIEW") s.reviewReceipt else when (doc.docType) {
                     "SHIPPING" -> s.docTypeShipping
                     "INVENTORY" -> if (doc.blindCount) s.docTypeInventoryBlind else s.docTypeInventory
                     else -> s.docTypeReceiving
                 }
                 val statusLabel = when (doc.status) {
                     "COMPLETED_OFFLINE" -> s.statusCompletedOffline
+                    "RECEIPT_REVIEW" -> s.reviewReceipt
                     "COMPLETED" -> s.statusCompleted
                     "IN_PROGRESS" -> s.statusInProgress
                     else -> doc.status
@@ -1947,6 +2109,7 @@ private fun ReceivingScreen(
     onSelectLine: (String) -> Unit,
     onSelectPackage: (String?) -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onAcceptRemaining: (DocumentLineWithProduct) -> Unit,
     onOpenManualSeries: () -> Unit,
     onDismissManualSeries: () -> Unit,
     onApplyManualSeries: (batch: String?, expiry: String?) -> Unit,
@@ -1992,17 +2155,20 @@ private fun ReceivingScreen(
                     )
                 )
             }
-            if (activeLine != null) {
+            if (activeLine != null && activeLine.seriesPolicy != "NONE") {
                 add(
                     SheetMenuItem(
                         icon = DockIcon.TASKS,
                         title = s.productSeriesTitle,
                         subtitle = state.activeSelection.seriesOverride?.batchNumber
-                            ?: activeLine.plannedBatchNumber
+                            ?: state.activeSelection.seriesOverride?.expiryDateIso
+                            ?: activeLine.plannedBatchNumber ?: activeLine.plannedExpiryDate
                             ?: s.productSeriesSub,
                         onClick = onOpenManualSeries,
                     )
                 )
+            }
+            if (activeLine != null) {
                 add(
                     SheetMenuItem(
                         icon = DockIcon.PRINT,
@@ -2079,83 +2245,17 @@ private fun ReceivingScreen(
         )
     }
 
-    // Диалог выбора плановой или создания новой серии для активной позиции
     if (state.phase4Overlay.showManualSeriesDialog && activeLine != null) {
-        val currentOv = state.activeSelection.seriesOverride
-        var batch by remember(activeLine.lineId, currentOv) {
-            mutableStateOf(currentOv?.batchNumber ?: activeLine.plannedBatchNumber ?: "")
-        }
-        var expiry by remember(activeLine.lineId, currentOv) {
-            mutableStateOf(currentOv?.expiryDateIso ?: activeLine.plannedExpiryDate ?: "")
-        }
-        AlertDialog(
-            onDismissRequest = onDismissManualSeries,
-            title = { Text(s.productSeriesTitle) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(activeLine.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    if (!activeLine.plannedBatchNumber.isNullOrBlank() || !activeLine.plannedExpiryDate.isNullOrBlank()) {
-                        DarkOutlineButton(
-                            onClick = {
-                                batch = activeLine.plannedBatchNumber.orEmpty()
-                                expiry = activeLine.plannedExpiryDate.orEmpty()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(38.dp),
-                        ) {
-                            Text(
-                                s.plannedSeriesBtn(activeLine.plannedBatchNumber ?: "—", activeLine.plannedExpiryDate ?: "—"),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
-                    DarkOutlineButton(
-                        onClick = {
-                            val today = LocalDate.now()
-                            batch = "SER-${today.toString().replace("-", "")}"
-                            expiry = today.plusMonths(12).toString()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp),
-                    ) {
-                        Text(s.createNewSeriesAuto, fontSize = 12.sp)
-                    }
-                    OutlinedTextField(
-                        value = batch,
-                        onValueChange = { batch = it },
-                        label = { Text(s.batchFieldLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    OutlinedTextField(
-                        value = expiry,
-                        onValueChange = { expiry = it },
-                        label = { Text(s.expiryFieldLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                }
-            },
-            confirmButton = {
-                DarkPrimaryButton(
-                    onClick = { onApplyManualSeries(batch, expiry) },
-                    modifier = Modifier.height(38.dp),
-                ) { Text(s.apply) }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissManualSeries) { Text(s.cancel) }
-            },
+        val fields = SeriesFields.forPolicy(activeLine.seriesPolicy)
+        val current = state.activeSelection.seriesOverride
+        SeriesEntryDialog(
+            key = activeLine.lineId, fields = fields, product = activeLine.productName,
+            title = s.productSeriesTitle, confirmLabel = s.apply,
+            initialBatch = current?.batchNumber ?: activeLine.plannedBatchNumber,
+            initialExpiry = current?.expiryDateIso ?: activeLine.plannedExpiryDate,
+            plannedBatch = activeLine.plannedBatchNumber, plannedExpiry = activeLine.plannedExpiryDate,
+            onConfirm = onApplyManualSeries, onDismiss = onDismissManualSeries,
+            onInputFocusChanged = onInputFocusChanged,
         )
     }
 
@@ -2211,58 +2311,11 @@ private fun ReceivingScreen(
     }
 
     state.pendingSeriesPrompt?.let { prompt ->
-        val today = remember { LocalDate.now() }
-        var batch by remember(prompt) { mutableStateOf(prompt.parsed.batchNumber ?: "SER-${today.toString().replace("-", "")}") }
-        var expiry by remember(prompt) { mutableStateOf(prompt.parsed.expiryDateIso ?: today.plusMonths(12).toString()) }
-        AlertDialog(
-            onDismissRequest = onCancelSeries,
-            title = { Text(s.seriesNotSetTitle) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(prompt.lookup.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    DarkOutlineButton(
-                        onClick = {
-                            batch = "SER-${today.toString().replace("-", "")}"
-                            expiry = today.plusMonths(12).toString()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp),
-                    ) {
-                        Text(s.generateNewSeries, fontSize = 12.sp)
-                    }
-                    OutlinedTextField(
-                        value = batch,
-                        onValueChange = { batch = it },
-                        label = { Text(s.batchNumberShortLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    OutlinedTextField(
-                        value = expiry,
-                        onValueChange = { expiry = it },
-                        label = { Text(s.expiryFieldLabel) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                }
-            },
-            confirmButton = {
-                DarkPrimaryButton(
-                    onClick = { onConfirmSeries(batch, expiry) },
-                    modifier = Modifier.height(38.dp),
-                ) { Text(s.acceptAction) }
-            },
-            dismissButton = {
-                TextButton(onClick = onCancelSeries) { Text(s.cancel) }
-            },
+        SeriesEntryDialog(
+            key = prompt, fields = SeriesFields.forPolicy(prompt.policy), product = prompt.productName,
+            title = s.seriesNotSetTitle, confirmLabel = s.acceptAction,
+            initialBatch = prompt.batch, initialExpiry = prompt.expiry,
+            onConfirm = onConfirmSeries, onDismiss = onCancelSeries, onInputFocusChanged = onInputFocusChanged,
         )
     }
 
@@ -2404,6 +2457,10 @@ private fun ReceivingScreen(
                 onSelectPackage = onSelectPackage,
                 onOpenManualSeries = onOpenManualSeries,
                 onQuickAdjust = onQuickAdjust,
+                onAcceptRemaining = onAcceptRemaining.takeIf {
+                    doc.docType == "RECEIVING" && !doc.blindCount &&
+                        doc.status in setOf("NEW", "IN_PROGRESS")
+                },
                 onOpenRecount = { activeLine?.let(onOpenRecount) },
                 onReportShortage = { activeLine?.let { onReportShortage(it.lineId) } },
                 onSync = onSync,
@@ -2601,6 +2658,7 @@ private fun StickyActiveLineStrip(
     onSelectPackage: (String?) -> Unit,
     onOpenManualSeries: () -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onAcceptRemaining: ((DocumentLineWithProduct) -> Unit)?,
     onOpenRecount: () -> Unit,
     onReportShortage: () -> Unit,
     onSync: () -> Unit,
@@ -2823,6 +2881,27 @@ private fun StickyActiveLineStrip(
                             maxLines = 1,
                         )
                     }
+                    if (onAcceptRemaining != null && !line.plannedQtyHidden) {
+                        val remaining = receiptRemainder(line.plannedQty, line.actualQty)
+                        val numberFormat = remember(s.lang) {
+                            NumberFormat.getNumberInstance(Locale.forLanguageTag(s.lang.code)).apply {
+                                isGroupingUsed = false
+                                maximumFractionDigits = 6
+                            }
+                        }
+                        val quantityLabel = numberFormat.format(remaining)
+                        DarkOutlineButton(
+                            onClick = { onAcceptRemaining(line) },
+                            enabled = remaining > 0,
+                            cornerRadius = 9.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.height(34.dp).widthIn(min = 48.dp).semantics {
+                                contentDescription = "${s.acceptRemainder} $quantityLabel ${line.baseUnit}"
+                            },
+                        ) {
+                            Text(quantityLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                     if (line.recountRequired) {
                         DarkOutlineButton(
                             onClick = onOpenRecount,
@@ -2876,6 +2955,70 @@ private fun StickyActiveLineStrip(
             }
         }
         HorizontalDivider(thickness = 1.5.dp, color = DockBg)
+    }
+}
+
+@Composable
+private fun SeriesEntryDialog(
+    key: Any, fields: SeriesFields, product: String, title: String, confirmLabel: String,
+    initialBatch: String?, initialExpiry: String?, onConfirm: (String?, String?) -> Unit,
+    onDismiss: () -> Unit, onInputFocusChanged: (Boolean) -> Unit,
+    plannedBatch: String? = null, plannedExpiry: String? = null,
+) {
+    val s = LocalStrings.current
+    var batch by remember(key) { mutableStateOf(initialBatch.orEmpty()) }
+    var expiry by remember(key) { mutableStateOf(initialExpiry.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(product, fontWeight = FontWeight.Bold)
+                if ((fields.batch && !plannedBatch.isNullOrBlank()) || (fields.expiry && !plannedExpiry.isNullOrBlank())) {
+                    TextButton(onClick = { batch = plannedBatch.orEmpty(); expiry = plannedExpiry.orEmpty() }) {
+                        Text(s.plannedSeriesBtn(if (fields.batch) plannedBatch.orEmpty() else "", if (fields.expiry) plannedExpiry.orEmpty() else ""))
+                    }
+                }
+                if (fields.batch) {
+                    OutlinedTextField(value = batch, onValueChange = { batch = it },
+                        label = { Text(s.batchNumberShortLabel) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) })
+                }
+                if (fields.expiry) {
+                    ExpiryCalendarField(expiry, { expiry = it })
+                    if (fields == SeriesFields.OPTIONAL && expiry.isNotBlank()) {
+                        TextButton(onClick = { expiry = "" }) { Text(s.clearExpiry) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            DarkPrimaryButton(
+                onClick = { onConfirm(batch.trim().takeIf { fields.batch && it.isNotEmpty() },
+                    expiry.takeIf { fields.expiry && it.isNotEmpty() }) },
+                enabled = fields.complete(batch, expiry), modifier = Modifier.height(38.dp),
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } },
+    )
+}
+
+@Composable
+private fun ExpiryCalendarField(isoDate: String, onSelect: (String) -> Unit) {
+    val s = LocalStrings.current
+    val context = LocalContext.current
+    val locale = Locale.forLanguageTag(s.lang.code)
+    val selected = isoDate.takeIf(SeriesFields::validDate)?.let(LocalDate::parse)
+    val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
+    OutlinedButton(onClick = {
+        val day = selected ?: LocalDate.now()
+        val themed = ContextThemeWrapper(context, android.R.style.Theme_Material_Light_Dialog_Alert)
+        themed.applyOverrideConfiguration(Configuration().apply { setLocale(locale) })
+        DatePickerDialog(themed, { _, year, month, date ->
+            onSelect(LocalDate.of(year, month + 1, date).toString())
+        }, day.year, day.monthValue - 1, day.dayOfMonth).show()
+    }, modifier = Modifier.fillMaxWidth()) {
+        Text(listOfNotNull(s.expiryFieldLabel, selected?.format(formatter)).joinToString(" · "))
     }
 }
 
@@ -2966,7 +3109,7 @@ private fun ProductDetailDialog(
                 }
                 val seriesInfo = when {
                     seriesOverride != null -> s.selectedSeriesInfo(seriesOverride.batchNumber ?: "—", seriesOverride.expiryDateIso)
-                    !line.plannedBatchNumber.isNullOrBlank() -> s.plannedSeriesInfo(line.plannedBatchNumber, line.plannedExpiryDate)
+                    !line.plannedBatchNumber.isNullOrBlank() || !line.plannedExpiryDate.isNullOrBlank() -> s.plannedSeriesInfo(line.plannedBatchNumber.orEmpty(), line.plannedExpiryDate)
                     line.seriesPolicy != "NONE" -> s.requiredSeriesInfo(line.seriesPolicy)
                     else -> s.noSeriesTracking
                 }
@@ -2980,6 +3123,7 @@ private fun ProductDetailDialog(
                 }
                 DarkOutlineButton(
                     onClick = onOpenManualSeries,
+                    enabled = line.seriesPolicy != "NONE",
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(36.dp),
@@ -3156,5 +3300,28 @@ private fun ScanResultCard(banner: LastScanBanner, mediaBaseUrl: String) {
                 Text(banner.statusText, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectionTestLayout(offline: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    val strings = LocalStrings.current
+    val background = if (offline) Color(0xFF78350F) else Color(0xFF0F172A)
+    Column(Modifier.fillMaxSize().background(background).statusBarsPadding()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (offline) strings.offlineSimulationActive else strings.connectionTest,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            TextButton(onClick = onToggle) {
+                Text(if (offline) strings.reconnectAction else strings.disconnectAction, color = Color.White)
+            }
+        }
+        Surface(modifier = Modifier.fillMaxSize()) { content() }
     }
 }

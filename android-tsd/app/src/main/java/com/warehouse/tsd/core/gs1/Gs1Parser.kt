@@ -1,5 +1,7 @@
 package com.warehouse.tsd.core.gs1
 
+import java.time.YearMonth
+
 data class ParsedBarcode(
     val raw: String,
     val isGs1: Boolean,
@@ -133,9 +135,12 @@ object Gs1Parser {
 
     private fun formatYyMmDd(yymmdd: String): String? {
         if (yymmdd.length != 6 || !yymmdd.all { it.isDigit() }) return null
-        val yy = yymmdd.substring(0, 2)
-        val mm = yymmdd.substring(2, 4)
-        val dd = yymmdd.substring(4, 6).let { if (it == "00") "01" else it }
-        return "20$yy-$mm-$dd"
+        val year = 2000 + yymmdd.substring(0, 2).toInt()
+        val month = yymmdd.substring(2, 4).toInt()
+        val day = yymmdd.substring(4, 6).toInt()
+        return runCatching {
+            val period = YearMonth.of(year, month)
+            (if (day == 0) period.atEndOfMonth() else period.atDay(day)).toString()
+        }.getOrNull()
     }
 }

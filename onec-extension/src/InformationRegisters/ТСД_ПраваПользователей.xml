@@ -1,6 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.15">
-	<InformationRegister uuid="7c6b9a10-2e4d-4b88-9c31-100000000090">
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" version="2.20">
+	<InformationRegister uuid="d8294834-fb60-4d31-b50a-04e95823c77b">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_ПраваПользователей" category="Record">
+				<xr:TypeId>48b46675-673b-53ca-9d26-cedeed380865</xr:TypeId>
+				<xr:ValueId>5abe747c-eaa2-58aa-9b24-d3f86608a4a1</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_ПраваПользователей" category="Manager">
+				<xr:TypeId>599ffbb6-f870-555c-908f-5457c8829c5d</xr:TypeId>
+				<xr:ValueId>9e9f33e4-819a-532a-87bc-b0cbc25f33e5</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_ПраваПользователей" category="Selection">
+				<xr:TypeId>362ac4cf-b696-5592-8d4c-3486217a555f</xr:TypeId>
+				<xr:ValueId>d3d47e32-318b-5252-ab30-af22d6880860</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_ПраваПользователей" category="List">
+				<xr:TypeId>9d42253b-cf0d-5f10-b055-19b2b1b3fcbf</xr:TypeId>
+				<xr:ValueId>7b19f5c8-8e42-50c2-a58a-4ea1fdb721f9</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_ПраваПользователей" category="RecordSet">
+				<xr:TypeId>f66f0c7e-ad6e-5e01-818d-b3eefe87f4a9</xr:TypeId>
+				<xr:ValueId>18ded05e-c9e3-59e2-89d0-b41bb7e49a5d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_ПраваПользователей" category="RecordKey">
+				<xr:TypeId>ee04a1ea-47d7-562a-8155-4a0cae924734</xr:TypeId>
+				<xr:ValueId>d4382d8d-7607-5158-930a-08788fc489d4</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_ПраваПользователей" category="RecordManager">
+				<xr:TypeId>129e9db6-7bb7-5d8c-8b5e-1d4d7e70c3f2</xr:TypeId>
+				<xr:ValueId>d38daa22-fd5f-5317-bc69-edac8305f9b8</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
 		<Properties>
 			<Name>ТСД_ПраваПользователей</Name>
 			<Synonym>
@@ -14,7 +44,8 @@
 			<Dimension uuid="7c6b9a10-2e4d-4b88-9c31-100000000091">
 				<Properties>
 					<Name>Пользователь</Name>
-					<Type><v8:Type>cfg:CatalogRef.Пользователи</v8:Type></Type>
+					<Type><v8:Type>cfg:CatalogRef.Users</v8:Type></Type>
+					<FillFromFillingValue>true</FillFromFillingValue>
 					<MainFilter>true</MainFilter>
 				</Properties>
 			</Dimension>
@@ -22,7 +53,7 @@
 				<Properties>
 					<Name>Организация</Name>
 					<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Организация (пусто = все)</v8:content></v8:item></Synonym>
-					<Type><v8:Type>cfg:CatalogRef.Организации</v8:Type></Type>
+					<Type><v8:Type>cfg:CatalogRef.Companies</v8:Type></Type>
 					<MainFilter>true</MainFilter>
 				</Properties>
 			</Dimension>
@@ -30,7 +61,7 @@
 				<Properties>
 					<Name>Склад</Name>
 					<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Склад (пусто = все)</v8:content></v8:item></Synonym>
-					<Type><v8:Type>cfg:CatalogRef.Склады</v8:Type></Type>
+					<Type><v8:Type>cfg:CatalogRef.Warehouses</v8:Type></Type>
 					<MainFilter>true</MainFilter>
 				</Properties>
 			</Dimension>

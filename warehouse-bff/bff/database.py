@@ -5,7 +5,7 @@ import json
 import sqlite3
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -72,8 +72,32 @@ class WarehouseStore:
         if column not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
+    def _upgrade_product_series_policy(self, conn: sqlite3.Connection) -> None:
+        # SQLite cannot alter a CHECK constraint in place.
+        conn.execute("PRAGMA foreign_keys=OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='products'").fetchone()
+            if row and "series_policy IN" in row["sql"] and "'REQUIRED_BATCH'" not in row["sql"]:
+                schema = row["sql"].replace("'REQUIRED_BATCH_AND_EXPIRY'", "'REQUIRED_BATCH', 'REQUIRED_BATCH_AND_EXPIRY'")
+                indexes = conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name='products' AND type IN ('index','trigger') AND sql IS NOT NULL").fetchall()
+                conn.execute("CREATE TABLE products_with_batch " + schema[schema.index("("):])
+                conn.execute("INSERT INTO products_with_batch SELECT * FROM products")
+                conn.execute("DROP TABLE products")
+                conn.execute("ALTER TABLE products_with_batch RENAME TO products")
+                for item in indexes:
+                    conn.execute(item["sql"])
+                if conn.execute("PRAGMA foreign_key_check").fetchone():
+                    raise sqlite3.IntegrityError("Invalid product reference during series policy upgrade")
+            conn.commit()
+        finally:
+            if conn.in_transaction:
+                conn.rollback()
+            conn.execute("PRAGMA foreign_keys=ON")
+
     def _init_schema(self) -> None:
         with self._lock, self._connect() as conn:
+            self._upgrade_product_series_policy(conn)
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS sync_seq (
@@ -115,7 +139,7 @@ class WarehouseStore:
                     track_expiry INTEGER NOT NULL DEFAULT 0,
                     track_marking INTEGER NOT NULL DEFAULT 0,
                     series_policy TEXT NOT NULL DEFAULT 'NONE'
-                        CHECK (series_policy IN ('NONE', 'OPTIONAL', 'REQUIRED_EXPIRY', 'REQUIRED_BATCH_AND_EXPIRY')),
+                        CHECK (series_policy IN ('NONE', 'OPTIONAL', 'REQUIRED_EXPIRY', 'REQUIRED_BATCH', 'REQUIRED_BATCH_AND_EXPIRY')),
                     image_hash TEXT,
                     deleted INTEGER NOT NULL DEFAULT 0,
                     updated_cursor INTEGER NOT NULL,
@@ -340,6 +364,15 @@ class WarehouseStore:
             self._ensure_column(conn, "document_participants", "last_seen_at", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "document_lines", "characteristic_id", "TEXT")
             self._ensure_column(conn, "scan_events", "characteristic_id", "TEXT")
+            self._ensure_column(conn, "scan_events", "line_id", "TEXT")
+            conn.execute("""
+                UPDATE scan_events SET line_id = (
+                    SELECT l.line_id FROM document_lines l
+                    WHERE l.doc_id = scan_events.doc_id AND l.sku_id = scan_events.sku_id
+                      AND COALESCE(l.characteristic_id, '') = COALESCE(scan_events.characteristic_id, '')
+                    ORDER BY l.rowid LIMIT 1
+                ) WHERE line_id IS NULL AND processing_state NOT IN ('QUARANTINED_DOC_CLOSED', 'DUPLICATE_CIS')
+            """)
             self._ensure_column(conn, "scan_events", "package_id", "TEXT")
             self._ensure_column(conn, "scan_events", "package_qty", "REAL")
             self._ensure_column(conn, "scan_events", "container_id", "TEXT")
@@ -819,7 +852,7 @@ class WarehouseStore:
         if not sku or not name.strip():
             raise DomainError(400, "INVALID_PRODUCT", "Укажите skuId и наименование товара")
         policy = series_policy.strip().upper() or "NONE"
-        if policy not in ("NONE", "OPTIONAL", "REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY"):
+        if policy not in ("NONE", "OPTIONAL", "REQUIRED_EXPIRY", "REQUIRED_BATCH", "REQUIRED_BATCH_AND_EXPIRY"):
             raise DomainError(400, "INVALID_SERIES_POLICY", f"Недопустимая политика серий: {series_policy}")
 
         with self._lock, self._connect() as conn:
@@ -1296,17 +1329,17 @@ class WarehouseStore:
             (doc_id,),
         ).fetchall()
 
-        op_by_dim: dict[tuple[str, str], dict[str, float]] = {}
-        op_names_by_dim: dict[tuple[str, str], dict[str, float]] = {}
-        series_by_dim: dict[tuple[str, str], dict[tuple[str | None, str | None], float]] = {}
-        pkg_by_dim: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
-        container_by_dim: dict[tuple[str, str], dict[str, float]] = {}
-        cis_by_dim: dict[tuple[str, str], dict[str, float]] = {}
+        op_by_dim: dict[str, dict[str, float]] = {}
+        op_names_by_dim: dict[str, dict[str, float]] = {}
+        series_by_dim: dict[str, dict[tuple[str | None, str | None], float]] = {}
+        pkg_by_dim: dict[str, dict[str, dict[str, Any]]] = {}
+        container_by_dim: dict[str, dict[str, float]] = {}
+        cis_by_dim: dict[str, dict[str, float]] = {}
 
         for ev in valid_events:
             if not ev["sku_id"]:
                 continue
-            dim = (ev["sku_id"], ev["characteristic_id"] or "")
+            dim = ev["line_id"]
             qty = float(ev["qty_delta"])
             op_by_dim.setdefault(dim, {})
             op_by_dim[dim][ev["operator_id"]] = round(op_by_dim[dim].get(ev["operator_id"], 0.0) + qty, 3)
@@ -1387,15 +1420,15 @@ class WarehouseStore:
     def _line_dto(
         self,
         l: sqlite3.Row,
-        op_by_dim: dict[tuple[str, str], dict[str, float]],
-        op_names_by_dim: dict[tuple[str, str], dict[str, float]],
-        series_by_dim: dict[tuple[str, str], dict[tuple[str | None, str | None], float]],
-        pkg_by_dim: dict[tuple[str, str], dict[str, dict[str, Any]]],
-        container_by_dim: dict[tuple[str, str], dict[str, float]],
-        cis_by_dim: dict[tuple[str, str], dict[str, float]],
+        op_by_dim: dict[str, dict[str, float]],
+        op_names_by_dim: dict[str, dict[str, float]],
+        series_by_dim: dict[str, dict[tuple[str | None, str | None], float]],
+        pkg_by_dim: dict[str, dict[str, dict[str, Any]]],
+        container_by_dim: dict[str, dict[str, float]],
+        cis_by_dim: dict[str, dict[str, float]],
         hide_plan: bool = False,
     ) -> dict[str, Any]:
-        dim = (l["sku_id"], l["characteristic_id"] or "")
+        dim = l["line_id"]
         return {
             "lineId": l["line_id"],
             "skuId": l["sku_id"],
@@ -1493,6 +1526,7 @@ class WarehouseStore:
 
         with self._lock, self._connect() as conn:
             now_iso = utc_now_iso()
+            conn.execute("BEGIN IMMEDIATE")
             for ev in events:
                 event_id = str(ev.get("eventId") or "").strip()
                 doc_id = str(ev.get("docId") or "").strip()
@@ -1612,21 +1646,45 @@ class WarehouseStore:
                 prod_info = conn.execute("SELECT series_policy FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
                 series_policy = prod_info["series_policy"] if prod_info else "NONE"
 
-                # Если в строке приёмки задана плановая серия от 1С, а в скане серия не указана — подставляем плановую
-                if not batch_number or not expiry_date:
-                    plan_line = conn.execute(
-                        """
-                        SELECT planned_batch_number, planned_expiry_date FROM document_lines
-                        WHERE doc_id = ? AND sku_id = ? AND COALESCE(characteristic_id, '') = COALESCE(?, '')
-                        LIMIT 1
-                        """,
-                        (doc_id, sku_id, characteristic_id),
-                    ).fetchone()
-                    if plan_line:
-                        if not batch_number and plan_line["planned_batch_number"]:
-                            batch_number = plan_line["planned_batch_number"]
-                        if not expiry_date and plan_line["planned_expiry_date"]:
-                            expiry_date = plan_line["planned_expiry_date"]
+                requested_line = ev.get("lineId")
+                matches = conn.execute(
+                    """
+                    SELECT * FROM document_lines
+                    WHERE doc_id = ? AND sku_id = ? AND COALESCE(characteristic_id, '') = COALESCE(?, '')
+                      AND (? IS NULL OR line_id = ?)
+                    LIMIT 2
+                    """,
+                    (doc_id, sku_id, characteristic_id, requested_line, requested_line),
+                ).fetchall()
+                if len(matches) > 1 or (requested_line and not matches):
+                    acks.append({"eventId": event_id, "status": "REJECTED", "message": "Выберите строку плана"})
+                    continue
+                line = matches[0] if matches else None
+                if ev.get("fillRemaining") is True:
+                    if doc["doc_type"] != "RECEIVING" or not requested_line or line is None or qty_delta <= 0:
+                        acks.append({"eventId": event_id, "status": "REJECTED", "message": "Недоступная строка приёмки"})
+                        continue
+                    if round(line["actual_qty"] + qty_delta, 6) > line["planned_qty"]:
+                        acks.append({"eventId": event_id, "status": "CONFLICT_OVER_RECEIPT", "message": "Остаток уже изменился"})
+                        touched_doc_ids.add(doc_id)
+                        continue
+
+                if line is not None:
+                    batch_number = batch_number or line["planned_batch_number"]
+                    expiry_date = expiry_date or line["planned_expiry_date"]
+
+                if series_policy == "REQUIRED_EXPIRY":
+                    batch_number = None
+                elif series_policy == "REQUIRED_BATCH":
+                    expiry_date = None
+                if expiry_date and series_policy in ("REQUIRED_EXPIRY", "REQUIRED_BATCH_AND_EXPIRY", "OPTIONAL"):
+                    try:
+                        valid = date.fromisoformat(expiry_date).isoformat() == expiry_date
+                    except (TypeError, ValueError):
+                        valid = False
+                    if not valid:
+                        acks.append({"eventId": event_id, "status": "REJECTED", "message": "INVALID_EXPIRY_DATE"})
+                        continue
 
                 # 4. Проверка политики серий и сроков годности 1С
                 if qty_delta > 0:
@@ -1638,6 +1696,9 @@ class WarehouseStore:
                                 "message": "SERIES_EXPIRY_REQUIRED: для товара обязательно указать срок годности",
                             }
                         )
+                        continue
+                    if series_policy == "REQUIRED_BATCH" and not batch_number:
+                        acks.append({"eventId": event_id, "status": "REJECTED", "message": "SERIES_BATCH_REQUIRED"})
                         continue
                     if series_policy == "REQUIRED_BATCH_AND_EXPIRY" and (not batch_number or not expiry_date):
                         acks.append(
@@ -1695,16 +1756,6 @@ class WarehouseStore:
                     (doc_id, operator_id, now_iso, now_iso),
                 )
 
-                # 7. Поиск строки в разрезе (doc_id, sku_id, characteristic_id)
-                line = conn.execute(
-                    """
-                    SELECT * FROM document_lines
-                    WHERE doc_id = ? AND sku_id = ? AND COALESCE(characteristic_id, '') = COALESCE(?, '')
-                    LIMIT 1
-                    """,
-                    (doc_id, sku_id, characteristic_id),
-                ).fetchone()
-
                 if line is None:
                     if not bool(doc["allow_unexpected_sku"]):
                         acks.append(
@@ -1728,6 +1779,7 @@ class WarehouseStore:
                     proc_state = "CONFLICT_UNEXPECTED_SKU"
                     ack_msg = "Товар/характеристика вне плана накладной (пересорт)"
                 else:
+                    line_id = line["line_id"]
                     # Контроль ячейки отбора (для адресной отгрузки с require_cell_scan=1)
                     if doc["doc_type"] == "SHIPPING" and bool(doc["require_cell_scan"]) and line["expected_cell_id"] and qty_delta > 0:
                         scanned_cell = (str(ev.get("cellId") or "").strip())
@@ -1780,13 +1832,13 @@ class WarehouseStore:
                 conn.execute(
                     """
                     INSERT INTO scan_events
-                    (event_id, doc_id, operator_id, device_id, sku_id, characteristic_id, package_id, package_qty,
+                    (line_id, event_id, doc_id, operator_id, device_id, sku_id, characteristic_id, package_id, package_qty,
                      raw_barcode, gtin, serial_or_cis, batch_number, expiry_date, cell_id, container_id,
                      qty_delta, source, processing_state, scanned_at, received_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        event_id, doc_id, operator_id, ev_device_id, sku_id, characteristic_id, package_id, package_qty,
+                        line_id, event_id, doc_id, operator_id, ev_device_id, sku_id, characteristic_id, package_id, package_qty,
                         raw_barcode, ev.get("gtin") or parsed.gtin, serial_or_cis, batch_number, expiry_date,
                         ev.get("cellId"), container_id, qty_delta, source, proc_state, scanned_at, now_iso,
                     ),
@@ -1934,6 +1986,7 @@ class WarehouseStore:
                 "comment": comment,
                 "lines": [
                     {
+                        "lineId": l["lineId"],
                         "skuId": l["skuId"],
                         "characteristicId": l["characteristicId"],
                         "characteristicName": l["characteristicName"],

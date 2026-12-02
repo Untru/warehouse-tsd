@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="417c3670-a2e3-4413-adf3-c69e85330111">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.InventoryRecount" category="Object">
+				<xr:TypeId>8312c128-8620-4409-9126-1ab514a5c2b4</xr:TypeId>
+				<xr:ValueId>87fe35aa-7a1d-4d1f-963e-bae578f7124e</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.InventoryRecount" category="Ref">
+				<xr:TypeId>7e064664-4b83-4971-8caa-a2d8e929c229</xr:TypeId>
+				<xr:ValueId>53479340-2d6f-41c1-adde-378f5c11a19b</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.InventoryRecount" category="Selection">
+				<xr:TypeId>d1176703-1ab5-4ed6-b88d-f27c67a83913</xr:TypeId>
+				<xr:ValueId>a603a6d2-7760-4f27-8703-827bf5a99867</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.InventoryRecount" category="List">
+				<xr:TypeId>c87d42f8-6b4b-4a37-83b1-e48fb004e02a</xr:TypeId>
+				<xr:ValueId>adc060ac-b871-42fc-8875-df1c2924146f</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.InventoryRecount" category="Manager">
+				<xr:TypeId>3f91fc0a-13e4-4c0d-a838-a1cd4a71b014</xr:TypeId>
+				<xr:ValueId>6ee5d062-af9a-4ba1-a2fa-e741d064baf6</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>InventoryRecount</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>852cd565-1094-4515-9352-2ed625a00830</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

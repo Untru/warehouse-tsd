@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PredefinedData xmlns="http://v8.1c.ru/8.3/xcf/predef" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CatalogPredefinedItems" version="2.20">
+	<Item id="a2203574-85b5-4cda-96e4-3848a2382677">
+		<Name>RECEIVING</Name>
+		<Code>RECEIVING</Code>
+		<Description>Приёмка</Description>
+		<IsFolder>false</IsFolder>
+	</Item>
+	<Item id="80fed964-0356-4c73-8cf5-7fb6dcd8e19d">
+		<Name>SHIPPING</Name>
+		<Code>SHIPPING</Code>
+		<Description>Отгрузка</Description>
+		<IsFolder>false</IsFolder>
+	</Item>
+	<Item id="6b67d4cc-b717-41af-a92c-43ef4b925f4c">
+		<Name>INVENTORY</Name>
+		<Code>INVENTORY</Code>
+		<Description>Плановый пересчёт</Description>
+		<IsFolder>false</IsFolder>
+	</Item>
+	<Item id="cfaad6be-50ce-48b9-9f8d-8205c8cbb30e">
+		<Name>FREE_OPS</Name>
+		<Code>FREE_OPS</Code>
+		<Description>Свободные операции</Description>
+		<IsFolder>false</IsFolder>
+	</Item>
+</PredefinedData>

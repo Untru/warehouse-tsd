@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Catalog uuid="ead1a22a-58f5-405a-ab5c-cd621b9900f4">
+		<InternalInfo>
+			<xr:GeneratedType name="CatalogObject.Warehouses" category="Object">
+				<xr:TypeId>dc169b70-ee16-467f-b693-c90dfd31b5b4</xr:TypeId>
+				<xr:ValueId>ba1ef866-fc3a-42a5-a28c-8b70761effc4</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogRef.Warehouses" category="Ref">
+				<xr:TypeId>103819fe-dea1-4288-9335-b4a40ccd502d</xr:TypeId>
+				<xr:ValueId>97a69df7-4f57-4584-b7b3-93132a87db5b</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogSelection.Warehouses" category="Selection">
+				<xr:TypeId>a04d960f-20c3-40a9-8927-2e35fe786908</xr:TypeId>
+				<xr:ValueId>e81ac7ab-b76a-4dc9-a199-81c17c67401a</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogList.Warehouses" category="List">
+				<xr:TypeId>455d10de-38fb-469e-ad55-bfd3e3bef63d</xr:TypeId>
+				<xr:ValueId>3a6cf4dd-0732-4c3c-9a5f-b6973f540989</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogManager.Warehouses" category="Manager">
+				<xr:TypeId>976d6003-47fc-401e-9bf1-57345f605cdc</xr:TypeId>
+				<xr:ValueId>c21f2c31-0ea7-48e6-927c-e61a2e18e7b0</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>Warehouses</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>07b3c407-9a3a-4f94-b798-226c96d66840</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Catalog>
+</MetaDataObject>

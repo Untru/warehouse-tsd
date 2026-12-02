@@ -49,4 +49,9 @@ class Gs1ParserTest {
         assertEquals("2027-05-31", parsed.expiryDateIso)
         assertEquals("LOT-42", parsed.batchNumber)
     }
+    @Test
+    fun `expiry without a day uses month end and impossible dates are rejected`() {
+        assertEquals("2028-02-29", Gs1Parser.parse("010978599022202117280200").expiryDateIso)
+        assertEquals(null, Gs1Parser.parse("010978599022202117270231").expiryDateIso)
+    }
 }

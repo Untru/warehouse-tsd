@@ -1,6 +1,7 @@
 package com.warehouse.tsd.core.sync
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -13,6 +14,7 @@ import coil3.request.ImageRequest
 import com.warehouse.tsd.BuildConfig
 import com.warehouse.tsd.WarehouseTsdApplication
 import com.warehouse.tsd.core.auth.AuthRepository
+import com.warehouse.tsd.core.auth.OperatorSession
 import com.warehouse.tsd.core.database.BarcodeEntity
 import com.warehouse.tsd.core.database.CharacteristicEntity
 import com.warehouse.tsd.core.database.DocumentEntity
@@ -23,12 +25,17 @@ import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.core.database.PendingCompletionEntity
 import com.warehouse.tsd.core.database.ProductEntity
 import com.warehouse.tsd.core.database.SyncMetaEntity
-import com.warehouse.tsd.core.database.WarehouseDao
+import com.warehouse.tsd.core.database.TerminalSnapshotChunk
+import com.warehouse.tsd.core.database.TerminalSyncState
+import com.warehouse.tsd.core.database.WarehouseDatabase
+import com.warehouse.tsd.core.database.cacheKey
 import com.warehouse.tsd.core.diagnostics.RingLogger
 import com.warehouse.tsd.core.gs1.Gs1Parser
+import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.ApiErrorDto
 import com.warehouse.tsd.core.network.BffApiService
+import com.warehouse.tsd.core.database.RECEIPT_REMAINDER_SOURCE
 import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
 import com.warehouse.tsd.core.network.DeviceLogPayloadDto
@@ -49,8 +56,24 @@ import com.warehouse.tsd.core.network.SyncFreeOpsRequestDto
 import com.warehouse.tsd.core.network.TransferRequestDto
 import com.warehouse.tsd.core.network.TransferResponseDto
 import com.warehouse.tsd.core.network.WarehouseDocumentDto
+import com.warehouse.tsd.core.network.BarcodeDto
+import com.warehouse.tsd.core.network.CharacteristicDto
+import com.warehouse.tsd.core.network.PackageDto
+import com.warehouse.tsd.core.network.OperatorAccessSnapshot
+import com.warehouse.tsd.core.network.TerminalAckRequestDto
+import com.warehouse.tsd.core.network.TerminalInstallations
+import com.warehouse.tsd.core.network.TerminalPageDto
+import com.warehouse.tsd.core.network.TerminalRegistrationCode
+import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.builtins.ListSerializer
 import retrofit2.HttpException
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 
 sealed class CompleteResult {
@@ -79,18 +102,58 @@ data class SyncSummary(
  */
 class SyncManager(
     private val context: Context,
-    private val dao: WarehouseDao,
+    private val database: WarehouseDatabase,
     private val mdmRepo: MdmConfigRepository,
     private val authRepo: AuthRepository,
+    private val installations: TerminalInstallations,
 ) {
-    private fun api(): BffApiService {
-        val cfg = mdmRepo.config.value
+    private val dao = database.warehouseDao()
+    // A delayed join or delta must never overwrite a newer scan acknowledgement or receipt round.
+    private val documentExchange = Mutex()
+
+    private data class ExchangeRun(val config: MdmConfig, val session: OperatorSession)
+
+    private class ExchangeContextChanged : CancellationException("Operator or server changed during sync")
+
+    data class RegistrationNotice(val contextId: String, val message: String)
+
+    private val _registrationNotice = MutableStateFlow<RegistrationNotice?>(null)
+    val registrationNotice = _registrationNotice.asStateFlow()
+
+    fun registrationCode(config: MdmConfig): TerminalRegistrationCode? =
+        installations.supported(config)?.registrationCode()
+
+    fun terminalContext(config: MdmConfig, session: OperatorSession): String? =
+        installations.contextId(config, session.operatorId)
+
+    fun isCurrentEndpoint(config: MdmConfig, session: OperatorSession): Boolean =
+        session.connectionBase == AuthRepository.endpoint(config.apiBaseUrl)
+
+    private fun currentRun(): ExchangeRun? {
+        val session = authRepo.session.value ?: return null
+        val config = mdmRepo.config.value
+        return ExchangeRun(config, session).takeIf { isCurrentEndpoint(config, session) }
+    }
+
+    private fun checkRun(run: ExchangeRun) {
+        val current = currentRun()
+        if (current == null || current.session.operatorId != run.session.operatorId ||
+            current.session.accessToken != run.session.accessToken ||
+            current.session.connectionBase != run.session.connectionBase ||
+            current.config.isDirectTerminalEndpoint() != run.config.isDirectTerminalEndpoint()) {
+            throw ExchangeContextChanged()
+        }
+    }
+
+    private fun api(run: ExchangeRun? = currentRun()): BffApiService {
+        val cfg = run?.config ?: mdmRepo.config.value
         return BffClientFactory.create(
             baseUrl = cfg.apiBaseUrl,
             deviceTokenProvider = { cfg.deviceToken },
-            accessTokenProvider = { authRepo.session.value?.accessToken },
+            accessTokenProvider = { run?.session?.accessToken },
             basicUserProvider = { cfg.httpBasicUser },
             basicPasswordProvider = { cfg.httpBasicPassword },
+            terminalIdentity = { installations.requestIdentity(cfg, it) },
         )
     }
 
@@ -108,35 +171,87 @@ class SyncManager(
         )
     }
 
-    suspend fun syncAll(): SyncSummary {
-        if (authRepo.session.value?.accessToken.isNullOrBlank()) {
+    suspend fun syncAll(): SyncSummary = documentExchange.withLock {
+        val run = currentRun()
+            ?: return SyncSummary(error = "Адрес сервера изменился. Войдите ещё раз.")
+        if (run.session.accessToken.isNullOrBlank()) {
             return SyncSummary(error = "Оффлайн-сессия: войдите онлайн для синхронизации")
         }
+        val service = api(run)
+        var terminalContextId: String? = null
         return try {
-            val pushed = pushPendingOutbox()
-            val updatedDocs = pullCatalogAndDocs()
-            SyncSummary(syncedEvents = pushed, updatedDocuments = updatedDocs)
-        } catch (http: HttpException) {
-            if (http.code() == 401) {
-                RingLogger.log("AUTH", "HTTP 401 during sync -> forcing logout")
-                authRepo.logout()
-                SyncSummary(error = "Сессия устарела — войдите по бейджу заново", sessionExpired = true)
+            installations.negotiate(run.config, service)
+            checkRun(run)
+            terminalContextId = terminalContext(run.config, run.session)
+            prepareContext(run, terminalContextId)
+            if (terminalContextId != null) {
+                val updated = pullTerminalPages(run, service, terminalContextId)
+                _registrationNotice.value = null
+                val pushed = flushOutbox(run, service)
+                SyncSummary(syncedEvents = pushed, updatedDocuments = updated)
             } else {
-                SyncSummary(error = "Ошибка сервера: HTTP ${http.code()}")
+                val pushed = flushOutbox(run, service)
+                val updated = pullLegacyCatalogAndDocs(run, service)
+                SyncSummary(syncedEvents = pushed, updatedDocuments = updated)
             }
+        } catch (_: ExchangeContextChanged) {
+            SyncSummary()
+        } catch (http: HttpException) {
+            try {
+                checkRun(run)
+            } catch (_: ExchangeContextChanged) {
+                return SyncSummary()
+            }
+            val error = http.apiError()
+            if (terminalContextId != null && error?.code == "TERMINAL_PENDING") {
+                hideTerminalContext(run, terminalContextId)
+                val message = error.message ?: "Терминал ожидает регистрации администратором."
+                _registrationNotice.value = RegistrationNotice(terminalContextId, message)
+                return SyncSummary(error = message)
+            }
+            when (http.code()) {
+                401 -> {
+                    RingLogger.log("AUTH", "HTTP 401 during sync -> forcing logout")
+                    authRepo.logout()
+                    SyncSummary(error = "Сессия устарела — войдите по бейджу заново", sessionExpired = true)
+                }
+                403 -> {
+                    if (terminalContextId != null) {
+                        hideTerminalContext(run, terminalContextId)
+                        _registrationNotice.value = null
+                    }
+                    SyncSummary(error = error?.message ?: "Ошибка сервера: HTTP 403")
+                }
+                else -> SyncSummary(error = "Ошибка сервера: HTTP ${http.code()}")
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             SyncSummary(error = e.message ?: "Ошибка связи с сервером")
         }
     }
 
-    suspend fun pushPendingOutbox(): Int {
+    suspend fun pushPendingOutbox(): Int = documentExchange.withLock {
+        val run = currentRun() ?: return@withLock 0
+        if (run.session.accessToken.isNullOrBlank()) return@withLock 0
+        val contextId = terminalContext(run.config, run.session)
+        if (contextId != null && !dao.isReadyTerminalContext(contextId)) return@withLock 0
+        if (contextId == null && dao.getTerminalSyncState() != null) return@withLock 0
+        flushOutbox(run, api(run))
+    }
+
+    private suspend fun flushOutbox(run: ExchangeRun, service: BffApiService): Int {
         var totalSent = 0
-        val pending = dao.getPendingEvents(limit = 200)
-        if (pending.isNotEmpty()) {
+        while (true) {
+            checkRun(run)
+            val pending = dao.getPendingEvents(limit = 200)
+            if (pending.isEmpty()) break
             val payload = PushEventsRequestDto(
                 events = pending.map { e ->
                     ScanEventPayloadDto(
+                        warehouseId = e.warehouseId.takeIf { e.terminalContext.isNotEmpty() },
                         eventId = e.eventId,
+                        lineId = e.lineId,
                         docId = e.docId,
                         operatorId = e.operatorId,
                         deviceId = e.deviceId,
@@ -151,70 +266,79 @@ class SyncManager(
                         expiryDate = e.expiryDateIso,
                         containerId = e.containerId,
                         qtyDelta = e.qtyDelta,
-                        source = e.source,
+                        source = if (e.source == RECEIPT_REMAINDER_SOURCE) "MANUAL_INPUT" else e.source,
+                        fillRemaining = e.source == RECEIPT_REMAINDER_SOURCE,
                         scannedAt = Instant.ofEpochMilli(e.scannedAtEpochMs).toString(),
                     )
                 }
             )
-            val res = api().pushEvents(payload)
+            val res = service.pushEvents(payload)
+            checkRun(run)
+            var progressed = false
+            val requestedIds = pending.mapTo(mutableSetOf()) { it.eventId }
             for (ack in res.acks) {
-                val mappedStatus = when (ack.status) {
-                    "ACCEPTED", "DUPLICATE" -> {
-                        totalSent++
-                        "SYNCED"
-                    }
-                    "CONFLICT_OVER_RECEIPT", "CONFLICT_UNEXPECTED_SKU" -> {
-                        totalSent++
-                        "CONFLICT"
-                    }
-                    "DUPLICATE_CIS" -> "DUPLICATE_CIS"
-                    "QUARANTINED_DOC_CLOSED" -> "QUARANTINED"
-                    else -> "PENDING"
-                }
-                dao.updateEventSyncStatus(ack.eventId, mappedStatus)
+                if (ack.eventId !in requestedIds) continue
+                val reason = ack.code ?: ack.status
+                val mappedStatus = scanAcknowledgementStatus(ack.status, reason)
+                if (mappedStatus == "SYNCED" || mappedStatus == "CONFLICT") totalSent++
+                if (mappedStatus != "PENDING") progressed = true
+                dao.updateEventSyncStatus(ack.eventId, mappedStatus, reason.takeIf { mappedStatus !in setOf("SYNCED", "PENDING") })
             }
             for (doc in res.updatedDocuments) {
-                saveDocumentDto(doc)
+                // Only the delivery channel may introduce a v2 task to this cache.
+                if (terminalContext(run.config, run.session) == null || dao.documentStatus(doc.docId) != null) {
+                    saveDocumentDto(doc)
+                }
             }
+            if (!progressed) break
         }
 
         // Выгружаем оффлайн-завершения заданий (после отправки сканов!)
-        totalSent += pushPendingCompletions()
+        totalSent += pushPendingCompletions(run, service)
         // Выгружаем черновики свободных оффлайн-операций
-        totalSent += pushPendingFreeOperations()
+        totalSent += pushPendingFreeOperations(run, service)
         return totalSent
     }
 
-    private suspend fun pushPendingCompletions(): Int {
+    private suspend fun pushPendingCompletions(run: ExchangeRun, service: BffApiService): Int {
         val pendingCompletions = dao.getPendingCompletions()
         if (pendingCompletions.isEmpty()) return 0
         var flushed = 0
         for (item in pendingCompletions) {
+            checkRun(run)
+            if (item.docId.startsWith("plan-") &&
+                (dao.hasPendingScans(item.docId) ||
+                    (dao.documentStatus(item.docId) != null &&
+                        (dao.hasUnconfirmedScans(item.docId) || dao.documentStatus(item.docId) == "RECEIPT_REVIEW")))) continue
             try {
-                val res = api().completeDocument(
+                val res = service.completeDocument(
                     docId = item.docId,
                     request = CompleteDocumentRequestDto(
+                        warehouseId = item.warehouseId.takeIf { item.terminalContext.isNotEmpty() },
                         acceptDiscrepancies = item.acceptDiscrepancies,
                         forceWithStaleParticipants = item.forceWithStaleParticipants,
                         comment = item.comment,
                     ),
                 )
+                checkRun(run)
                 dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
-                res.document?.let { saveDocumentDto(it) }
+                res.document?.takeIf { dao.documentStatus(item.docId) != null }?.let { saveDocumentDto(it) }
                 RingLogger.log("SYNC", "Offline completion flushed for ${item.docId} -> ${res.external1cDocRef}")
                 flushed++
             } catch (http: HttpException) {
-                val errBody = http.response()?.errorBody()?.string().orEmpty()
-                val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
+                checkRun(run)
+                val parsed = http.apiError()
                 if (http.code() == 409 && parsed?.code == "ALREADY_COMPLETED") {
-                    dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
-                    dao.updateDocumentLocalStatus(item.docId, "COMPLETED")
+                    dao.markAlreadyCompleted(item.docId)
                     flushed++
-                } else if (http.code() == 401) {
+                } else if (http.code() == 401 || parsed?.code == "TERMINAL_PENDING" ||
+                    temporaryCompletionFailure(http.code())) {
                     throw http
                 } else {
                     // Серверный бизнес-отказ (например, RBAC 403 или конфликт расхождений) — фиксируем ошибку
-                    dao.updatePendingCompletionStatus(item.docId, "FAILED", parsed?.message ?: "HTTP ${http.code()}")
+                    val reason = if (item.terminalContext.isEmpty()) parsed?.message ?: "HTTP ${http.code()}"
+                        else parsed?.code ?: "FAILED"
+                    dao.updatePendingCompletionStatus(item.docId, "FAILED", reason)
                     RingLogger.log("SYNC", "Offline completion ${item.docId} rejected: ${parsed?.message ?: http.code()}")
                 }
             }
@@ -222,9 +346,27 @@ class SyncManager(
         return flushed
     }
 
-    suspend fun pushPendingFreeOperations(): Int {
-        val pendingOps = dao.getPendingFreeOperations()
-        if (pendingOps.isEmpty()) return 0
+    suspend fun pushPendingFreeOperations(): Int = documentExchange.withLock {
+        val run = currentRun() ?: return@withLock 0
+        if (run.session.accessToken.isNullOrBlank()) return@withLock 0
+        val contextId = terminalContext(run.config, run.session)
+        if (contextId != null && !dao.isReadyTerminalContext(contextId)) return@withLock 0
+        if (contextId == null && dao.getTerminalSyncState() != null) return@withLock 0
+        pushPendingFreeOperations(run, api(run))
+    }
+
+    private suspend fun pushPendingFreeOperations(run: ExchangeRun, service: BffApiService): Int {
+        checkRun(run)
+        val pendingOps = dao.getPendingFreeOperations(run.session.operatorId)
+        return pendingOps.groupBy { it.terminalWarehouseId.ifBlank { run.config.warehouseId } }
+            .map { (warehouse, operations) -> sendFreeOperations(run, service, warehouse, operations) }
+            .sum()
+    }
+
+    private suspend fun sendFreeOperations(
+        run: ExchangeRun, service: BffApiService, warehouse: String, pendingOps: List<FreeOperationEntity>,
+    ): Int {
+        checkRun(run)
         val payloads = pendingOps.map { op ->
             val items = runCatching {
                 BffClientFactory.json.decodeFromString(ListSerializer(FreeOperationItemDto.serializer()), op.itemsJson)
@@ -239,14 +381,22 @@ class SyncManager(
                 items = items,
             )
         }
-        val res = api().syncFreeOperations(
-            SyncFreeOpsRequestDto(
-                warehouseId = mdmRepo.config.value.warehouseId,
-                operations = payloads,
-            )
-        )
+        val request = SyncFreeOpsRequestDto(warehouseId = warehouse, operations = payloads)
+        val res = try {
+            service.syncFreeOperations(request)
+        } catch (error: HttpException) {
+            checkRun(run)
+            if (error.code() != 403 || error.apiError()?.code == "TERMINAL_PENDING") throw error
+            for (op in pendingOps) {
+                dao.updateFreeOperationSyncStatus(op.opId, "REJECTED", null, "Нет права на свободные операции")
+            }
+            return 0
+        }
+        checkRun(run)
         var synced = 0
+        val operationIds = pendingOps.mapTo(mutableSetOf()) { it.opId }
         for (ack in res.acks) {
+            if (ack.clientOpId !in operationIds) continue
             val mapped = when (ack.status) {
                 "ACCEPTED", "DUPLICATE" -> {
                     synced++
@@ -265,18 +415,50 @@ class SyncManager(
         return synced
     }
 
-    suspend fun pullCatalogAndDocs(): Int {
-        val cfg = mdmRepo.config.value
+    private suspend fun pullLegacyCatalogAndDocs(run: ExchangeRun, service: BffApiService): Int {
+        val cfg = run.config
         val currentCursor = dao.getSyncCursor() ?: 0L
-        val delta = if (currentCursor == 0L) {
-            api().getBootstrap(cfg.warehouseId)
-        } else {
-            api().getDelta(cfg.warehouseId, currentCursor)
+        val delta = if (currentCursor == 0L) service.getBootstrap(cfg.warehouseId)
+            else service.getDelta(cfg.warehouseId, currentCursor)
+        checkRun(run)
+        delta.operatorAccess?.let { authRepo.applyAccess(it) }
+        saveCatalog(delta.products, delta.characteristics, delta.packages, delta.barcodes)
+        if (delta.operators.isNotEmpty()) {
+            dao.upsertOperators(
+                delta.operators.map { o ->
+                    OperatorEntity(
+                        operatorId = o.operatorId,
+                        displayName = o.displayName,
+                        role = o.role,
+                        badgeSha256 = o.badgeSha256,
+                        pinArgon2Hash = o.pinArgon2Hash,
+                        active = o.active,
+                        allowedWarehousesCsv = o.allowedWarehouses.joinToString(","),
+                        allowedOrganizationsCsv = o.allowedOrganizations.joinToString(","),
+                        allowedDocTypesCsv = o.allowedDocTypes.joinToString(","),
+                        accessRulesJson = o.accessRules?.let { BffClientFactory.json.encodeToString(it) },
+                        connectionBase = run.session.connectionBase,
+                    )
+                }
+            )
         }
+        for (doc in delta.documents) {
+            saveDocumentDto(doc)
+        }
+        if (delta.receivingPlanSnapshot) {
+            dao.archiveMissingReceipts(delta.documents.filter { it.docType == "RECEIVING" }.map { it.docId })
+        }
+        dao.saveSyncCursor(SyncMetaEntity(cursorValue = delta.cursor))
+        return delta.documents.size
+    }
 
-        if (delta.products.isNotEmpty()) {
+    private suspend fun saveCatalog(
+        products: List<ProductDto>, characteristics: List<CharacteristicDto>,
+        packages: List<PackageDto>, barcodes: List<BarcodeDto>,
+    ) {
+        if (products.isNotEmpty()) {
             dao.upsertProducts(
-                delta.products.map { p ->
+                products.map { p ->
                     ProductEntity(
                         skuId = p.skuId,
                         article = p.article,
@@ -291,9 +473,9 @@ class SyncManager(
                 }
             )
         }
-        if (delta.characteristics.isNotEmpty()) {
+        if (characteristics.isNotEmpty()) {
             dao.upsertCharacteristics(
-                delta.characteristics.map { c ->
+                characteristics.map { c ->
                     CharacteristicEntity(
                         characteristicId = c.characteristicId,
                         skuId = c.skuId,
@@ -303,9 +485,9 @@ class SyncManager(
                 }
             )
         }
-        if (delta.packages.isNotEmpty()) {
+        if (packages.isNotEmpty()) {
             dao.upsertPackages(
-                delta.packages.map { pk ->
+                packages.map { pk ->
                     PackageEntity(
                         packageId = pk.packageId,
                         skuId = pk.skuId,
@@ -316,9 +498,9 @@ class SyncManager(
                 }
             )
         }
-        if (delta.barcodes.isNotEmpty()) {
+        if (barcodes.isNotEmpty()) {
             dao.upsertBarcodes(
-                delta.barcodes.map { b ->
+                barcodes.map { b ->
                     BarcodeEntity(
                         barcode = b.barcode,
                         skuId = b.skuId,
@@ -330,35 +512,169 @@ class SyncManager(
                 }
             )
         }
-        if (delta.operators.isNotEmpty()) {
-            dao.upsertOperators(
-                delta.operators.map { o ->
-                    OperatorEntity(
-                        operatorId = o.operatorId,
-                        displayName = o.displayName,
-                        role = o.role,
-                        badgeSha256 = o.badgeSha256,
-                        pinArgon2Hash = o.pinArgon2Hash,
-                        active = o.active,
-                        allowedWarehousesCsv = o.allowedWarehouses.joinToString(","),
-                        allowedOrganizationsCsv = o.allowedOrganizations.joinToString(","),
-                        allowedDocTypesCsv = o.allowedDocTypes.joinToString(","),
-                    )
-                }
-            )
-        }
-        for (doc in delta.documents) {
-            saveDocumentDto(doc)
-        }
-        dao.saveSyncCursor(SyncMetaEntity(cursorValue = delta.cursor))
-        return delta.documents.size
     }
 
-    suspend fun joinDocument(docId: String) {
-        runCatching {
-            val doc = api().joinDocument(docId)
+    private suspend fun prepareContext(run: ExchangeRun, contextId: String?) = database.withTransaction {
+        checkRun(run)
+        val previous = dao.getTerminalSyncState()
+        val ownsLegacyQueue = canAdoptLegacyQueue(authRepo.legacyQueueBase, run.session.connectionBase)
+        if (previous?.contextId == contextId) {
+            if (previous != null && previous.ownsLegacyQueue != ownsLegacyQueue) {
+                if (ownsLegacyQueue) adoptLegacyQueue(run, previous.contextId)
+                dao.saveTerminalSyncState(previous.copy(ownsLegacyQueue = ownsLegacyQueue))
+            }
+            return@withTransaction
+        }
+        if (contextId != null && ownsLegacyQueue) {
+            adoptLegacyQueue(run, contextId)
+        }
+        dao.clearDocuments()
+        dao.clearProducts()
+        dao.clearLegacyCursor()
+        dao.clearTerminalSnapshot()
+        if (contextId == null) dao.clearTerminalSyncState()
+        else dao.saveTerminalSyncState(TerminalSyncState(contextId = contextId, ownsLegacyQueue = ownsLegacyQueue))
+    }
+
+    private suspend fun adoptLegacyQueue(run: ExchangeRun, contextId: String) {
+        dao.assignLegacyScans(contextId, run.session.operatorId)
+        dao.assignLegacyFreeOperations(contextId, run.session.operatorId, run.config.warehouseId)
+        dao.assignLegacyCompletions(contextId, run.session.operatorId)
+    }
+
+    private suspend fun hideTerminalContext(run: ExchangeRun, contextId: String): TerminalSyncState =
+        database.withTransaction {
+            checkRun(run)
+            val previous = checkNotNull(dao.getTerminalSyncState())
+            check(previous.contextId == contextId)
+            val state = TerminalSyncState(contextId = contextId, ownsLegacyQueue = previous.ownsLegacyQueue)
+            dao.clearTerminalSnapshot()
+            dao.saveTerminalSyncState(state)
+            state
+        }
+
+    private suspend fun pullTerminalPages(run: ExchangeRun, service: BffApiService, contextId: String): Int {
+        var state = requireNotNull(dao.getTerminalSyncState())
+        var updated = 0
+        var resetAttempted = false
+        while (true) {
+            checkRun(run)
+            try {
+                state = acknowledgePending(run, service, state)
+                val envelope = service.terminalPage(state.pageRequest())
+                val page = downloadTerminalPage(envelope, service::terminalPart, context.cacheDir) { checkRun(run) }
+                checkRun(run)
+                val applied = applyTerminalPage(run, state, page)
+                state = applied.first
+                updated += applied.second
+                page.operatorAccess?.let { authRepo.publishAccess(it) }
+                state = acknowledgePending(run, service, state)
+                if (!page.hasMore) return updated
+            } catch (error: HttpException) {
+                if (error.code() != 409 || error.apiError()?.code != "SYNC_RESET") throw error
+                state = hideTerminalContext(run, contextId)
+                if (resetAttempted) throw error
+                resetAttempted = true
+            }
+        }
+    }
+
+    private suspend fun acknowledgePending(
+        run: ExchangeRun, service: BffApiService, state: TerminalSyncState,
+    ): TerminalSyncState {
+        if (state.pendingBatchId.isEmpty()) return state
+        checkRun(run)
+        service.terminalAck(TerminalAckRequestDto(state.scope, state.pendingBatchId))
+        return database.withTransaction {
+            checkRun(run)
+            check(dao.getTerminalSyncState() == state)
+            state.acknowledgePendingPage().also { dao.saveTerminalSyncState(it) }
+        }
+    }
+
+    private suspend fun applyTerminalPage(
+        run: ExchangeRun, previous: TerminalSyncState, page: TerminalPageDto,
+    ): Pair<TerminalSyncState, Int> = database.withTransaction {
+        checkRun(run)
+        check(dao.getTerminalSyncState() == previous)
+        val snapshot = page.operatorAccess
+        require(snapshot == null || snapshot.operatorId == run.session.operatorId) { "Unexpected operator in terminal page" }
+        var current = previous.acceptPage(page)
+        if (snapshot != null) {
+            val rules = BffClientFactory.json.encodeToString(snapshot.accessRules)
+            dao.updateOperatorAccess(snapshot.operatorId, snapshot.role, rules)
+            current = current.copy(accessJson = BffClientFactory.json.encodeToString(snapshot))
+        } else if (page.reset) {
+            current = current.copy(accessJson = null)
+        }
+        if (page.reset) dao.clearTerminalSnapshot()
+        val updated = when {
+            !page.snapshot -> applyTerminalContent(page, current.cacheKey)
+            !page.snapshotComplete -> {
+                stageTerminalPage(if (page.reset) 0 else previous.snapshotPageCount, page)
+                0
+            }
+            else -> {
+                dao.clearDocuments()
+                dao.clearProducts()
+                var count = 0
+                val stagedPages = if (page.reset) 0 else previous.snapshotPageCount
+                repeat(stagedPages) { pageNumber ->
+                    val bytes = ByteArrayOutputStream()
+                    dao.readTerminalSnapshotPage(pageNumber).forEach { bytes.write(it) }
+                    check(bytes.size() > 0)
+                    val staged = BffClientFactory.json.decodeFromString<TerminalPageDto>(bytes.toString(Charsets.UTF_8.name()))
+                    count += applyTerminalContent(staged, current.cacheKey)
+                }
+                dao.clearTerminalSnapshot()
+                count + applyTerminalContent(page, current.cacheKey)
+            }
+        }
+        dao.saveTerminalSyncState(current)
+        current to updated
+    }
+
+    private suspend fun stageTerminalPage(pageNumber: Int, page: TerminalPageDto) {
+        val bytes = BffClientFactory.json.encodeToString(page).encodeToByteArray()
+        val slices = generateSequence(0) { next -> (next + 128 * 1024).takeIf { it < bytes.size } }
+        val chunks = slices.mapIndexed { index, offset ->
+            TerminalSnapshotChunk(pageNumber, index, bytes.copyOfRange(offset, minOf(offset + 128 * 1024, bytes.size)))
+        }.toList()
+        dao.saveTerminalSnapshotChunks(chunks)
+    }
+
+    private suspend fun applyTerminalContent(page: TerminalPageDto, cacheKey: String): Int {
+        saveCatalog(page.products, page.characteristics, page.packages, page.barcodes)
+        page.removedIds.chunked(500).forEach { dao.removeTerminalDocuments(it) }
+        for (document in page.documents) {
+            require(document.warehouseId == page.warehouseId) { "Terminal page contains another warehouse" }
+            saveDocumentDto(document, terminalCacheKey = cacheKey)
+        }
+        return page.documents.size
+    }
+
+    private fun HttpException.apiError(): ApiErrorDto? = runCatching {
+        val body = response()?.errorBody()?.source() ?: return null
+        body.request(Long.MAX_VALUE)
+        BffClientFactory.json.decodeFromString<ApiErrorDto>(body.buffer.clone().readUtf8())
+    }.getOrNull()
+
+    suspend fun joinDocument(docId: String): Boolean = documentExchange.withLock {
+        val run = currentRun() ?: return false
+        val contextId = terminalContext(run.config, run.session).orEmpty()
+        if (!dao.canWriteTerminalDocument(contextId, docId)) return false
+        return try {
+            val doc = api(run).joinDocument(docId)
+            checkRun(run)
             saveDocumentDto(doc)
             prefetchDocumentImages(doc.lines.map { it.skuId }.distinct())
+            true
+        } catch (_: ExchangeContextChanged) {
+            false
+        } catch (e: HttpException) {
+            e.code() !in setOf(401, 403, 404, 409)
+        } catch (_: java.io.IOException) {
+            true
         }
     }
 
@@ -390,15 +706,24 @@ class SyncManager(
     }.getOrDefault(false)
 
     suspend fun reportLineShortage(docId: String, lineId: String): Boolean = runCatching {
-        val updated = api().reportShortage(docId, lineId, ReportShortageRequestDto())
-        saveDocumentDto(updated)
+        documentExchange.withLock {
+            val run = checkedDocumentRun(docId)
+            val document = api(run).reportShortage(docId, lineId, ReportShortageRequestDto())
+            checkRun(run)
+            saveDocumentDto(document)
+        }
         true
     }.getOrDefault(false)
 
     suspend fun submitLineRecount(docId: String, lineId: String, countedQty: Double): Result<WarehouseDocumentDto> =
         try {
-            val updated = api().submitLineRecount(docId, lineId, RecountRequestDto(countedQty))
-            saveDocumentDto(updated)
+            val updated = documentExchange.withLock {
+                val run = checkedDocumentRun(docId)
+                api(run).submitLineRecount(docId, lineId, RecountRequestDto(countedQty)).also {
+                    checkRun(run)
+                    saveDocumentDto(it)
+                }
+            }
             Result.success(updated)
         } catch (http: HttpException) {
             val errBody = http.response()?.errorBody()?.string().orEmpty()
@@ -408,13 +733,32 @@ class SyncManager(
             Result.failure(e)
         }
 
+    private suspend fun checkedDocumentRun(docId: String): ExchangeRun {
+        val run = currentRun() ?: throw ExchangeContextChanged()
+        val contextId = terminalContext(run.config, run.session).orEmpty()
+        check(dao.canWriteTerminalDocument(contextId, docId)) { "Задание больше недоступно на этом терминале" }
+        checkRun(run)
+        return run
+    }
+
+    private suspend fun checkedWorkspaceRun(): ExchangeRun {
+        val run = currentRun() ?: throw ExchangeContextChanged()
+        val contextId = terminalContext(run.config, run.session)
+        val ready = if (contextId == null) dao.getTerminalSyncState() == null else dao.isReadyTerminalContext(contextId)
+        check(ready) { "Дождитесь синхронизации терминала" }
+        checkRun(run)
+        return run
+    }
+
     suspend fun printLabel(request: PrintLabelRequestDto): Result<PrintLabelResponseDto> = runCatching {
-        api().printLabel(request)
+        api(checkedWorkspaceRun()).printLabel(request)
     }
 
     suspend fun lookupCode(code: String): Result<LookupResponseDto> {
         val trimmed = code.trim()
-        val online = runCatching { api().lookupCode(trimmed) }
+        val run = runCatching { checkedWorkspaceRun() }.getOrElse { return Result.failure(it) }
+        val online = runCatching { api(run).lookupCode(trimmed).also { checkRun(run) } }
+        if (online.exceptionOrNull() is ExchangeContextChanged) return online
         if (online.isSuccess) return online
 
         // Оффлайн-fallback: ищем товар в локальной Room БД (штрихкоды, артикул, наименование)
@@ -477,7 +821,7 @@ class SyncManager(
 
     suspend fun transferStock(fromCell: String, toCell: String, rawBarcode: String, qty: Double): Result<TransferResponseDto> =
         runCatching {
-            api().transferStock(
+            api(checkedWorkspaceRun()).transferStock(
                 TransferRequestDto(
                     fromCell = fromCell.trim(),
                     toCell = toCell.trim(),
@@ -491,19 +835,40 @@ class SyncManager(
         docId: String,
         acceptDiscrepancies: Boolean,
         comment: String = "",
-    ): CompleteResult {
-        val hasOnlineToken = !authRepo.session.value?.accessToken.isNullOrBlank()
-        if (hasOnlineToken) {
+    ): CompleteResult = documentExchange.withLock {
+        val run = currentRun() ?: return CompleteResult.Error("Сессия или сервер изменились")
+        val contextId = terminalContext(run.config, run.session).orEmpty()
+        if (!dao.canWriteTerminalDocument(contextId, docId)) {
+            return CompleteResult.Error("Задание больше недоступно на этом терминале")
+        }
+        val service = api(run)
+        val originalWarehouse = if (contextId.isEmpty()) null else dao.documentWarehouse(docId)
+        if (!run.session.accessToken.isNullOrBlank()) {
             try {
-                pushPendingOutbox()
-                val res = api().completeDocument(
+                flushOutbox(run, service)
+                if (docId.startsWith("plan-") && dao.hasUnconfirmedScans(docId)) {
+                    if (dao.hasPendingScans(docId)) {
+                        return CompleteResult.Error("Ожидается подтверждение сканов. Повторите синхронизацию.")
+                    }
+                    val current = service.joinDocument(docId)
+                    checkRun(run)
+                    saveDocumentDto(current)
+                    if (current.status == "COMPLETED") {
+                        return CompleteResult.Error("Этап уже завершён. Проверьте неотправленные операции в списке заданий.")
+                    }
+                    dao.markRejectedScansReviewed(docId)
+                    return CompleteResult.Error("Часть сканов отклонена. Проверьте подтверждённое количество и завершите задание ещё раз.")
+                }
+                val res = service.completeDocument(
                     docId = docId,
                     request = CompleteDocumentRequestDto(
+                        warehouseId = originalWarehouse,
                         acceptDiscrepancies = acceptDiscrepancies,
                         forceWithStaleParticipants = acceptDiscrepancies,
                         comment = comment,
                     ),
                 )
+                checkRun(run)
                 dao.updatePendingCompletionStatus(docId, "SYNCED", null)
                 res.document?.let { saveDocumentDto(it) }
                 return CompleteResult.Completed(res.external1cDocRef)
@@ -511,9 +876,15 @@ class SyncManager(
                 if (http.code() == 409) {
                     val errBody = http.response()?.errorBody()?.string().orEmpty()
                     val parsed = runCatching { BffClientFactory.json.decodeFromString<ApiErrorDto>(errBody) }.getOrNull()
+                    if (parsed?.code == "CONFLICT_WAREHOUSE_CHANGED") {
+                        return CompleteResult.Error("Склад задания изменился")
+                    }
+                    if (docId.startsWith("plan-") && parsed?.code == "DOC_CLOSED") {
+                        dao.markAlreadyCompleted(docId)
+                        return CompleteResult.Error(parsed.message ?: "Этап уже завершён")
+                    }
                     if (parsed?.code == "ALREADY_COMPLETED") {
-                        dao.updatePendingCompletionStatus(docId, "SYNCED", null)
-                        dao.updateDocumentLocalStatus(docId, "COMPLETED")
+                        dao.markAlreadyCompleted(docId)
                         return CompleteResult.Completed("ALREADY_COMPLETED")
                     }
                     val discs = parsed?.details?.discrepancies.orEmpty()
@@ -522,9 +893,13 @@ class SyncManager(
                         return CompleteResult.NeedsConfirmation(discs, stale, parsed?.message ?: "Требуется подтверждение")
                     }
                     return CompleteResult.Error(parsed?.message ?: "Конфликт завершения (409)")
-                } else {
-                    return CompleteResult.Error("Ошибка сервера: HTTP ${http.code()}")
+                } else if (!temporaryCompletionFailure(http.code())) {
+                    return CompleteResult.Error(http.apiError()?.message ?: "Ошибка сервера: HTTP ${http.code()}")
                 }
+            } catch (_: ExchangeContextChanged) {
+                return CompleteResult.Error("Сессия или сервер изменились")
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (networkErr: Exception) {
                 RingLogger.log("OFFLINE-COMPLETE", "Network unavailable for $docId (${networkErr.message}) -> queuing offline")
             }
@@ -532,6 +907,9 @@ class SyncManager(
 
         // Оффлайн-завершение задания: проверяем расхождения локально по Room и ставим в Outbox!
         val lines = dao.getDocumentLinesOnce(docId)
+        if (docId.startsWith("plan-") && lines.none { it.actualQty > 0 }) {
+            return CompleteResult.Error("Сначала примите товар")
+        }
         val localDiscrepancies = lines.mapNotNull { l ->
             if (l.plannedQtyHidden) return@mapNotNull null
             val diff = l.actualQty - l.plannedQty
@@ -558,9 +936,13 @@ class SyncManager(
             )
         }
 
+        checkRun(run)
         dao.upsertPendingCompletion(
             PendingCompletionEntity(
                 docId = docId,
+                terminalContext = contextId,
+                warehouseId = originalWarehouse,
+                legacyOperatorId = run.session.operatorId,
                 acceptDiscrepancies = acceptDiscrepancies,
                 forceWithStaleParticipants = acceptDiscrepancies,
                 comment = comment,
@@ -574,7 +956,11 @@ class SyncManager(
         return CompleteResult.QueuedOffline("Завершено на ТСД (оффлайн). Отправится на сервер автоматически при появлении сети.")
     }
 
-    private suspend fun saveDocumentDto(dto: WarehouseDocumentDto) {
+    private suspend fun saveDocumentDto(dto: WarehouseDocumentDto, terminalCacheKey: String? = null) {
+        val localContext = dao.getTerminalSyncState()
+        if (terminalCacheKey == null && localContext != null &&
+            (!localContext.ready || localContext.warehouseId != dto.warehouseId)) return
+        val cacheKey = terminalCacheKey ?: localContext?.cacheKey
         val participants = dto.activeOperatorNames.ifEmpty { dto.activeOperators }.joinToString(", ")
         val pendingCompletion = dao.getPendingCompletionForDoc(dto.docId)
         val effectiveStatus = if (dto.status != "COMPLETED" && pendingCompletion?.syncStatus == "PENDING") {
@@ -600,6 +986,7 @@ class SyncManager(
             external1cRef = dto.external1cRef,
             version = dto.version,
             activeOperatorsCsv = participants,
+            terminalCacheKey = cacheKey.orEmpty(),
         )
         val lineEntities = dto.lines.map { l ->
             val seriesTxt = l.seriesBreakdown.joinToString("; ") { s ->
@@ -634,7 +1021,11 @@ class SyncManager(
                 conflictState = l.conflictState,
             )
         }
-        dao.replaceDocumentAndLines(docEntity, lineEntities)
+        when {
+            terminalCacheKey != null -> dao.replaceTerminalDocumentAndLines(docEntity, lineEntities)
+            cacheKey != null -> dao.mergeTerminalCommandResult(docEntity, lineEntities)
+            else -> dao.replaceDocumentAndLines(docEntity, lineEntities)
+        }
     }
 }
 

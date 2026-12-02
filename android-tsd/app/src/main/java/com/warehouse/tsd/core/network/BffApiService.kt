@@ -1,8 +1,11 @@
 package com.warehouse.tsd.core.network
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.Credentials
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -23,6 +26,26 @@ data class BadgeLoginRequestDto(
 )
 
 @Serializable
+data class OperatorAccessRule(
+    val operations: List<String>,
+    val warehouses: List<String>,
+    val organizations: List<String>,
+    val allWarehouses: Boolean,
+    val allOrganizations: Boolean,
+) {
+    fun allows(operation: String, warehouse: String, organization: String?): Boolean =
+        operation in operations && (allWarehouses || warehouse in warehouses) &&
+            (allOrganizations || organization in organizations)
+}
+
+@Serializable
+data class OperatorAccessSnapshot(
+    val operatorId: String,
+    val role: String,
+    val accessRules: List<OperatorAccessRule>,
+)
+
+@Serializable
 data class OperatorSummaryDto(
     val operatorId: String,
     val external1cId: String = "",
@@ -31,6 +54,7 @@ data class OperatorSummaryDto(
     val allowedWarehouses: List<String> = emptyList(),
     val allowedOrganizations: List<String> = emptyList(),
     val allowedDocTypes: List<String> = emptyList(),
+    val accessRules: List<OperatorAccessRule>? = null,
 )
 
 @Serializable
@@ -52,6 +76,7 @@ data class OfflineOperatorDto(
     val allowedWarehouses: List<String> = emptyList(),
     val allowedOrganizations: List<String> = emptyList(),
     val allowedDocTypes: List<String> = emptyList(),
+    val accessRules: List<OperatorAccessRule>? = null,
 )
 
 @Serializable
@@ -153,6 +178,8 @@ data class WarehouseDocumentDto(
 
 @Serializable
 data class DeltaSyncResponseDto(
+    val operatorAccess: OperatorAccessSnapshot? = null,
+    val receivingPlanSnapshot: Boolean = false,
     val cursor: Long,
     val hasMore: Boolean = false,
     val products: List<ProductDto> = emptyList(),
@@ -164,7 +191,10 @@ data class DeltaSyncResponseDto(
 )
 
 @Serializable
+@OptIn(ExperimentalSerializationApi::class)
 data class ScanEventPayloadDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val warehouseId: String? = null,
+    val lineId: String? = null,
     val eventId: String,
     val docId: String,
     val operatorId: String,
@@ -183,6 +213,7 @@ data class ScanEventPayloadDto(
     val qtyDelta: Double,
     val source: String,
     val scannedAt: String,
+    val fillRemaining: Boolean = false,
 )
 
 @Serializable
@@ -195,6 +226,7 @@ data class EventAckDto(
     val eventId: String,
     val status: String,
     val message: String? = null,
+    val code: String? = null,
 )
 
 @Serializable
@@ -204,7 +236,9 @@ data class PushEventsResponseDto(
 )
 
 @Serializable
+@OptIn(ExperimentalSerializationApi::class)
 data class CompleteDocumentRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val warehouseId: String? = null,
     val acceptDiscrepancies: Boolean = false,
     val forceWithStaleParticipants: Boolean = false,
     val comment: String = "",
@@ -377,7 +411,54 @@ data class SyncFreeOpsResponseDto(
     val createdCount: Int = 0,
 )
 
+@Serializable
+data class TerminalPingDto(val terminalSyncVersion: Int = 0)
+
+@Serializable
+data class TerminalPageRequestDto(val scope: String, val batchId: String, val limit: Int = 50)
+
+@Serializable
+data class TerminalAckRequestDto(val scope: String, val batchId: String)
+
+@Serializable
+data class TerminalPageDto(
+    val scope: String,
+    val batchId: String,
+    val reset: Boolean = false,
+    val snapshot: Boolean = false,
+    val snapshotComplete: Boolean = false,
+    val hasMore: Boolean = false,
+    val documents: List<WarehouseDocumentDto> = emptyList(),
+    val removedIds: List<String> = emptyList(),
+    val operatorAccess: OperatorAccessSnapshot? = null,
+    val products: List<ProductDto> = emptyList(),
+    val characteristics: List<CharacteristicDto> = emptyList(),
+    val packages: List<PackageDto> = emptyList(),
+    val barcodes: List<BarcodeDto> = emptyList(),
+    val warehouseId: String,
+    val parts: Int = 0,
+    val sha256: String = "",
+)
+
+@Serializable
+data class TerminalPartRequestDto(val scope: String, val batchId: String, val part: Int)
+
+@Serializable
+data class TerminalPartDto(val scope: String, val batchId: String, val part: Int, val data: String)
+
 interface BffApiService {
+
+    @GET("ping")
+    suspend fun terminalPing(): TerminalPingDto
+
+    @POST("terminal/sync/page")
+    suspend fun terminalPage(@Body request: TerminalPageRequestDto): TerminalPageDto
+
+    @POST("terminal/sync/part")
+    suspend fun terminalPart(@Body request: TerminalPartRequestDto): TerminalPartDto
+
+    @POST("terminal/sync/ack")
+    suspend fun terminalAck(@Body request: TerminalAckRequestDto): Unit
 
     @POST("auth/badge-login")
     suspend fun badgeLogin(@Body request: BadgeLoginRequestDto): AuthResponseDto
@@ -454,11 +535,14 @@ object BffClientFactory {
         basicUserProvider: () -> String = { "" },
         basicPasswordProvider: () -> String = { "" },
         readTimeoutSec: Long = 15L,
+        terminalIdentity: (HttpUrl) -> TerminalInstallation? = { null },
     ): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC
+            redactHeader(TSD_KEY_HEADER)
+            redactHeader(TSD_INSTALL_HEADER)
         }
-        return OkHttpClient.Builder()
+        return ConnectionSimulation.newClientBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -479,6 +563,7 @@ object BffClientFactory {
                 chain.proceed(reqBuilder.build())
             }
             .addInterceptor(logging)
+            .addNetworkInterceptor(terminalIdentityInterceptor(terminalIdentity))
             .build()
     }
 
@@ -488,6 +573,7 @@ object BffClientFactory {
         accessTokenProvider: () -> String?,
         basicUserProvider: () -> String = { "" },
         basicPasswordProvider: () -> String = { "" },
+        terminalIdentity: (HttpUrl) -> TerminalInstallation? = { null },
     ): BffApiService {
         val normalizedUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
         val okHttp = createOkHttpClient(
@@ -495,6 +581,7 @@ object BffClientFactory {
             accessTokenProvider = accessTokenProvider,
             basicUserProvider = basicUserProvider,
             basicPasswordProvider = basicPasswordProvider,
+            terminalIdentity = terminalIdentity,
         )
 
         return Retrofit.Builder()

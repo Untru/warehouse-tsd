@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from calendar import monthrange
 from dataclasses import dataclass
+from datetime import date
 
 GS = "\u001D"
 
@@ -81,8 +83,11 @@ def parse_gs1(raw_input: str) -> ParsedBarcode:
         elif ai == "17" and idx + 8 <= len(without_aim):
             yymmdd = without_aim[idx + 2 : idx + 8]
             if yymmdd.isdigit():
-                dd = "01" if yymmdd[4:6] == "00" else yymmdd[4:6]
-                expiry = f"20{yymmdd[0:2]}-{yymmdd[2:4]}-{dd}"
+                year, month, day = 2000 + int(yymmdd[:2]), int(yymmdd[2:4]), int(yymmdd[4:])
+                try:
+                    expiry = date(year, month, day or monthrange(year, month)[1]).isoformat()
+                except ValueError:
+                    expiry = None
             idx += 8
         elif ai == "10":
             end = without_aim.find(GS, idx + 2)

@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -20,7 +19,7 @@ import java.util.concurrent.TimeUnit
  */
 class SseEventStream {
 
-    private val client = OkHttpClient.Builder()
+    private val client = ConnectionSimulation.newClientBuilder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // бесконечное чтение для SSE-потока
         .build()

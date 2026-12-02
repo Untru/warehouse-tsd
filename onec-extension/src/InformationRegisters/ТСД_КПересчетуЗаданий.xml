@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
+	<InformationRegister uuid="2c06f7fc-1f20-48a7-8457-40acab5ea02f">
+		<InternalInfo>
+			<xr:GeneratedType name="InformationRegisterRecord.ТСД_КПересчетуЗаданий" category="Record">
+				<xr:TypeId>4837f26b-c5d6-4e2e-82cb-4f21f972a86f</xr:TypeId>
+				<xr:ValueId>d163c243-7bba-4826-8820-df68d3414990</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterManager.ТСД_КПересчетуЗаданий" category="Manager">
+				<xr:TypeId>474ae524-7e19-4e66-8da2-4f35360070b1</xr:TypeId>
+				<xr:ValueId>eafcb9ff-7003-4b1a-84ba-87dd2d5aad01</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterSelection.ТСД_КПересчетуЗаданий" category="Selection">
+				<xr:TypeId>35ae37b5-8eae-485a-8912-982a12d0b2c2</xr:TypeId>
+				<xr:ValueId>48614f92-42d0-4db3-8d73-3a1e91386546</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterList.ТСД_КПересчетуЗаданий" category="List">
+				<xr:TypeId>94499c2b-24c0-41f7-8c98-213eb54177ce</xr:TypeId>
+				<xr:ValueId>8712314a-3e2e-448f-87ac-2f4d6a33f72f</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordSet.ТСД_КПересчетуЗаданий" category="RecordSet">
+				<xr:TypeId>a4e90a95-dbbf-45f1-8e2d-4aa439a20412</xr:TypeId>
+				<xr:ValueId>752324b7-3ba6-4abd-8907-674b3ec98aca</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordKey.ТСД_КПересчетуЗаданий" category="RecordKey">
+				<xr:TypeId>0ce0b3cb-8b85-49e7-8318-837dc3b3df86</xr:TypeId>
+				<xr:ValueId>2249703e-9bcc-4fde-81cd-0570c59339b8</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="InformationRegisterRecordManager.ТСД_КПересчетуЗаданий" category="RecordManager">
+				<xr:TypeId>79aed1b3-87b9-4be8-8e0c-9faa136425fc</xr:TypeId>
+				<xr:ValueId>ced4f24b-cb0c-4507-89ac-868449e5bec8</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<Name>ТСД_КПересчетуЗаданий</Name>
+			<Synonym>
+				<v8:item><v8:lang>ru</v8:lang><v8:content>ТСД: Очередь пересчёта заданий</v8:content></v8:item>
+			</Synonym>
+			<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>
+			<WriteMode>Independent</WriteMode>
+		</Properties>
+		<ChildObjects>
+			<Dimension uuid="cba1da6e-e40f-429b-8f2f-6aa64994871c">
+				<Properties>
+					<Name>Склад</Name>
+					<Type><v8:Type>cfg:CatalogRef.Warehouses</v8:Type></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Dimension uuid="c2245d8e-ba70-49b2-82bd-ac2d5b004239">
+				<Properties>
+					<Name>ИдИзменения</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>36</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+					<MainFilter>true</MainFilter>
+				</Properties>
+			</Dimension>
+			<Resource uuid="c7fceea9-7078-470c-8b15-cfea7f42a39b">
+				<Properties>
+					<Name>Основание</Name>
+					<Type><v8:Type>v8:ValueStorage</v8:Type></Type>
+				</Properties>
+			</Resource>
+			<Attribute uuid="569ade1b-05f1-4567-bd15-8adb39aafc1a">
+				<Properties>
+					<Name>КлючИсточника</Name>
+					<Type><v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>175</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers></Type>
+					<Indexing>Index</Indexing>
+				</Properties>
+			</Attribute>
+			<Attribute uuid="6c00a7d6-0c2b-43b0-ae8f-bd4765c0e62a">
+				<Properties><Name>Поставлено</Name><Type><v8:Type>xs:dateTime</v8:Type><v8:DateQualifiers><v8:DateFractions>DateTime</v8:DateFractions></v8:DateQualifiers></Type></Properties>
+			</Attribute>
+		</ChildObjects>
+	</InformationRegister>
+</MetaDataObject>
