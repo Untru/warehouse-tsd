@@ -37,6 +37,7 @@ import com.warehouse.tsd.core.network.ApiErrorDto
 import com.warehouse.tsd.core.network.BffApiService
 import com.warehouse.tsd.core.database.RECEIPT_REMAINDER_SOURCE
 import com.warehouse.tsd.core.network.BffClientFactory
+import com.warehouse.tsd.core.network.productThumbnailUrl
 import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
 import com.warehouse.tsd.core.network.DeviceLogPayloadDto
 import com.warehouse.tsd.core.network.DiscrepancyDto
@@ -683,11 +684,11 @@ class SyncManager(
      * всех товаров накладной, чтобы фото открывались мгновенно в мёртвых зонах Wi-Fi.
      */
     fun prefetchDocumentImages(skuIds: List<String>) {
-        val base = mdmRepo.config.value.apiBaseUrl.trimEnd('/')
+        val base = mdmRepo.config.value.apiBaseUrl
         val loader = SingletonImageLoader.get(context)
         skuIds.forEach { skuId ->
             val req = ImageRequest.Builder(context)
-                .data("$base/media/$skuId/thumb.webp")
+                .data(productThumbnailUrl(base, skuId))
                 .build()
             loader.enqueue(req)
         }

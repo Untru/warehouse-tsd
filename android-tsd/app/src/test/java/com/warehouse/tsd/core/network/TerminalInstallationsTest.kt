@@ -33,11 +33,12 @@ class TerminalInstallationsTest {
     }
 
     @Test
-    fun copyContainsOnlyIdAndFingerprint() {
-        val installation = TerminalInstallation("test-installation", "abc")
+    fun registrationCodeContainsSeparateIdAndRawFingerprint() {
+        val registration = TerminalInstallation("test-installation", "abc").registrationCode()
+        assertEquals("test-installation", registration.id)
         assertEquals(
-            "test-installation\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            installation.registrationCode().copyText(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            registration.fingerprint,
         )
     }
 }

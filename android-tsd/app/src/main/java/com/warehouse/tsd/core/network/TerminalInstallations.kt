@@ -21,9 +21,7 @@ class TerminalInstallation internal constructor(val id: String, internal val key
     fun registrationCode() = TerminalRegistrationCode(id, AuthRepository.sha256Hex(key))
 }
 
-data class TerminalRegistrationCode(val id: String, val fingerprint: String) {
-    fun copyText(): String = "$id\n$fingerprint"
-}
+data class TerminalRegistrationCode(val id: String, val fingerprint: String)
 
 internal fun canonicalTerminalUrl(value: String): HttpUrl? =
     (value.trim().trimEnd('/') + "/").toHttpUrlOrNull()?.takeIf {

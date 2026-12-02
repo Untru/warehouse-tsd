@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import com.warehouse.tsd.core.network.ConnectionSimulation
+import com.warehouse.tsd.core.network.productThumbnailUrl
 import android.view.KeyEvent
 import com.warehouse.tsd.core.database.receiptRemainder
 import androidx.activity.ComponentActivity
@@ -44,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -81,6 +83,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import com.warehouse.tsd.core.network.TerminalRegistrationCode
+import com.warehouse.tsd.core.network.canonicalTerminalUrl
 import com.warehouse.tsd.core.database.TerminalOperationIssue
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -124,6 +127,7 @@ import com.warehouse.tsd.feature.receiving.LastScanBanner
 import com.warehouse.tsd.feature.receiving.OtaUiState
 import com.warehouse.tsd.feature.receiving.ReceivingUiState
 import com.warehouse.tsd.feature.receiving.ReceivingViewModel
+import com.warehouse.tsd.feature.receiving.parseLineQuantity
 import com.warehouse.tsd.ui.components.DarkBottomMenuSheet
 import com.warehouse.tsd.ui.components.DarkChip
 import com.warehouse.tsd.ui.components.DarkIndustrialDock
@@ -139,6 +143,7 @@ import com.warehouse.tsd.ui.components.SheetMenuItem
 import com.warehouse.tsd.ui.i18n.AppLanguage
 import com.warehouse.tsd.ui.i18n.LocalStrings
 import com.warehouse.tsd.ui.i18n.stringsForCode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val WarehouseColorScheme = lightColorScheme(
@@ -348,11 +353,15 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    ConnectionTestLayout(simulatedOffline, onToggle = {
-                        val enableOffline = !ConnectionSimulation.offline.value
-                        ConnectionSimulation.setOffline(applicationContext, enableOffline)
-                        if (!enableOffline && state.session != null) viewModel.syncNow()
-                    }) {
+                    ConnectionTestLayout(
+                        offline = simulatedOffline,
+                        onToggle = {
+                            val enableOffline = !ConnectionSimulation.offline.value
+                            ConnectionSimulation.setOffline(applicationContext, enableOffline)
+                            if (!enableOffline && state.session != null) viewModel.syncNow()
+                        },
+                        onOpenLanguage = if (state.session != null) ({ showLanguageDialog = true }) else null,
+                    ) {
                         if (showCameraScanner) {
                             CameraScannerOverlay(
                                 onBarcodeScanned = { raw, sym ->
@@ -370,8 +379,7 @@ class MainActivity : ComponentActivity() {
                                 otaState = state.otaState,
                                 onLogin = viewModel::loginByBadge,
                                 onOpenCamera = openCamera,
-                                onSaveSettings = viewModel::updateServerSettings,
-                                onSelectLanguage = viewModel::setAppLanguage,
+                                onApplySettings = viewModel::updateServerSettings,
                                 onOpenLanguageDialog = { showLanguageDialog = true },
                                 onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
                                 onInstallOta = viewModel::downloadAndInstallOta,
@@ -387,7 +395,6 @@ class MainActivity : ComponentActivity() {
                                     logsRefreshTick++
                                     showLogsDialog = true
                                 },
-                                onOpenLanguage = { showLanguageDialog = true },
                                 onSelectType = viewModel::setFreeOpType,
                                 onUpdateFields = viewModel::updateFreeOpFields,
                                 onSubmitBarcode = viewModel::addFreeOpBarcode,
@@ -404,7 +411,6 @@ class MainActivity : ComponentActivity() {
                                     logsRefreshTick++
                                     showLogsDialog = true
                                 },
-                                onOpenLanguage = { showLanguageDialog = true },
                                 onCheckOta = { viewModel.checkForOtaUpdate(manual = true) },
                                 onInstallOta = viewModel::downloadAndInstallOta,
                                 onOpenFreeOps = viewModel::openFreeOps,
@@ -427,7 +433,6 @@ class MainActivity : ComponentActivity() {
                                     logsRefreshTick++
                                     showLogsDialog = true
                                 },
-                                onOpenLanguage = { showLanguageDialog = true },
                                 onDismissLastScan = viewModel::dismissLastScan,
                                 onContainerChanged = viewModel::setActiveContainerId,
                                 onManualBarcodeSubmit = viewModel::submitManualBarcode,
@@ -435,6 +440,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectLine = viewModel::selectLine,
                                 onSelectPackage = viewModel::selectPackage,
                                 onQuickAdjust = viewModel::quickAdjustActiveLine,
+                                onEnterQuantity = viewModel::enterLineQuantity,
                                 onAcceptRemaining = viewModel::acceptRemaining,
                                 onOpenManualSeries = viewModel::openManualSeriesDialog,
                                 onDismissManualSeries = viewModel::dismissManualSeriesDialog,
@@ -606,25 +612,47 @@ private fun terminalIssueMessage(issue: TerminalOperationIssue, russian: Boolean
 @Composable
 private fun RegistrationDetails(
     code: TerminalRegistrationCode,
-    language: String,
     onRetry: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
-    val russian = language == "ru"
-    val instruction = if (russian) {
-        "Выберите терминал в мастере регистрации 1С. При ручной регистрации передайте администратору ID и отпечаток."
-    } else {
-        "Select this terminal in the 1C registration wizard. For manual registration, share the ID and fingerprint with your administrator."
-    }
-    Text(instruction, color = Color(0xFFCBD5E1), fontSize = 12.sp)
-    Text("ID: ${code.id}", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+    val s = LocalStrings.current
     val fingerprint = code.fingerprint.chunked(8).joinToString(" ")
-    Text("SHA-256: $fingerprint", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-    TextButton(onClick = { clipboard.setText(AnnotatedString(code.copyText())) }) {
-        Text(if (russian) "Скопировать ID и отпечаток" else "Copy ID and fingerprint")
-    }
-    if (onRetry != null) {
-        TextButton(onClick = onRetry) { Text(if (russian) "Повторить проверку" else "Retry registration") }
+    Surface(
+        color = Color(0xFFF1F5F9),
+        contentColor = DockBg,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            if (onRetry == null) {
+                Text(s.terminalRegistrationHelp, style = MaterialTheme.typography.bodySmall)
+            }
+            SelectionContainer {
+                Column {
+                    Text("ID: ${code.id}", style = MaterialTheme.typography.bodySmall)
+                    Text("SHA-256: $fingerprint", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(code.id)) }, modifier = Modifier.weight(1f)) {
+                    Text(s.copyTerminalId, fontSize = 12.sp)
+                }
+                TextButton(
+                    onClick = { clipboard.setText(AnnotatedString(code.fingerprint)) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(s.copyTerminalFingerprint, fontSize = 12.sp)
+                }
+            }
+            if (onRetry != null) {
+                DarkPrimaryButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text(s.retryTerminalRegistration, fontSize = 12.sp)
+                }
+            }
+        }
     }
 }
 
@@ -638,8 +666,7 @@ private fun BadgeLoginScreen(
     otaState: OtaUiState,
     onLogin: (badge: String, pin: String) -> Unit,
     onOpenCamera: () -> Unit,
-    onSaveSettings: (url: String, token: String, basicUser: String, basicPassword: String, mode: ScannerInputMode, intentAction: String, dataExtra: String) -> Unit,
-    onSelectLanguage: (String) -> Unit,
+    onApplySettings: (url: String, token: String, basicUser: String, basicPassword: String, mode: ScannerInputMode, intentAction: String, dataExtra: String) -> Boolean,
     onOpenLanguageDialog: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
@@ -650,13 +677,29 @@ private fun BadgeLoginScreen(
     var badge by remember(scannedBadge) { mutableStateOf(scannedBadge ?: "EMP-00001") }
     var pin by remember { mutableStateOf("1234") }
     var showSettings by remember { mutableStateOf(false) }
-    var serverUrl by remember(config.apiBaseUrl) { mutableStateOf(config.apiBaseUrl) }
-    var devToken by remember(config.deviceToken) { mutableStateOf(config.deviceToken) }
-    var basicUser by remember(config.httpBasicUser) { mutableStateOf(config.httpBasicUser) }
-    var basicPassword by remember(config.httpBasicPassword) { mutableStateOf(config.httpBasicPassword) }
-    var inputMode by remember(config.scannerInputMode) { mutableStateOf(config.scannerInputMode) }
-    var intentAction by remember(config.scannerIntentAction) { mutableStateOf(config.scannerIntentAction) }
-    var dataExtra by remember(config.scannerDataExtra) { mutableStateOf(config.scannerDataExtra) }
+    var editedSettings by remember(config.isManagedByMdm) { mutableStateOf<MdmConfig?>(null) }
+    val settings = editedSettings ?: config
+    val serverUrl = settings.apiBaseUrl
+    val devToken = settings.deviceToken
+    val basicUser = settings.httpBasicUser
+    val basicPassword = settings.httpBasicPassword
+    val inputMode = settings.scannerInputMode
+    val intentAction = settings.scannerIntentAction
+    val dataExtra = settings.scannerDataExtra
+    val invalidUrl = !config.isManagedByMdm && canonicalTerminalUrl(serverUrl) == null
+    val applyCurrentSettings = {
+        config.isManagedByMdm || editedSettings == null ||
+            onApplySettings(serverUrl, devToken, basicUser, basicPassword, inputMode, intentAction, dataExtra)
+    }
+    val submitBadge: () -> Unit = {
+        if (!isBusy && applyCurrentSettings()) onLogin(badge, pin)
+    }
+    LaunchedEffect(editedSettings, isBusy, config.isManagedByMdm) {
+        if (editedSettings != null && !isBusy && !config.isManagedByMdm) {
+            delay(250)
+            applyCurrentSettings()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -717,18 +760,11 @@ private fun BadgeLoginScreen(
             }
         }
 
-        val scrollState = rememberScrollState()
-        LaunchedEffect(showSettings) {
-            if (showSettings) {
-                scrollState.animateScrollTo(scrollState.maxValue)
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                .verticalScroll(scrollState)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
             if (otaState.availableUpdate != null || !otaState.statusText.isNullOrBlank()) {
@@ -739,6 +775,7 @@ private fun BadgeLoginScreen(
                 value = badge,
                 onValueChange = { badge = it },
                 label = { Text(s.badgeCodeLabel) },
+                enabled = !isBusy,
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -749,13 +786,14 @@ private fun BadgeLoginScreen(
                 value = pin,
                 onValueChange = { pin = it },
                 label = { Text(s.pinCodeLabel) },
+                enabled = !isBusy,
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.NumberPassword,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { onLogin(badge, pin) }),
+                keyboardActions = KeyboardActions(onDone = { submitBadge() }),
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { onInputFocusChanged(it.isFocused) },
@@ -764,6 +802,10 @@ private fun BadgeLoginScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(loginError, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
             }
+            if (invalidUrl && !showSettings) {
+                Spacer(Modifier.height(8.dp))
+                Text(s.invalidServerUrl, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -771,8 +813,8 @@ private fun BadgeLoginScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DarkPrimaryButton(
-                    onClick = { onLogin(badge, pin) },
-                    enabled = !isBusy,
+                    onClick = submitBadge,
+                    enabled = !isBusy && !invalidUrl,
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp),
@@ -806,15 +848,20 @@ private fun BadgeLoginScreen(
             }
             Spacer(Modifier.height(8.dp))
             if (!config.isManagedByMdm) {
-                TextButton(onClick = { showSettings = !showSettings }) {
+                TextButton(onClick = {
+                    if (showSettings) applyCurrentSettings()
+                    showSettings = !showSettings
+                }) {
                     Text(if (showSettings) s.hideServerSettings else s.showServerSettings)
                 }
                 if (showSettings) {
-                    terminalRegistration?.let { RegistrationDetails(it, config.appLanguage) }
                     OutlinedTextField(
                         value = serverUrl,
-                        onValueChange = { serverUrl = it },
+                        onValueChange = { editedSettings = settings.copy(apiBaseUrl = it) },
                         label = { Text(s.serverUrlLabel) },
+                        enabled = !isBusy,
+                        isError = invalidUrl,
+                        supportingText = if (invalidUrl) ({ Text(s.invalidServerUrl) }) else null,
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -823,8 +870,9 @@ private fun BadgeLoginScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = devToken,
-                        onValueChange = { devToken = it },
+                        onValueChange = { editedSettings = settings.copy(deviceToken = it) },
                         label = { Text(s.deviceTokenLabel) },
+                        enabled = !isBusy,
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -833,8 +881,9 @@ private fun BadgeLoginScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = basicUser,
-                        onValueChange = { basicUser = it },
+                        onValueChange = { editedSettings = settings.copy(httpBasicUser = it) },
                         label = { Text(s.httpBasicUserLabel) },
+                        enabled = !isBusy,
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -843,8 +892,9 @@ private fun BadgeLoginScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = basicPassword,
-                        onValueChange = { basicPassword = it },
+                        onValueChange = { editedSettings = settings.copy(httpBasicPassword = it) },
                         label = { Text(s.httpBasicPasswordLabel) },
+                        enabled = !isBusy,
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier
@@ -869,7 +919,7 @@ private fun BadgeLoginScreen(
                             DarkChip(
                                 label = mode.name,
                                 selected = mode == inputMode,
-                                onClick = { inputMode = mode },
+                                onClick = { if (!isBusy) editedSettings = settings.copy(scannerInputMode = mode) },
                             )
                         }
                     }
@@ -885,44 +935,57 @@ private fun BadgeLoginScreen(
                             label = "Urovo",
                             selected = intentAction == "android.intent.ACTION_DECODE_DATA",
                             onClick = {
-                                intentAction = "android.intent.ACTION_DECODE_DATA"
-                                dataExtra = "barcode_string"
-                                inputMode = ScannerInputMode.BROADCAST
+                                if (isBusy) return@DarkChip
+                                editedSettings = settings.copy(
+                                    scannerIntentAction = "android.intent.ACTION_DECODE_DATA",
+                                    scannerDataExtra = "barcode_string",
+                                    scannerInputMode = ScannerInputMode.BROADCAST,
+                                )
                             },
                         )
                         DarkChip(
                             label = "Zebra",
                             selected = intentAction == "com.symbol.datawedge.api.RESULT_ACTION",
                             onClick = {
-                                intentAction = "com.symbol.datawedge.api.RESULT_ACTION"
-                                dataExtra = "com.symbol.datawedge.data_string"
-                                inputMode = ScannerInputMode.BROADCAST
+                                if (isBusy) return@DarkChip
+                                editedSettings = settings.copy(
+                                    scannerIntentAction = "com.symbol.datawedge.api.RESULT_ACTION",
+                                    scannerDataExtra = "com.symbol.datawedge.data_string",
+                                    scannerInputMode = ScannerInputMode.BROADCAST,
+                                )
                             },
                         )
                         DarkChip(
                             label = "Honeywell",
                             selected = intentAction == "com.honeywell.decode.intent.action.EDIT_DATA",
                             onClick = {
-                                intentAction = "com.honeywell.decode.intent.action.EDIT_DATA"
-                                dataExtra = "data"
-                                inputMode = ScannerInputMode.BROADCAST
+                                if (isBusy) return@DarkChip
+                                editedSettings = settings.copy(
+                                    scannerIntentAction = "com.honeywell.decode.intent.action.EDIT_DATA",
+                                    scannerDataExtra = "data",
+                                    scannerInputMode = ScannerInputMode.BROADCAST,
+                                )
                             },
                         )
                         DarkChip(
                             label = "Newland",
                             selected = intentAction == "nlscan.action.SCANNER_RESULT",
                             onClick = {
-                                intentAction = "nlscan.action.SCANNER_RESULT"
-                                dataExtra = "SCAN_BARCODE1"
-                                inputMode = ScannerInputMode.BROADCAST
+                                if (isBusy) return@DarkChip
+                                editedSettings = settings.copy(
+                                    scannerIntentAction = "nlscan.action.SCANNER_RESULT",
+                                    scannerDataExtra = "SCAN_BARCODE1",
+                                    scannerInputMode = ScannerInputMode.BROADCAST,
+                                )
                             },
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = intentAction,
-                        onValueChange = { intentAction = it },
+                        onValueChange = { editedSettings = settings.copy(scannerIntentAction = it) },
                         label = { Text(s.broadcastActionLabel) },
+                        enabled = !isBusy,
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -931,8 +994,9 @@ private fun BadgeLoginScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = dataExtra,
-                        onValueChange = { dataExtra = it },
+                        onValueChange = { editedSettings = settings.copy(scannerDataExtra = it) },
                         label = { Text(s.extraKeyLabel) },
+                        enabled = !isBusy,
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -948,21 +1012,9 @@ private fun BadgeLoginScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    DarkPrimaryButton(
-                        onClick = {
-                            onSaveSettings(serverUrl, devToken, basicUser, basicPassword, inputMode, intentAction, dataExtra)
-                            showSettings = false
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                    ) {
-                        Text(s.saveSettings, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(8.dp))
                     DarkOutlineButton(
-                        onClick = onCheckOta,
-                        enabled = !otaState.isChecking && otaState.downloadProgress == null,
+                        onClick = { if (applyCurrentSettings()) onCheckOta() },
+                        enabled = !isBusy && !otaState.isChecking && otaState.downloadProgress == null && !invalidUrl,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp),
@@ -971,6 +1023,10 @@ private fun BadgeLoginScreen(
                             if (otaState.isChecking) s.checking
                             else s.checkUpdateVersion(BuildConfig.VERSION_NAME),
                         )
+                    }
+                    terminalRegistration?.let {
+                        Spacer(Modifier.height(12.dp))
+                        RegistrationDetails(it)
                     }
                 }
             }
@@ -985,7 +1041,6 @@ private fun DocumentListScreen(
     onReviewTerminalIssue: (TerminalOperationIssue) -> Unit,
     onSync: () -> Unit,
     onOpenLogs: () -> Unit,
-    onOpenLanguage: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
     onOpenFreeOps: () -> Unit,
@@ -1125,14 +1180,6 @@ private fun DocumentListScreen(
             )
             add(
                 SheetMenuItem(
-                    icon = DockIcon.GLOBE,
-                    title = s.languageMenuTitle,
-                    subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
-                    onClick = onOpenLanguage,
-                )
-            )
-            add(
-                SheetMenuItem(
                     icon = DockIcon.UPDATE,
                     title = s.checkUpdateTitle(BuildConfig.VERSION_NAME),
                     subtitle = s.checkUpdateSub,
@@ -1195,7 +1242,7 @@ private fun DocumentListScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             AsyncImage(
-                                model = "${state.mdmConfig.apiBaseUrl}/media/$lookupSkuId/thumb.webp?h=${state.phase4Overlay.lookupImageHash ?: "0"}",
+                                model = productThumbnailUrl(state.mdmConfig.apiBaseUrl, lookupSkuId, state.phase4Overlay.lookupImageHash ?: "0"),
                                 contentDescription = lookupSkuId,
                                 modifier = Modifier.size(122.dp),
                             )
@@ -1286,7 +1333,7 @@ private fun DocumentListScreen(
                         color = Color(0xFF1E293B),
                     ) {
                         Text(
-                            "Outbox: ${state.pendingOutboxCount}",
+                            s.pendingSendCount(state.pendingOutboxCount),
                             color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1297,7 +1344,7 @@ private fun DocumentListScreen(
                 state.terminalRegistrationMessage?.let { message ->
                     Text(message, color = Color(0xFFFDE68A), fontSize = 12.sp)
                     state.terminalRegistrationCode?.let {
-                        RegistrationDetails(it, state.mdmConfig.appLanguage, onRetry = onSync)
+                        RegistrationDetails(it, onRetry = onSync)
                     }
                 }
                 if (state.terminalOperationIssues.isNotEmpty()) {
@@ -1308,7 +1355,7 @@ private fun DocumentListScreen(
                         Text(label, color = Color(0xFFFDE68A), fontSize = 12.sp)
                     }
                 }
-                if (!state.syncStatusText.isNullOrBlank()) {
+                if (state.terminalRegistrationMessage == null && !state.syncStatusText.isNullOrBlank()) {
                     Text(
                         state.syncStatusText,
                         color = Color(0xFF93C5FD),
@@ -1381,7 +1428,7 @@ private fun DocumentListScreen(
                             enabled = !state.isBusy,
                             shape = RoundedCornerShape(10.dp),
                             color = DockBg,
-                            modifier = Modifier.size(46.dp),
+                            modifier = Modifier.size(46.dp).semantics { contentDescription = s.refreshTasks },
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 MinimalVectorIcon(
@@ -1658,7 +1705,6 @@ private fun FreeOpsScreen(
     onOpenCamera: () -> Unit,
     onSync: () -> Unit,
     onOpenLogs: () -> Unit,
-    onOpenLanguage: () -> Unit,
     onSelectType: (String) -> Unit,
     onUpdateFields: (section: String, reason: String, comment: String) -> Unit,
     onSubmitBarcode: (String) -> Unit,
@@ -1742,14 +1788,6 @@ private fun FreeOpsScreen(
             )
             add(
                 SheetMenuItem(
-                    icon = DockIcon.GLOBE,
-                    title = s.languageMenuTitle,
-                    subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
-                    onClick = onOpenLanguage,
-                )
-            )
-            add(
-                SheetMenuItem(
                     icon = DockIcon.LOGS,
                     title = s.tsdLogsTitle,
                     subtitle = s.scanDiagnosticsSub,
@@ -1787,7 +1825,7 @@ private fun FreeOpsScreen(
                 )
                 Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFF1E293B)) {
                     Text(
-                        s.freeOpsOfflineOutbox(pendingOutboxCount),
+                        s.pendingSendCount(pendingOutboxCount),
                         color = if (pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2169,14 +2207,14 @@ private fun ReceivingScreen(
     onSync: () -> Unit,
     onOpenCamera: () -> Unit,
     onOpenLogs: () -> Unit,
-    onOpenLanguage: () -> Unit,
     onDismissLastScan: () -> Unit,
     onContainerChanged: (String) -> Unit,
-    onManualBarcodeSubmit: (String, Double?) -> Unit,
+    onManualBarcodeSubmit: (String) -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
     onSelectLine: (String) -> Unit,
     onSelectPackage: (String?) -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onEnterQuantity: (String, Double) -> Unit,
     onAcceptRemaining: (DocumentLineWithProduct) -> Unit,
     onOpenManualSeries: () -> Unit,
     onDismissManualSeries: () -> Unit,
@@ -2202,7 +2240,10 @@ private fun ReceivingScreen(
     var showDocMenu by remember { mutableStateOf(false) }
     var showManualInput by remember { mutableStateOf(false) }
     var showProductDetail by remember { mutableStateOf(false) }
+    var showQuantityDialog by remember(doc.docId, activeLine?.lineId) { mutableStateOf(false) }
     var queueFilter by remember(doc.docId) { mutableStateOf("ALL") }
+    val isReceiving = doc.docType == "RECEIVING"
+    val canEditReceipt = isReceiving && doc.status in setOf("NEW", "IN_PROGRESS")
 
     val finishActionLabel = when (doc.docType) {
         "SHIPPING" -> s.finishShipping
@@ -2210,9 +2251,21 @@ private fun ReceivingScreen(
         else -> s.finishReceiving
     }
 
+    if (showQuantityDialog && activeLine != null) {
+        LineQuantityDialog(
+            line = activeLine,
+            onAdjust = { amount ->
+                showQuantityDialog = false
+                onEnterQuantity(activeLine.lineId, amount)
+            },
+            onClose = { showQuantityDialog = false },
+            onInputFocusChanged = onInputFocusChanged,
+        )
+    }
+
     if (showDocMenu) {
         val menuItems = buildList {
-            if (doc.status != "COMPLETED") {
+            if (!isReceiving && doc.status != "COMPLETED") {
                 add(
                     SheetMenuItem(
                         icon = DockIcon.CHECK,
@@ -2274,14 +2327,6 @@ private fun ReceivingScreen(
             )
             add(
                 SheetMenuItem(
-                    icon = DockIcon.GLOBE,
-                    title = s.languageMenuTitle,
-                    subtitle = "${s.lang.nativeName} (${s.lang.shortLabel})",
-                    onClick = onOpenLanguage,
-                )
-            )
-            add(
-                SheetMenuItem(
                     icon = DockIcon.LOGS,
                     title = s.tsdLogsTitle,
                     subtitle = s.logsInspectSub,
@@ -2318,7 +2363,9 @@ private fun ReceivingScreen(
         val current = state.activeSelection.seriesOverride
         SeriesEntryDialog(
             key = activeLine.lineId, fields = fields, product = activeLine.productName,
-            title = s.productSeriesTitle, confirmLabel = s.apply,
+            title = if (fields.expiry && !fields.batch) s.nextExpiryTitle else s.nextSeriesTitle,
+            confirmLabel = s.apply,
+            hint = s.nextSeriesHint,
             initialBatch = current?.batchNumber ?: activeLine.plannedBatchNumber,
             initialExpiry = current?.expiryDateIso ?: activeLine.plannedExpiryDate,
             plannedBatch = activeLine.plannedBatchNumber, plannedExpiry = activeLine.plannedExpiryDate,
@@ -2379,9 +2426,16 @@ private fun ReceivingScreen(
     }
 
     state.pendingSeriesPrompt?.let { prompt ->
+        val fields = SeriesFields.forPolicy(prompt.policy)
+        val title = when {
+            prompt.removing && fields.expiry && !fields.batch -> s.removeExpiryTitle
+            prompt.removing -> s.removeSeriesTitle
+            fields.expiry && (!fields.batch || !prompt.batch.isNullOrBlank()) -> s.requestExpiryTitle
+            else -> s.seriesNotSetTitle
+        }
         SeriesEntryDialog(
-            key = prompt, fields = SeriesFields.forPolicy(prompt.policy), product = prompt.productName,
-            title = s.seriesNotSetTitle, confirmLabel = s.acceptAction,
+            key = prompt, fields = fields, product = prompt.productName,
+            title = title, confirmLabel = if (prompt.removing) s.subtractQuantity else s.acceptAction,
             initialBatch = prompt.batch, initialExpiry = prompt.expiry,
             onConfirm = onConfirmSeries, onDismiss = onCancelSeries, onInputFocusChanged = onInputFocusChanged,
         )
@@ -2466,7 +2520,7 @@ private fun ReceivingScreen(
                     color = Color(0xFF1E293B),
                 ) {
                     Text(
-                        "Outbox: ${state.pendingOutboxCount}",
+                        s.pendingSendCount(state.pendingOutboxCount),
                         color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2478,7 +2532,7 @@ private fun ReceivingScreen(
         },
         bottomBar = {
             DarkIndustrialDock(
-                actions = listOf(
+                actions = listOfNotNull(
                     DockAction(icon = DockIcon.BACK, label = s.dockBackList, onClick = onBack),
                     DockAction(icon = DockIcon.CAMERA, label = s.dockCamera, onClick = onOpenCamera),
                     DockAction(
@@ -2487,7 +2541,7 @@ private fun ReceivingScreen(
                         highlighted = doc.status != "COMPLETED",
                         enabled = !state.isBusy && doc.status != "COMPLETED",
                         onClick = { onComplete(false, "") },
-                    ),
+                    ).takeUnless { isReceiving },
                     DockAction(icon = DockIcon.MENU, label = s.dockMenu, selected = showDocMenu, onClick = { showDocMenu = true }),
                 )
             )
@@ -2516,7 +2570,7 @@ private fun ReceivingScreen(
                 onManualBarcodeChange = { manualBarcode = it },
                 onManualBarcodeSubmit = {
                     if (manualBarcode.isNotBlank()) {
-                        onManualBarcodeSubmit(manualBarcode, null)
+                        onManualBarcodeSubmit(manualBarcode)
                         manualBarcode = ""
                     }
                 },
@@ -2525,6 +2579,9 @@ private fun ReceivingScreen(
                 onSelectPackage = onSelectPackage,
                 onOpenManualSeries = onOpenManualSeries,
                 onQuickAdjust = onQuickAdjust,
+                onOpenQuantity = if (canEditReceipt) {
+                    { showQuantityDialog = true }
+                } else null,
                 onAcceptRemaining = onAcceptRemaining.takeIf {
                     doc.docType == "RECEIVING" && !doc.blindCount &&
                         doc.status in setOf("NEW", "IN_PROGRESS")
@@ -2701,8 +2758,65 @@ private fun ReceivingScreen(
                     }
                 }
             }
+            if (canEditReceipt) {
+                Button(
+                    onClick = { onComplete(false, "") },
+                    enabled = !state.isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857), contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .height(48.dp),
+                ) {
+                    val allAccepted = state.lines.isNotEmpty() && remainingCount == 0
+                    Text(if (allAccepted) s.allAcceptedFinish else s.finishReceiving, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun LineQuantityDialog(
+    line: DocumentLineWithProduct,
+    onAdjust: (Double) -> Unit,
+    onClose: () -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
+) {
+    val s = LocalStrings.current
+    var input by remember(line.lineId) { mutableStateOf("") }
+    val amount = parseLineQuantity(input)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(s.editLineQuantity) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(line.productName, fontWeight = FontWeight.Bold)
+                Text("${s.actualQtyLabel}: ${fmtQty(line.actualQty)} ${line.baseUnit}")
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("${s.quantityInputLabel}, ${line.baseUnit}") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { onInputFocusChanged(it.isFocused) },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { amount?.let(onAdjust) }, enabled = amount != null) { Text(s.addQuantity) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onClose) { Text(s.cancel) }
+                TextButton(
+                    onClick = { amount?.let { onAdjust(-it) } },
+                    enabled = amount != null && line.actualQty > 0.0,
+                ) { Text(s.subtractQuantity) }
+            }
+        },
+    )
 }
 
 @Composable
@@ -2726,6 +2840,7 @@ private fun StickyActiveLineStrip(
     onSelectPackage: (String?) -> Unit,
     onOpenManualSeries: () -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onOpenQuantity: (() -> Unit)?,
     onAcceptRemaining: ((DocumentLineWithProduct) -> Unit)?,
     onOpenRecount: () -> Unit,
     onReportShortage: () -> Unit,
@@ -2808,7 +2923,7 @@ private fun StickyActiveLineStrip(
                         contentAlignment = Alignment.Center,
                     ) {
                         AsyncImage(
-                            model = "$mediaBaseUrl/media/${line.skuId}/thumb.webp?h=${line.imageHash ?: "0"}",
+                            model = productThumbnailUrl(mediaBaseUrl, line.skuId, line.imageHash ?: "0"),
                             contentDescription = line.productName,
                             modifier = Modifier.size(40.dp),
                         )
@@ -2833,9 +2948,10 @@ private fun StickyActiveLineStrip(
                         } else {
                             "${fmtQty(line.actualQty)}/${fmtQty(line.plannedQty)} ${line.baseUnit}"
                         }
-                        val seriesSuffix = seriesOverride?.batchNumber?.let { " · ★$it" }
-                            ?: line.plannedBatchNumber?.let { " · $it" }
-                            ?: ""
+                        val seriesSuffix = listOfNotNull(
+                            seriesOverride?.batchNumber ?: line.plannedBatchNumber,
+                            seriesOverride?.expiryDateIso ?: line.plannedExpiryDate,
+                        ).joinToString("") { " · $it" }
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(SpanStyle(color = Color(0xFF64748B))) {
@@ -2864,6 +2980,14 @@ private fun StickyActiveLineStrip(
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(99.dp)),
                         )
+                    }
+                    if (onOpenQuantity != null) {
+                        DarkOutlineButton(
+                            onClick = onOpenQuantity,
+                            cornerRadius = 8.dp,
+                            contentPadding = PaddingValues(horizontal = 7.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) { Text(s.quantityChip, fontSize = 11.sp, maxLines = 1) }
                     }
                     Surface(
                         onClick = onToggleManualInput,
@@ -2917,7 +3041,11 @@ private fun StickyActiveLineStrip(
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.height(34.dp),
                         ) {
-                            Text(s.seriesChip, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            val fields = SeriesFields.forPolicy(line.seriesPolicy)
+                            Text(
+                                if (fields.expiry && !fields.batch) s.nextExpiryChip else s.seriesChip,
+                                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                     DarkOutlineButton(
@@ -3032,6 +3160,7 @@ private fun SeriesEntryDialog(
     initialBatch: String?, initialExpiry: String?, onConfirm: (String?, String?) -> Unit,
     onDismiss: () -> Unit, onInputFocusChanged: (Boolean) -> Unit,
     plannedBatch: String? = null, plannedExpiry: String? = null,
+    hint: String? = null,
 ) {
     val s = LocalStrings.current
     var batch by remember(key) { mutableStateOf(initialBatch.orEmpty()) }
@@ -3042,6 +3171,7 @@ private fun SeriesEntryDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(product, fontWeight = FontWeight.Bold)
+                if (hint != null) Text(hint)
                 if ((fields.batch && !plannedBatch.isNullOrBlank()) || (fields.expiry && !plannedExpiry.isNullOrBlank())) {
                     TextButton(onClick = { batch = plannedBatch.orEmpty(); expiry = plannedExpiry.orEmpty() }) {
                         Text(s.plannedSeriesBtn(if (fields.batch) plannedBatch.orEmpty() else "", if (fields.expiry) plannedExpiry.orEmpty() else ""))
@@ -3130,11 +3260,22 @@ private fun ProductDetailDialog(
                         .background(Color(0xFFF1F5F9)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AsyncImage(
-                        model = "$mediaBaseUrl/media/${line.skuId}/thumb.webp?h=${line.imageHash ?: "0"}",
-                        contentDescription = line.productName,
-                        modifier = Modifier.size(140.dp),
-                    )
+                    val thumbnail = productThumbnailUrl(mediaBaseUrl, line.skuId, line.imageHash ?: "0")
+                    var unavailable by remember(thumbnail) { mutableStateOf(false) }
+                    if (unavailable) {
+                        Text(
+                            s.productPhotoUnavailable,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        AsyncImage(
+                            model = thumbnail,
+                            contentDescription = line.productName,
+                            modifier = Modifier.size(140.dp),
+                            onError = { unavailable = true },
+                        )
+                    }
                 }
                 Text(
                     "${s.artPrefix}${line.article}" + (line.characteristicName?.let { " • $it" } ?: ""),
@@ -3251,7 +3392,7 @@ private fun QueueLineCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AsyncImage(
-                model = "$mediaBaseUrl/media/${line.skuId}/thumb.webp?h=${line.imageHash ?: "0"}",
+                model = productThumbnailUrl(mediaBaseUrl, line.skuId, line.imageHash ?: "0"),
                 contentDescription = line.productName,
                 modifier = Modifier
                     .size(34.dp)
@@ -3357,7 +3498,7 @@ private fun ScanResultCard(banner: LastScanBanner, mediaBaseUrl: String) {
         Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (banner.skuId != null) {
                 AsyncImage(
-                    model = "$mediaBaseUrl/media/${banner.skuId}/thumb.webp",
+                    model = productThumbnailUrl(mediaBaseUrl, banner.skuId),
                     contentDescription = banner.productName,
                     modifier = Modifier.size(44.dp),
                 )
@@ -3376,7 +3517,12 @@ private fun ScanResultCard(banner: LastScanBanner, mediaBaseUrl: String) {
 }
 
 @Composable
-private fun ConnectionTestLayout(offline: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+private fun ConnectionTestLayout(
+    offline: Boolean,
+    onToggle: () -> Unit,
+    onOpenLanguage: (() -> Unit)?,
+    content: @Composable () -> Unit,
+) {
     val strings = LocalStrings.current
     val background = if (offline) Color(0xFF78350F) else Color(0xFF0F172A)
     Column(Modifier.fillMaxSize().background(background).statusBarsPadding()) {
@@ -3385,13 +3531,28 @@ private fun ConnectionTestLayout(offline: Boolean, onToggle: () -> Unit, content
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = if (offline) strings.offlineSimulationActive else strings.connectionTest,
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
-            )
+            if (offline) {
+                Text(
+                    text = strings.offlineSimulationActive,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             TextButton(onClick = onToggle) {
                 Text(if (offline) strings.reconnectAction else strings.disconnectAction, color = Color.White)
+            }
+            if (onOpenLanguage != null) {
+                TextButton(
+                    onClick = onOpenLanguage,
+                    modifier = Modifier.semantics { contentDescription = strings.languageMenuTitle },
+                ) {
+                    MinimalVectorIcon(DockIcon.GLOBE, DockAccent, Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.lang.shortLabel, color = Color.White)
+                }
             }
         }
         Surface(modifier = Modifier.fillMaxSize()) { content() }

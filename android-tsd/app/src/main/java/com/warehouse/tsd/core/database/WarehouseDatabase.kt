@@ -308,6 +308,8 @@ internal fun receiptRemainder(planned: Double, actual: Double): Double =
 
 data class ReceiptReviewEntry(val label: String?, val quantity: Double?, val status: String)
 
+data class AcceptedLineSeries(val batch: String?, val expiry: String?, val quantity: Double)
+
 private const val CURRENT_TERMINAL = "COALESCE((SELECT contextId FROM terminal_sync_state WHERE id = 1), '')"
 
 private const val UNRESOLVED_RECEIPT = """
@@ -642,6 +644,16 @@ interface WarehouseDao {
         """
     )
     suspend fun findDocumentLines(docId: String, skuId: String, characteristicId: String? = null): List<DocumentLineEntity>
+
+    @Query("""
+        SELECT batchNumber AS batch, expiryDateIso AS expiry, SUM(qtyDelta) AS quantity
+        FROM scan_events_outbox
+        WHERE docId = :docId AND lineId = :lineId AND terminalContext = $CURRENT_TERMINAL
+          AND syncStatus IN ('PENDING', 'SYNCED')
+        GROUP BY batchNumber, expiryDateIso
+        HAVING SUM(qtyDelta) > 0
+    """)
+    suspend fun acceptedLineSeries(docId: String, lineId: String): List<AcceptedLineSeries>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertScanEvent(event: ScanEventEntity)

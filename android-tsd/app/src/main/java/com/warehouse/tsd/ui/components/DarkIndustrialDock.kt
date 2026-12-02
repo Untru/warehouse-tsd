@@ -417,17 +417,17 @@ fun MinimalVectorIcon(
             DockIcon.SYNC -> {
                 drawArc(
                     color = color,
-                    startAngle = -35f,
-                    sweepAngle = 250f,
+                    startAngle = -30f,
+                    sweepAngle = 300f,
                     useCenter = false,
                     topLeft = Offset(w * 0.18f, h * 0.18f),
                     size = Size(w * 0.64f, h * 0.64f),
                     style = stroke,
                 )
                 val p = Path().apply {
-                    moveTo(w * 0.64f, h * 0.14f)
-                    lineTo(w * 0.78f, h * 0.28f)
-                    lineTo(w * 0.60f, h * 0.34f)
+                    moveTo(w * 0.69f, h * 0.18f)
+                    lineTo(w * 0.82f, h * 0.34f)
+                    lineTo(w * 0.81f, h * 0.12f)
                 }
                 drawPath(p, color, style = stroke)
             }
