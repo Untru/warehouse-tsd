@@ -46,7 +46,7 @@
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.11.2</Version>
+			<Version>0.11.4</Version>
 		</Properties>
 		<ChildObjects>
 			<Subsystem>ТСД_Склад</Subsystem>
@@ -60,6 +60,7 @@
 			<CommonModule>ТСД_ДоставкаСервер</CommonModule>
 			<CommonModule>ТСД_ПраваСервер</CommonModule>
 			<CommonModule>ТСД_ИнтеграцияСервер</CommonModule>
+			<CommonModule>ТСД_ВерсииПриложенияСервер</CommonModule>
 			<HTTPService>ТСД_СервисОбменаV1</HTTPService>
 			<ExchangePlan>ТСД_ОбменСТерминалами</ExchangePlan>
 			<ExchangePlan>ТСД_ОбменСБФФ</ExchangePlan>
@@ -72,8 +73,11 @@
 			<Catalog>PackagesAndUnitsOfMeasure</Catalog>
 			<Catalog>Products</Catalog>
 			<Catalog>StorageBins</Catalog>
+			<Catalog>Files</Catalog>
+			<Catalog>FilesVersions</Catalog>
 			<Catalog>Users</Catalog>
 			<Catalog>Warehouses</Catalog>
+			<Catalog>ТСД_ВерсииПриложения</Catalog>
 			<Document>GoodsIssueNote</Document>
 			<Document>GoodsReceiptNote</Document>
 			<Document>InventoryRecount</Document>

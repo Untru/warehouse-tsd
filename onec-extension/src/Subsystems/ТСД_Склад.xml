@@ -15,6 +15,7 @@
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_НастройкиСкладов</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">ExchangePlan.ТСД_ОбменСБФФ</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_Терминалы</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_ВерсииПриложения</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_ДоставкаЗаданий</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_ПодключенияСтарыхКлиентов</xr:Item>
 			</Content>

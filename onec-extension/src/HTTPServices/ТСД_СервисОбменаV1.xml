@@ -107,6 +107,22 @@
 			</URLTemplate>
 
 			<!-- === Прямые клиентские методы для Android ТСД (без BFF, по Basic Auth + X-Operator-Token) === -->
+			<URLTemplate uuid="19a3b456-1e44-470a-a7c6-2b1c53cedbb6">
+				<Properties><Name>ПроверкаВерсииAPK</Name><Template>/v1/app/update</Template></Properties>
+				<ChildObjects>
+					<Method uuid="08803e85-9538-486f-a753-c2be56d04ae6">
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>ПроверитьВерсиюAPK</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
+			<URLTemplate uuid="644a1567-3611-4b99-8b6a-774f2c963617">
+				<Properties><Name>ЗагрузкаAPK</Name><Template>/v1/app/download</Template></Properties>
+				<ChildObjects>
+					<Method uuid="a9b13cd6-65a3-4aba-97b3-d323fb0485e1">
+						<Properties><Name>GET</Name><HTTPMethod>GET</HTTPMethod><Handler>СкачатьAPK</Handler></Properties>
+					</Method>
+				</ChildObjects>
+			</URLTemplate>
 			<URLTemplate uuid="7c6b9a10-2e4d-4b88-9c31-100000000101">
 				<Properties><Name>ВходПоБейджу</Name><Template>/v1/auth/badge-login</Template></Properties>
 				<ChildObjects>

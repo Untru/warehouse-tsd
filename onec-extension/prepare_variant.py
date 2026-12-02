@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 
 SOURCE = Path(__file__).resolve().parent / "src"
 ADOPTED_NAMES = {
+    "Files": "Файлы",
+    "FilesVersions": "ВерсииФайлов",
     "InventoryTransfer": "ПеремещениеТоваров",
     "VendorInvoice": "ПриобретениеТоваровУслуг",
     "ReturnOfGoodsFromCustomer": "ВозвратТоваровОтКлиента",
@@ -73,6 +75,8 @@ RU_BSL_NAMES = ADOPTED_NAMES | {
     "Description": "Наименование",
     "Document": "Документ",
     "FileBinaryData": "ДвоичныеДанныеФайла",
+    "CurrentVersion": "ТекущаяВерсия",
+    "Extension": "Расширение",
     "FileStorage": "ХранилищеФайла",
     "FilesOperations": "РаботаСФайлами",
     "Goods": "Товары",

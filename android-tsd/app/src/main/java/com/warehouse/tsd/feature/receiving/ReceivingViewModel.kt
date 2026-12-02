@@ -691,10 +691,14 @@ class ReceivingViewModel(
             }
             val cfg = mdmRepo.config.value
             val result = runCatching {
-                manager.checkForUpdate(cfg.apiBaseUrl, cfg.deviceToken)
+                manager.checkForUpdate(cfg)
             }
             val current = mdmRepo.config.value
-            if (cfg.apiBaseUrl != current.apiBaseUrl || cfg.deviceToken != current.deviceToken) return@launch
+            if (cfg.apiBaseUrl != current.apiBaseUrl ||
+                cfg.deviceToken != current.deviceToken ||
+                cfg.httpBasicUser != current.httpBasicUser ||
+                cfg.httpBasicPassword != current.httpBasicPassword
+            ) return@launch
             result.onSuccess { remote ->
                 if (remote != null) {
                     otaState.value = OtaUiState(
@@ -721,6 +725,7 @@ class ReceivingViewModel(
     fun downloadAndInstallOta() {
         val manager = otaManager ?: return
         val update = otaState.value.availableUpdate ?: return
+        if (otaState.value.downloadProgress != null) return
         val cachedPath = otaState.value.downloadedApkPath
         if (!cachedPath.isNullOrBlank()) {
             val existing = File(cachedPath)
@@ -744,7 +749,7 @@ class ReceivingViewModel(
                 statusText = "Скачивание v${update.versionName}...",
             )
             runCatching {
-                manager.downloadApk(cfg.apiBaseUrl, cfg.deviceToken, update) { pct ->
+                manager.downloadApk(cfg, update) { pct ->
                     otaState.value = otaState.value.copy(
                         downloadProgress = pct,
                         statusText = "Скачивание v${update.versionName}: $pct%",
