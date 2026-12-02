@@ -99,6 +99,7 @@ RU_BSL_NAMES = ADOPTED_NAMES | {
     "PicturesFile": "ФайлКартинки",
     "ProductKind": "ВидНоменклатуры",
     "ProductsAttachedFiles": "НоменклатураПрисоединенныеФайлы",
+    "Recipient": "Получатель",
     "Ref": "Ссылка",
     "ReferenceOrder": "Распоряжение",
     "Section3": "Секция",

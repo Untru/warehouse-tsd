@@ -646,17 +646,24 @@ interface WarehouseDao {
     suspend fun findDocumentLines(docId: String, skuId: String, characteristicId: String? = null): List<DocumentLineEntity>
 
     @Query("""
-        SELECT batchNumber AS batch, expiryDateIso AS expiry, SUM(qtyDelta) AS quantity
+        SELECT batchNumber AS batch, expiryDateIso AS expiry, ROUND(SUM(qtyDelta), 6) AS quantity
         FROM scan_events_outbox
         WHERE docId = :docId AND lineId = :lineId AND terminalContext = $CURRENT_TERMINAL
           AND syncStatus IN ('PENDING', 'SYNCED')
         GROUP BY batchNumber, expiryDateIso
-        HAVING SUM(qtyDelta) > 0
+        HAVING ROUND(SUM(qtyDelta), 6) > 0
+        ORDER BY MAX(scannedAtEpochMs) DESC, batchNumber, expiryDateIso
     """)
     suspend fun acceptedLineSeries(docId: String, lineId: String): List<AcceptedLineSeries>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertScanEvent(event: ScanEventEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertScanEvents(events: List<ScanEventEntity>)
+
+    @Query("SELECT actualQty FROM document_lines WHERE docId = :docId AND lineId = :lineId")
+    suspend fun documentLineActualQuantity(docId: String, lineId: String): Double?
 
     @Query("SELECT * FROM scan_events_outbox WHERE terminalContext = $CURRENT_TERMINAL AND syncStatus = 'PENDING' ORDER BY scannedAtEpochMs ASC LIMIT :limit")
     suspend fun getPendingEvents(limit: Int = 100): List<ScanEventEntity>
@@ -685,16 +692,16 @@ interface WarehouseDao {
     }
 
     @Transaction
-    suspend fun recordOfflineScan(
-        event: ScanEventEntity,
+    suspend fun recordOfflineScans(
+        events: List<ScanEventEntity>,
         line: DocumentLineEntity,
+        expectedActualQty: Double?,
     ): Boolean {
-        if (!canWriteTerminalDocument(event.terminalContext, event.docId)) return false
-        if (event.docId.startsWith("plan-")) {
-            val status = documentStatus(event.docId)
-            if (status == null || status in setOf("ARCHIVED", "COMPLETED", "COMPLETED_OFFLINE", "RECEIPT_REVIEW")) return false
-        }
-        insertScanEvent(event)
+        val first = events.first()
+        if (!canWriteTerminalDocument(first.terminalContext, line.docId)) return false
+        if (documentStatus(line.docId) !in setOf("NEW", "IN_PROGRESS")) return false
+        if (documentLineActualQuantity(line.docId, line.lineId) != expectedActualQty) return false
+        insertScanEvents(events)
         upsertDocumentLines(listOf(line))
         return true
     }

@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -341,6 +344,10 @@ fun MinimalVectorIcon(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    if (icon == DockIcon.SYNC) {
+        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = modifier, tint = color)
+        return
+    }
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -414,23 +421,7 @@ fun MinimalVectorIcon(
                 )
                 drawRect(color, Offset(w * 0.28f, h * 0.58f), Size(w * 0.44f, h * 0.28f), style = stroke)
             }
-            DockIcon.SYNC -> {
-                drawArc(
-                    color = color,
-                    startAngle = -30f,
-                    sweepAngle = 300f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.18f, h * 0.18f),
-                    size = Size(w * 0.64f, h * 0.64f),
-                    style = stroke,
-                )
-                val p = Path().apply {
-                    moveTo(w * 0.69f, h * 0.18f)
-                    lineTo(w * 0.82f, h * 0.34f)
-                    lineTo(w * 0.81f, h * 0.12f)
-                }
-                drawPath(p, color, style = stroke)
-            }
+            DockIcon.SYNC -> Unit
             DockIcon.LOGS -> {
                 drawLine(color, Offset(w * 0.16f, h * 0.26f), Offset(w * 0.84f, h * 0.26f), sw, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.16f, h * 0.50f), Offset(w * 0.84f, h * 0.50f), sw, StrokeCap.Round)

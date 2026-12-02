@@ -82,6 +82,7 @@ class AuthRepository(
     private val deviceId: String = "ANDROID-TSD-01",
 ) {
     private val prefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+    private val badgeHistory = context.getSharedPreferences("tsd_badge_history", Context.MODE_PRIVATE)
     private val initialBase = endpoint(mdmRepo.config.value.apiBaseUrl)
     private val migration = context.getSharedPreferences("tsd_auth_migration", Context.MODE_PRIVATE)
     private val _session = MutableStateFlow(loadSavedSession())
@@ -92,6 +93,9 @@ class AuthRepository(
         }
     }
     val session: StateFlow<OperatorSession?> = _session.asStateFlow()
+
+    fun lastSuccessfulBadge(apiBaseUrl: String): String? =
+        badgeHistory.getString(endpoint(apiBaseUrl), null)
 
     suspend fun login(badgeCode: String, pin: String): LoginResult {
         val badge = badgeCode.trim()
@@ -153,6 +157,7 @@ class AuthRepository(
                     dao.updateOperatorAccess(newSession.operatorId, newSession.role, BffClientFactory.json.encodeToString(it))
                 }
             }
+            badgeHistory.edit().putString(base, badge).apply()
             saveSession(newSession)
             LoginResult.Success(newSession)
         } catch (networkOrHttpError: Exception) {
@@ -179,6 +184,7 @@ class AuthRepository(
                     accessRules = decodeRules(localOp.accessRulesJson),
                     connectionBase = base,
                 )
+                badgeHistory.edit().putString(base, badge).apply()
                 saveSession(offlineSession)
                 LoginResult.Success(offlineSession)
             } else {

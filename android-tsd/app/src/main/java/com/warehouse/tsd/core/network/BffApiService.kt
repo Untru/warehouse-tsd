@@ -251,6 +251,7 @@ data class CompleteDocumentResponseDto(
     val status: String,
     val external1cDocRef: String,
     val document: WarehouseDocumentDto? = null,
+    val receiptNumber: String? = null,
 )
 
 @Serializable

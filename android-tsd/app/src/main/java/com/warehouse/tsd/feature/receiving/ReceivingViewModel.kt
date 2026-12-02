@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.warehouse.tsd.core.auth.AuthRepository
 import com.warehouse.tsd.core.auth.LoginResult
 import com.warehouse.tsd.core.auth.OperatorSession
+import com.warehouse.tsd.core.database.AcceptedLineSeries
 import com.warehouse.tsd.core.database.BarcodeLookupResult
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.database.DocumentLineEntity
@@ -46,13 +47,15 @@ import com.warehouse.tsd.core.sync.SyncManager
 import com.warehouse.tsd.core.update.AppUpdateInfoDto
 import com.warehouse.tsd.core.update.InstallLaunchResult
 import com.warehouse.tsd.core.update.OtaUpdateManager
-import com.warehouse.tsd.ui.i18n.stringsForCode
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,12 +88,15 @@ data class SeriesPrompt(
     val expiry: String?,
     val removing: Boolean = false,
     val accept: suspend (String?, String?) -> Unit,
+    val acceptedSeries: List<AcceptedLineSeries> = emptyList(),
+    val reductions: List<AcceptedLineSeries> = emptyList(),
 )
 
 data class CompletionWarning(
     val discrepancies: List<DiscrepancyDto> = emptyList(),
     val staleParticipants: List<StaleParticipantDto> = emptyList(),
     val message: String = "",
+    val errorMessage: String? = null,
 )
 
 data class RecountPrompt(
@@ -152,6 +158,7 @@ data class ReceivingUiState(
     val scannedBadge: String? = null,
     val syncStatusText: String? = null,
     val isBusy: Boolean = false,
+    val isCompletingDocument: Boolean = false,
     val activeContainerId: String = "",
     val pendingSeriesPrompt: SeriesPrompt? = null,
     val completionWarning: CompletionWarning? = null,
@@ -197,6 +204,9 @@ class ReceivingViewModel(
     private val scannedBadge = MutableStateFlow<String?>(null)
     private val syncStatusText = MutableStateFlow<((AppStrings) -> String)?>(null)
     private val isBusy = MutableStateFlow(false)
+    private val isCompletingDocument = MutableStateFlow(false)
+    private val documentActionsBlocked: Boolean
+        get() = isBusy.value || isCompletingDocument.value
     private val activeContainerId = MutableStateFlow("")
     private val pendingSeriesPrompt = MutableStateFlow<SeriesPrompt?>(null)
     private val completionWarning = MutableStateFlow<CompletionWarning?>(null)
@@ -207,6 +217,9 @@ class ReceivingViewModel(
     private val selectedPackageId = MutableStateFlow<String?>(null)
     private val activeSeriesOverride = MutableStateFlow<SeriesOverride?>(null)
     private val otaState = MutableStateFlow(OtaUiState())
+    private val _otaCheckNotices = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val otaCheckNotices = _otaCheckNotices.asSharedFlow()
+    private var notifyOtaCheckResult = false
     private val freeOpsDraft = MutableStateFlow(FreeOpsUiState())
 
     private data class WorkspaceAccess(
@@ -291,8 +304,8 @@ class ReceivingViewModel(
         ) { outbox, cfg, scan, lErr, terminal ->
             UiSource(outbox, cfg, scan, lErr, terminal.first, terminal.second)
         },
-        combine(syncStatusText, isBusy, scannedBadge, activeContainerId) { syncTxt, busy, badge, container ->
-            Quad(syncTxt, busy, badge, container)
+        combine(syncStatusText, isBusy, isCompletingDocument, scannedBadge, activeContainerId) { status, busy, completing, badge, container ->
+            DocumentStatus(status, busy, completing, badge, container)
         },
         combine(pendingSeriesPrompt, completionWarning, activeToolModal, toolResultText) { sp, cw, tool, res ->
             Quad(sp, cw, tool, res)
@@ -319,10 +332,11 @@ class ReceivingViewModel(
             mdmConfig = b.config,
             lastScan = b.scan.takeIf { access.visible },
             loginError = b.loginError,
-            syncStatusText = c.first?.invoke(stringsForCode(b.config.appLanguage)),
-            isBusy = c.second,
-            scannedBadge = c.third,
-            activeContainerId = c.fourth,
+            syncStatusText = c.status?.invoke(stringsForCode(b.config.appLanguage)),
+            isBusy = c.busy || c.completing,
+            isCompletingDocument = c.completing,
+            scannedBadge = c.scannedBadge,
+            activeContainerId = c.containerId,
             pendingSeriesPrompt = d.first,
             completionWarning = d.second,
             activeToolModal = d.third,
@@ -451,6 +465,7 @@ class ReceivingViewModel(
     }
 
     private fun logoutWithNotice(notice: String) {
+        scannedBadge.value = null
         authRepo.logout()
         activeDocId.value = null
         lastScan.value = null
@@ -522,7 +537,9 @@ class ReceivingViewModel(
     }
 
     fun reportShortage(lineId: String) {
-        val docId = activeDocId.value ?: return
+        val doc = uiState.value.activeDocument?.takeIf { it.docId == activeDocId.value } ?: return
+        if (documentActionsBlocked || doc.docType != "SHIPPING" || !doc.canEditLines(mdmRepo.config.value)) return
+        val docId = doc.docId
         viewModelScope.launch {
             isBusy.value = true
             val ok = syncManager.reportLineShortage(docId, lineId)
@@ -532,7 +549,7 @@ class ReceivingViewModel(
                 productName = if (ok) "Недостача в ячейке" else "Ошибка отправки",
                 skuId = null,
                 source = ScanSource.MANUAL_INPUT,
-                statusText = if (ok) "Сигнал «Пустая ячейка» отправлен диспетчеру" else "Нет связи с сервером",
+                statusText = if (ok) "Сигнал «Пустая ячейка» отправлен диспетчеру" else "Сервер не подтвердил недостачу",
                 isError = !ok,
                 isWarning = ok,
             )
@@ -670,8 +687,8 @@ class ReceivingViewModel(
             scannerDataExtra = dataExtra.trim().ifBlank { current.scannerDataExtra },
         )
         if (updated != current) {
-            if (updated.apiBaseUrl != current.apiBaseUrl || updated.deviceToken != current.deviceToken) {
-                otaState.value = OtaUiState()
+            if (!updated.sameOtaConnection(current)) {
+                otaState.value = OtaUiState(isChecking = otaState.value.isChecking)
             }
             mdmRepo.updateLocalOverride { updated }
         }
@@ -686,46 +703,51 @@ class ReceivingViewModel(
     fun checkForOtaUpdate(manual: Boolean = true) {
         val manager = otaManager ?: return
         viewModelScope.launch {
-            if (manual) {
-                otaState.value = otaState.value.copy(isChecking = true, statusText = "Проверка обновлений...")
-            }
+            val previous = otaState.value
+            if (previous.downloadProgress != null) return@launch
+            if (manual) notifyOtaCheckResult = true
+            if (previous.isChecking) return@launch
+
+            otaState.value = previous.copy(isChecking = true)
             val cfg = mdmRepo.config.value
-            val result = runCatching {
-                manager.checkForUpdate(cfg)
-            }
-            val current = mdmRepo.config.value
-            if (cfg.apiBaseUrl != current.apiBaseUrl ||
-                cfg.deviceToken != current.deviceToken ||
-                cfg.httpBasicUser != current.httpBasicUser ||
-                cfg.httpBasicPassword != current.httpBasicPassword
-            ) return@launch
-            result.onSuccess { remote ->
-                if (remote != null) {
-                    otaState.value = OtaUiState(
-                        availableUpdate = remote,
-                        isChecking = false,
-                        statusText = "Доступна версия v${remote.versionName} (code ${remote.versionCode})",
-                    )
-                } else {
-                    otaState.value = otaState.value.copy(
-                        availableUpdate = null,
-                        isChecking = false,
-                        statusText = if (manual) "Установлена актуальная версия" else null,
-                    )
+            try {
+                val remote = manager.checkForUpdate(cfg)
+                val current = mdmRepo.config.value
+                if (!cfg.sameOtaConnection(current)) return@launch
+                val previousUpdate = previous.availableUpdate
+                otaState.value = if (remote != null && previousUpdate != null &&
+                    previousUpdate.versionCode == remote.versionCode && previousUpdate.sha256 == remote.sha256
+                ) {
+                    previous.copy(availableUpdate = remote)
+                } else OtaUiState(availableUpdate = remote)
+                if (remote == null && notifyOtaCheckResult) {
+                    _otaCheckNotices.tryEmit(stringsForCode(current.appLanguage).otaCurrentVersion)
                 }
-            }.onFailure { err ->
-                otaState.value = otaState.value.copy(
-                    isChecking = false,
-                    statusText = if (manual) "Ошибка проверки OTA: ${err.message}" else null,
-                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                RingLogger.log("OTA", "Update check failed: ${error.message}")
+                val current = mdmRepo.config.value
+                if (notifyOtaCheckResult && cfg.sameOtaConnection(current)) {
+                    _otaCheckNotices.tryEmit(stringsForCode(current.appLanguage).otaCheckFailed)
+                }
+            } finally {
+                otaState.value = otaState.value.copy(isChecking = false)
+                notifyOtaCheckResult = false
             }
         }
     }
 
+    private fun MdmConfig.sameOtaConnection(other: MdmConfig): Boolean =
+        AuthRepository.endpoint(apiBaseUrl) == AuthRepository.endpoint(other.apiBaseUrl) &&
+            deviceToken == other.deviceToken &&
+            httpBasicUser == other.httpBasicUser &&
+            httpBasicPassword == other.httpBasicPassword
+
     fun downloadAndInstallOta() {
         val manager = otaManager ?: return
         val update = otaState.value.availableUpdate ?: return
-        if (otaState.value.downloadProgress != null) return
+        if (otaState.value.isChecking || otaState.value.downloadProgress != null) return
         val cachedPath = otaState.value.downloadedApkPath
         if (!cachedPath.isNullOrBlank()) {
             val existing = File(cachedPath)
@@ -789,6 +811,7 @@ class ReceivingViewModel(
             try {
                 when (val res = authRepo.login(badgeCode, pin)) {
                     is LoginResult.Success -> {
+                        scannedBadge.value = null
                         feedback.play(FeedbackType.SCAN_OK)
                         syncNow()
                     }
@@ -804,6 +827,7 @@ class ReceivingViewModel(
     }
 
     fun logout() {
+        scannedBadge.value = null
         authRepo.logout()
         activeDocId.value = null
         freeOpsDraft.value = FreeOpsUiState()
@@ -1033,6 +1057,7 @@ class ReceivingViewModel(
 
     fun closeDocumentScreen() {
         cancelSeriesPrompt()
+        completionWarning.value = null
         activeDocId.value = null
         selectedLineId.value = null
         selectedPackageId.value = null
@@ -1072,7 +1097,13 @@ class ReceivingViewModel(
         val doc = state.activeDocument ?: return
         val session = state.session ?: return
         val quantity = receiptRemainder(line.plannedQty, line.actualQty)
-        if (state.activeLine?.lineId != line.lineId || line.docId != doc.docId || quantity <= 0.0) return
+        if (!doc.canEditLines(state.mdmConfig) || documentActionsBlocked || pendingSeriesPrompt.value != null ||
+            state.activeLine?.lineId != line.lineId || line.docId != doc.docId ||
+            line.plannedQtyHidden || quantity <= 0.0) return
+        if (doc.docType == "SHIPPING") {
+            adjustLineQuantity(line, line.plannedQty, setTotal = true, fillPlan = true)
+            return
+        }
         recordUserActivity()
         selectedLineId.value = line.lineId
         val series = activeSeriesOverride.value
@@ -1092,7 +1123,7 @@ class ReceivingViewModel(
                     source = RECEIPT_REMAINDER_SOURCE, scannedAtEpochMs = System.currentTimeMillis(),
                 )
                 val accepted = localScanWrite.withLock {
-                    if (activeDocId.value == doc.docId && selectedLineId.value == line.lineId &&
+                    if (!documentActionsBlocked && activeDocId.value == doc.docId && selectedLineId.value == line.lineId &&
                         authRepo.session.value?.operatorId == session.operatorId) dao.recordRemaining(event) else 0.0
                 }
                 if (accepted > 0.0) {
@@ -1118,14 +1149,21 @@ class ReceivingViewModel(
 
     fun enterLineQuantity(lineId: String, quantity: Double) {
         val line = uiState.value.activeLine?.takeIf { it.lineId == lineId } ?: return
-        adjustLineQuantity(line, quantity)
+        if (quantity >= 0.0) adjustLineQuantity(line, quantity, setTotal = true)
     }
 
-    private fun adjustLineQuantity(line: DocumentLineWithProduct, quantity: Double, pack: PackageEntity? = null) {
+    private fun adjustLineQuantity(
+        line: DocumentLineWithProduct,
+        amount: Double,
+        pack: PackageEntity? = null,
+        setTotal: Boolean = false,
+        fillPlan: Boolean = false,
+    ) {
         val state = uiState.value
         val operatorId = state.session?.operatorId ?: return
-        if (!quantity.isFinite() || quantity == 0.0 || state.isBusy ||
-            pendingSeriesPrompt.value != null || !quantityAdjustment.tryLock()) return
+        val doc = state.activeDocument?.takeIf { it.docId == line.docId } ?: return
+        if (!amount.isFinite() || !doc.canEditLines(state.mdmConfig) || documentActionsBlocked ||
+            pendingSeriesPrompt.value != null) return
         recordUserActivity()
         if (selectedLineId.value == null) selectedLineId.value = line.lineId
         val series = state.activeSelection.seriesOverride
@@ -1137,7 +1175,23 @@ class ReceivingViewModel(
             imageHash = line.imageHash, multiplier = pack?.multiplier ?: 1.0, unitName = line.baseUnit,
         )
         viewModelScope.launch {
-            try {
+            quantityAdjustment.withLock {
+                if (documentActionsBlocked || pendingSeriesPrompt.value != null || activeDocId.value != line.docId ||
+                    selectedLineId.value != line.lineId) return@withLock
+                val current = dao.findDocumentLines(line.docId, line.skuId, line.characteristicId)
+                    .firstOrNull { it.lineId == line.lineId } ?: return@launch
+                if (fillPlan && current.plannedQty != amount) {
+                    showLineProblem(line, stringsForCode(state.mdmConfig.appLanguage).quantityChanged)
+                    return@launch
+                }
+                val quantity = if (setTotal) quantityDelta(amount, current.actualQty) else amount
+                if (quantity == 0.0 || (fillPlan && quantity < 0.0)) return@launch
+                if (!doc.allowOverReceipt && !current.plannedQtyHidden &&
+                    exceedsRemainingPlan(quantity, current.actualQty, current.plannedQty)) {
+                    showLineProblem(line, stringsForCode(state.mdmConfig.appLanguage).quantityOutsidePlan)
+                    return@launch
+                }
+
                 val fields = SeriesFields.forPolicy(line.seriesPolicy)
                 val batch = series?.batchNumber ?: line.plannedBatchNumber
                 val expiry = series?.expiryDateIso ?: line.plannedExpiryDate
@@ -1145,28 +1199,65 @@ class ReceivingViewModel(
                 val knownSeries = if (removing && (fields.batch || fields.expiry)) {
                     dao.acceptedLineSeries(line.docId, line.lineId)
                 } else emptyList()
-                val known = knownSeries.singleOrNull()?.takeIf { candidate ->
-                    (batch == null || candidate.batch == batch) && (expiry == null || candidate.expiry == expiry)
-                }
-                withReceivingSeries(line.productName, line.seriesPolicy, batch ?: known?.batch, expiry ?: known?.expiry, removing) { selectedBatch, selectedExpiry ->
+                val applyAdjustment: suspend (String?, String?, List<AcceptedLineSeries>) -> Unit =
+                    { selectedBatch, selectedExpiry, reductions ->
                     val recorded = localScanWrite.withLock {
-                        if (activeDocId.value != line.docId || selectedLineId.value != line.lineId ||
+                        if (documentActionsBlocked || activeDocId.value != line.docId || selectedLineId.value != line.lineId ||
                             authRepo.session.value?.operatorId != operatorId) return@withLock false
-                        val currentSeries = if (removing && knownSeries.isNotEmpty()) {
+                        if (setTotal) {
+                            val latest = dao.findDocumentLines(line.docId, line.skuId, line.characteristicId)
+                                .firstOrNull { it.lineId == line.lineId } ?: return@withLock false
+                            if (latest.actualQty != current.actualQty || (fillPlan && latest.plannedQty != current.plannedQty)) {
+                                showLineProblem(line, stringsForCode(state.mdmConfig.appLanguage).quantityChanged)
+                                return@withLock false
+                            }
+                        }
+                        val currentSeries = if (removing && knownSeries.isNotEmpty() && reductions.isEmpty()) {
                             dao.acceptedLineSeries(line.docId, line.lineId).firstOrNull {
                                 it.batch == selectedBatch && it.expiry == selectedExpiry
                             }
                         } else null
-                        val available = if (removing && knownSeries.isNotEmpty()) currentSeries?.quantity ?: 0.0
+                        val available = if (removing && knownSeries.isNotEmpty() && reductions.isEmpty()) currentSeries?.quantity ?: 0.0
                             else Double.POSITIVE_INFINITY
                         val delta = clampLineRemoval(quantity, available)
+                        if (setTotal && kotlin.math.abs(delta - quantity) > 1e-9) {
+                            showLineProblem(line, stringsForCode(state.mdmConfig.appLanguage).quantityChanged)
+                            return@withLock false
+                        }
                         recordScan(line.docId, line.lineId, event, ParsedBarcode(raw, isGs1 = false), lookup,
-                            delta, selectedBatch, selectedExpiry, fromChosenLine = true)
+                            delta, selectedBatch, selectedExpiry, fromChosenLine = true,
+                            expectedActualQty = current.actualQty.takeIf { setTotal }, reductions = reductions)
                     }
-                    if (recorded) flushRecordedScan()
+                    if (recorded) viewModelScope.launch { flushRecordedScan() }
                 }
-            } finally {
-                quantityAdjustment.unlock()
+                val applySingle: suspend (String?, String?) -> Unit = { selectedBatch, selectedExpiry ->
+                    applyAdjustment(selectedBatch, selectedExpiry, emptyList())
+                }
+                if (knownSeries.isEmpty()) {
+                    withReceivingSeries(line.productName, line.seriesPolicy, batch, expiry, removing, applySingle)
+                } else {
+                    val candidates = knownSeries.filter { !setTotal || it.quantity + 1e-9 >= -quantity }
+                    val selected = candidates.firstOrNull { it.batch == batch && it.expiry == expiry }
+                        ?: candidates.singleOrNull()
+                    when {
+                        candidates.isEmpty() -> {
+                            val reductions = allocateSeriesReduction(-quantity, knownSeries)
+                            if (reductions == null) {
+                                showLineProblem(line, stringsForCode(state.mdmConfig.appLanguage).quantityReduceBySeries)
+                            } else {
+                                pendingSeriesPrompt.value = SeriesPrompt(
+                                    line.productName, line.seriesPolicy, batch, expiry, removing = true,
+                                    accept = { _, _ -> applyAdjustment(null, null, reductions) },
+                                    reductions = reductions,
+                                )
+                            }
+                        }
+                        selected != null -> applySingle(selected.batch, selected.expiry)
+                        else -> pendingSeriesPrompt.value = SeriesPrompt(
+                            line.productName, line.seriesPolicy, batch, expiry, true, applySingle, candidates,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1190,7 +1281,9 @@ class ReceivingViewModel(
 
     fun confirmSeriesPrompt(batchNumber: String?, expiryDateIso: String?) {
         val prompt = pendingSeriesPrompt.value ?: return
-        if (!SeriesFields.forPolicy(prompt.policy).complete(batchNumber, expiryDateIso)) return
+        if (prompt.reductions.isEmpty() && !SeriesFields.forPolicy(prompt.policy).complete(batchNumber, expiryDateIso)) return
+        if (prompt.acceptedSeries.isNotEmpty() &&
+            prompt.acceptedSeries.none { it.batch == batchNumber && it.expiry == expiryDateIso }) return
         pendingSeriesPrompt.value = null
         viewModelScope.launch {
             prompt.accept(batchNumber?.trim()?.takeIf { it.isNotEmpty() }, expiryDateIso?.trim()?.takeIf { it.isNotEmpty() })
@@ -1198,7 +1291,7 @@ class ReceivingViewModel(
     }
 
     fun dismissDiscrepanciesDialog() {
-        completionWarning.value = null
+        if (!isCompletingDocument.value) completionWarning.value = null
     }
 
     fun dismissLastScan() {
@@ -1206,60 +1299,83 @@ class ReceivingViewModel(
     }
 
     fun completeActiveDocument(acceptDiscrepancies: Boolean, comment: String = "") {
-        val docId = activeDocId.value ?: return
+        val doc = uiState.value.activeDocument?.takeIf { it.docId == activeDocId.value } ?: return
+        if (documentActionsBlocked || !doc.canEditLines(mdmRepo.config.value)) return
+        val docId = doc.docId
+        isCompletingDocument.value = true
+        completionWarning.value = completionWarning.value?.copy(errorMessage = null)
         viewModelScope.launch {
-            isBusy.value = true
-            when (val res = syncManager.completeDocument(docId, acceptDiscrepancies, comment)) {
-                is CompleteResult.Completed -> {
-                    completionWarning.value = null
-                    feedback.play(FeedbackType.DOC_COMPLETED)
-                    if (docId.startsWith("plan-")) {
-                        if (activeDocId.value == docId) closeDocumentScreen()
-                        syncStatusText.value = { "Приёмка завершена: ${res.external1cRef}" }
-                        syncManager.syncAll()
-                    } else {
-                        lastScan.value = LastScanBanner(
-                            barcode = docId,
-                            productName = "Задание завершено",
-                            skuId = null,
-                            source = ScanSource.MANUAL_INPUT,
-                            statusText = "Подтверждено сервером: ${res.external1cRef}",
-                            isError = false,
-                        )
-                    }
-                }
-                is CompleteResult.QueuedOffline -> {
-                    completionWarning.value = null
-                    feedback.play(FeedbackType.DOC_COMPLETED)
-                    syncStatusText.value = { res.message }
+            try {
+                if (!localScanWrite.withLock { activeDocId.value == docId }) return@launch
+                handleCompletion(doc, syncManager.completeDocument(docId, acceptDiscrepancies, comment))
+            } finally {
+                isCompletingDocument.value = false
+            }
+        }
+    }
+
+    private suspend fun handleCompletion(doc: DocumentEntity, res: CompleteResult) {
+        val docId = doc.docId
+        val strings = stringsForCode(mdmRepo.config.value.appLanguage)
+        val completedTitle = if (doc.docType == "SHIPPING") strings.shipmentCompleted else strings.documentCompleted
+        val receiptClosedBySync = docId.startsWith("plan-") && res is CompleteResult.Completed && activeDocId.value == null
+        if (activeDocId.value != docId && !receiptClosedBySync) return
+        when (res) {
+            is CompleteResult.Completed -> {
+                completionWarning.value = null
+                feedback.play(FeedbackType.DOC_COMPLETED)
+                if (docId.startsWith("plan-")) {
                     closeDocumentScreen()
-                }
-                is CompleteResult.NeedsConfirmation -> {
-                    feedback.play(FeedbackType.OVER_RECEIPT_WARNING)
-                    completionWarning.value = CompletionWarning(
-                        discrepancies = res.discrepancies,
-                        staleParticipants = res.staleParticipants,
-                        message = res.message,
-                    )
-                }
-                is CompleteResult.Error -> {
-                    feedback.play(FeedbackType.SCAN_ERROR)
+                    syncStatusText.value = { it.receiptCompleted(res.receiptNumber) }
+                    syncManager.syncAll()
+                } else {
                     lastScan.value = LastScanBanner(
                         barcode = docId,
-                        productName = "Ошибка завершения",
+                        productName = completedTitle,
                         skuId = null,
                         source = ScanSource.MANUAL_INPUT,
-                        statusText = res.message,
-                        isError = true,
+                        statusText = res.external1cRef.takeUnless { it == "ALREADY_COMPLETED" }.orEmpty(),
+                        isError = false,
                     )
                 }
             }
-            isBusy.value = false
+            is CompleteResult.QueuedOffline -> {
+                completionWarning.value = null
+                feedback.play(FeedbackType.DOC_COMPLETED)
+                syncStatusText.value = { res.message }
+                closeDocumentScreen()
+            }
+            is CompleteResult.NeedsConfirmation -> {
+                feedback.play(FeedbackType.OVER_RECEIPT_WARNING)
+                completionWarning.value = CompletionWarning(
+                    discrepancies = res.discrepancies,
+                    staleParticipants = res.staleParticipants,
+                    message = res.message,
+                )
+            }
+            is CompleteResult.Error -> {
+                feedback.play(FeedbackType.SCAN_ERROR)
+                val warning = completionWarning.value
+                if (warning != null) {
+                    completionWarning.value = warning.copy(errorMessage = res.message)
+                    return
+                }
+                lastScan.value = LastScanBanner(
+                    barcode = docId,
+                    productName = strings.completionFailed,
+                    skuId = null,
+                    source = ScanSource.MANUAL_INPUT,
+                    statusText = res.message,
+                    isError = true,
+                )
+            }
         }
     }
 
     private suspend fun processReceivingScan(event: ScanEvent) {
         val docId = activeDocId.value ?: return
+        val doc = uiState.value.activeDocument?.takeIf { it.docId == docId } ?: return
+        if (documentActionsBlocked || !doc.canEditLines(mdmRepo.config.value)) return
         val operatorId = authRepo.session.value?.operatorId ?: return
         val parsed = Gs1Parser.parse(event.rawData)
         val lookup = dao.findByBarcodes(parsed.lookupCandidates)
@@ -1308,6 +1424,13 @@ class ReceivingViewModel(
         val activePkg = if (uiState.value.activeLine?.skuId == lookup.skuId) uiState.value.activePackage else null
         val effectiveMultiplier = if (lookup.multiplier > 1.0) lookup.multiplier else (activePkg?.multiplier ?: lookup.multiplier)
         val delta = effectiveMultiplier
+        val strings = stringsForCode(mdmRepo.config.value.appLanguage)
+        if (existingLine != null && !doc.allowOverReceipt && !existingLine.plannedQtyHidden &&
+            exceedsRemainingPlan(delta, existingLine.actualQty, existingLine.plannedQty)) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, strings.quantityOutsidePlan, true)
+            return
+        }
 
         // Разбираем серию: приоритет 1) GS1-штрихкод -> 2) выбранная/созданная вручную -> 3) плановая из приёмки
         val overrideSeries = activeSeriesOverride.value?.takeIf { chosen ->
@@ -1345,10 +1468,13 @@ class ReceivingViewModel(
     private suspend fun recordScan(
         docId: String, lineId: String?, event: ScanEvent, parsed: ParsedBarcode, lookup: BarcodeLookupResult, explicitQty: Double?,
         batchOverride: String?, expiryOverride: String?, fromChosenLine: Boolean = false,
+        expectedActualQty: Double? = null, reductions: List<AcceptedLineSeries> = emptyList(),
     ): Boolean {
         val state = uiState.value
         val session = state.session ?: return false
         val activeDoc = state.activeDocument?.takeIf { it.docId == docId } ?: return false
+        if (documentActionsBlocked || !activeDoc.canEditLines(state.mdmConfig)) return false
+        val strings = stringsForCode(state.mdmConfig.appLanguage)
 
         val activePkg = uiState.value.activePackage.takeIf {
             !fromChosenLine && uiState.value.activeLine?.skuId == lookup.skuId
@@ -1358,7 +1484,13 @@ class ReceivingViewModel(
         val requestedDelta = explicitQty ?: effMult
         val candidates = dao.findDocumentLines(docId, lookup.skuId, lookup.characteristicId)
         val existingLine = candidates.find { it.lineId == lineId }
-        if (existingLine == null && (lineId != null || candidates.isNotEmpty() || activeDoc?.allowUnexpectedSku == false)) {
+
+        if (expectedActualQty != null && existingLine?.actualQty != expectedActualQty) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, strings.quantityChanged, true)
+            return false
+        }
+        if (existingLine == null && (lineId != null || candidates.isNotEmpty() || !activeDoc.allowUnexpectedSku)) {
             feedback.play(FeedbackType.SCAN_ERROR)
             lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, "Позиция не выбрана в плане", true)
             return false
@@ -1366,14 +1498,13 @@ class ReceivingViewModel(
         val delta = if (fromChosenLine) clampLineRemoval(requestedDelta, existingLine?.actualQty ?: 0.0)
             else requestedDelta
         if (delta == 0.0) return false
-        if (docId.startsWith("plan-") && existingLine != null &&
-            ((existingLine.actualQty + delta < 0) ||
-            (activeDoc?.allowOverReceipt == false && existingLine.actualQty + delta > existingLine.plannedQty))) {
+        if (existingLine != null && !activeDoc.allowOverReceipt && !existingLine.plannedQtyHidden &&
+            exceedsRemainingPlan(delta, existingLine.actualQty, existingLine.plannedQty)) {
             feedback.play(FeedbackType.SCAN_ERROR)
-            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, "Количество за пределами плана", true)
+            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, strings.quantityOutsidePlan, true)
             return false
         }
-        val newActual = ((existingLine?.actualQty ?: 0.0) + delta).coerceAtLeast(0.0)
+        val newActual = quantityDelta(existingLine?.actualQty ?: 0.0, -delta).coerceAtLeast(0.0)
         val isBlindLine = existingLine?.plannedQtyHidden == true
         val planned = existingLine?.plannedQty ?: 0.0
         val conflict = when {
@@ -1402,7 +1533,7 @@ class ReceivingViewModel(
         )
         selectedLineId.value = updatedLine.lineId
 
-        val container = if (activeDoc?.usePallets == true) {
+        val container = if (activeDoc.usePallets) {
             activeContainerId.value.trim().takeIf { it.isNotEmpty() }
         } else null
         val outboxEvent = ScanEventEntity(
@@ -1431,10 +1562,22 @@ class ReceivingViewModel(
 
         val activeSession = authRepo.session.value
         if (activeSession?.operatorId != session.operatorId ||
-            !syncManager.isCurrentEndpoint(mdmRepo.config.value, session) ||
-            !dao.recordOfflineScan(outboxEvent, updatedLine)) {
+            !syncManager.isCurrentEndpoint(mdmRepo.config.value, session)) {
             if (activeDocId.value == docId) closeDocumentScreen()
             feedback.play(FeedbackType.SCAN_ERROR)
+            return false
+        }
+        val events = if (reductions.isEmpty()) listOf(outboxEvent) else reductions.map { reduction ->
+            outboxEvent.copy(
+                eventId = UUID.randomUUID().toString(),
+                batchNumber = reduction.batch,
+                expiryDateIso = reduction.expiry,
+                qtyDelta = -reduction.quantity,
+            )
+        }
+        if (!dao.recordOfflineScans(events, updatedLine, existingLine?.actualQty)) {
+            feedback.play(FeedbackType.SCAN_ERROR)
+            lastScan.value = LastScanBanner(event.rawData, lookup.name, lookup.skuId, event.source, strings.quantityChanged, true)
             return false
         }
 
@@ -1446,9 +1589,11 @@ class ReceivingViewModel(
             skuId = lookup.skuId,
             source = event.source,
             statusText = when {
+                expectedActualQty != null -> "${strings.actualQtyLabel}: $newActual ${lookup.unitName}"
                 isBlindLine -> "Подсчитано ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual, слепой)"
                 conflict == "OVER_RECEIPT" -> "Излишек: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / план $planned)"
                 conflict == "UNEXPECTED_SKU" -> "Пересорт: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName}"
+                activeDoc.docType == "SHIPPING" -> "${strings.pickedLabel}: $newActual / $planned ${lookup.unitName}"
                 else -> "Принято ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / $planned)"
             },
             isError = false,
@@ -1456,6 +1601,13 @@ class ReceivingViewModel(
         )
 
         return true
+    }
+
+    private fun showLineProblem(line: DocumentLineWithProduct, message: String) {
+        feedback.play(FeedbackType.SCAN_ERROR)
+        lastScan.value = LastScanBanner(
+            line.article, line.productName, line.skuId, ScanSource.MANUAL_INPUT, message, isError = true,
+        )
     }
 
     private suspend fun flushRecordedScan() {
@@ -1473,6 +1625,14 @@ private data class UiSource(
     val loginError: String?,
     val registration: SyncManager.RegistrationNotice?,
     val failures: List<TerminalOperationIssue>,
+)
+
+private data class DocumentStatus(
+    val status: ((AppStrings) -> String)?,
+    val busy: Boolean,
+    val completing: Boolean,
+    val scannedBadge: String?,
+    val containerId: String,
 )
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

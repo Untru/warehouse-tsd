@@ -78,7 +78,7 @@ import java.io.ByteArrayOutputStream
 import java.time.Instant
 
 sealed class CompleteResult {
-    data class Completed(val external1cRef: String) : CompleteResult()
+    data class Completed(val external1cRef: String, val receiptNumber: String? = null) : CompleteResult()
     data class QueuedOffline(val message: String) : CompleteResult()
     data class NeedsConfirmation(
         val discrepancies: List<DiscrepancyDto>,
@@ -872,7 +872,7 @@ class SyncManager(
                 checkRun(run)
                 dao.updatePendingCompletionStatus(docId, "SYNCED", null)
                 res.document?.let { saveDocumentDto(it) }
-                return CompleteResult.Completed(res.external1cDocRef)
+                return CompleteResult.Completed(res.external1cDocRef, res.receiptNumber)
             } catch (http: HttpException) {
                 if (http.code() == 409) {
                     val errBody = http.response()?.errorBody()?.string().orEmpty()
