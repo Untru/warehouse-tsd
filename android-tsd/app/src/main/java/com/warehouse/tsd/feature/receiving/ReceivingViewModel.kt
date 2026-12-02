@@ -433,6 +433,17 @@ class ReceivingViewModel(
         // Тихая проверка OTA-обновления APK при запуске приложения
         checkForOtaUpdate(manual = false)
 
+        viewModelScope.launch {
+            syncManager.receiptConfirmations.collect { confirmation ->
+                val session = authRepo.session.value ?: return@collect
+                val config = mdmRepo.config.value
+                if (session.operatorId == confirmation.operatorId && syncManager.isCurrentEndpoint(config, session) &&
+                    syncManager.terminalContext(config, session).orEmpty() == confirmation.contextId) {
+                    syncStatusText.value = { it.receiptCompleted(confirmation.number) }
+                }
+            }
+        }
+
         // Периодическая фоновая синхронизация по интервалу из MDM (sync_interval_sec)
         viewModelScope.launch {
             combine(authRepo.session, mdmRepo.config) { s, cfg ->
@@ -1130,7 +1141,7 @@ class ReceivingViewModel(
                     if (activeDocId.value == doc.docId) {
                         lastScan.value = LastScanBanner(
                             event.rawBarcode, line.productName, line.skuId, ScanSource.MANUAL_INPUT,
-                            "+${accepted.toBigDecimal().stripTrailingZeros().toPlainString()} ${line.baseUnit}", false,
+                            "+${formatLineQuantity(accepted, state.mdmConfig.appLanguage)} ${line.baseUnit}", false,
                         )
                     }
                     feedback.play(FeedbackType.SCAN_OK)
@@ -1339,10 +1350,10 @@ class ReceivingViewModel(
                     )
                 }
             }
-            is CompleteResult.QueuedOffline -> {
+            CompleteResult.QueuedOffline -> {
                 completionWarning.value = null
                 feedback.play(FeedbackType.DOC_COMPLETED)
-                syncStatusText.value = { res.message }
+                syncStatusText.value = { it.completionQueued }
                 closeDocumentScreen()
             }
             is CompleteResult.NeedsConfirmation -> {
@@ -1582,6 +1593,9 @@ class ReceivingViewModel(
         }
 
         val isWarning = conflict != "NONE"
+        val displayActual = formatLineQuantity(newActual, strings.lang.code)
+        val displayPlan = formatLineQuantity(planned, strings.lang.code)
+        val displayDelta = (if (delta > 0.0) "+" else "") + formatLineQuantity(delta, strings.lang.code)
         feedback.play(if (isWarning) FeedbackType.OVER_RECEIPT_WARNING else FeedbackType.SCAN_OK)
         lastScan.value = LastScanBanner(
             barcode = event.rawData,
@@ -1589,12 +1603,12 @@ class ReceivingViewModel(
             skuId = lookup.skuId,
             source = event.source,
             statusText = when {
-                expectedActualQty != null -> "${strings.actualQtyLabel}: $newActual ${lookup.unitName}"
-                isBlindLine -> "Подсчитано ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual, слепой)"
-                conflict == "OVER_RECEIPT" -> "Излишек: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / план $planned)"
-                conflict == "UNEXPECTED_SKU" -> "Пересорт: ${if (delta > 0) "+" else ""}$delta ${lookup.unitName}"
-                activeDoc.docType == "SHIPPING" -> "${strings.pickedLabel}: $newActual / $planned ${lookup.unitName}"
-                else -> "Принято ${if (delta > 0) "+" else ""}$delta ${lookup.unitName} (факт $newActual / $planned)"
+                expectedActualQty != null -> "${strings.actualQtyLabel}: $displayActual ${lookup.unitName}"
+                isBlindLine -> "Подсчитано $displayDelta ${lookup.unitName} (факт $displayActual, слепой)"
+                conflict == "OVER_RECEIPT" -> "${strings.conflictOverage}: $displayDelta ${lookup.unitName} ($displayActual / $displayPlan)"
+                conflict == "UNEXPECTED_SKU" -> "${strings.conflictUnexpectedSku}: $displayDelta ${lookup.unitName}"
+                activeDoc.docType == "SHIPPING" -> "${strings.pickedLabel}: $displayActual / $displayPlan ${lookup.unitName}"
+                else -> "Принято $displayDelta ${lookup.unitName} (факт $displayActual / $displayPlan)"
             },
             isError = false,
             isWarning = isWarning,

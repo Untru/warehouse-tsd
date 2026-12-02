@@ -16,6 +16,7 @@ import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Tag
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -254,6 +255,8 @@ data class CompleteDocumentResponseDto(
     val receiptNumber: String? = null,
 )
 
+data class ResponseTimeout(val seconds: Int)
+
 @Serializable
 data class StaleParticipantDto(
     val operatorId: String,
@@ -484,6 +487,7 @@ interface BffApiService {
     suspend fun completeDocument(
         @Path("docId") docId: String,
         @Body request: CompleteDocumentRequestDto,
+        @Tag responseTimeout: ResponseTimeout = ResponseTimeout(60),
     ): CompleteDocumentResponseDto
 
     @POST("docs/{docId}/lines/{lineId}/report-shortage")
@@ -562,7 +566,9 @@ object BffClientFactory {
                     reqBuilder.header("Authorization", "Bearer $jwt")
                     reqBuilder.header("X-Operator-Token", jwt)
                 }
-                chain.proceed(reqBuilder.build())
+                val timeout = chain.request().tag(ResponseTimeout::class.java)
+                val requestChain = if (timeout == null) chain else chain.withReadTimeout(timeout.seconds, TimeUnit.SECONDS)
+                requestChain.proceed(reqBuilder.build())
             }
             .addInterceptor(logging)
             .addNetworkInterceptor(terminalIdentityInterceptor(terminalIdentity))

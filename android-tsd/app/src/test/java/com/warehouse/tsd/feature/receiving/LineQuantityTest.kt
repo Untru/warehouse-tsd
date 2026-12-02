@@ -55,4 +55,11 @@ class LineQuantityTest {
         assertEquals(listOf(newer, older.copy(quantity = 0.05)), allocateSeriesReduction(0.15, accepted))
         assertNull(allocateSeriesReduction(0.31, accepted))
     }
+
+    @Test
+    fun displayUsesTheSameDecimalSeparatorAsTheOperatorLanguage() {
+        assertEquals("0,2", formatLineQuantity(0.2, "ru"))
+        assertEquals("0,2", formatLineQuantity(0.2, "ro"))
+        assertEquals("0.2", formatLineQuantity(0.2, "en"))
+    }
 }

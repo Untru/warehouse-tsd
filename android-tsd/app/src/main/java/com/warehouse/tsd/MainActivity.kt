@@ -75,7 +75,6 @@ import com.warehouse.tsd.feature.receiving.SeriesOverride
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import java.text.NumberFormat
 import android.app.DatePickerDialog
 import android.content.res.Configuration
 import android.view.ContextThemeWrapper
@@ -134,6 +133,7 @@ import com.warehouse.tsd.feature.receiving.parseLineQuantity
 import com.warehouse.tsd.feature.receiving.MAX_QUANTITY_INPUT_LENGTH
 import com.warehouse.tsd.feature.receiving.canEditLines
 import com.warehouse.tsd.feature.receiving.exceedsRemainingPlan
+import com.warehouse.tsd.feature.receiving.formatLineQuantity
 import com.warehouse.tsd.feature.receiving.isDirectShipment
 import com.warehouse.tsd.feature.receiving.quantityDelta
 import androidx.compose.ui.window.DialogProperties
@@ -2467,7 +2467,7 @@ private fun WarehouseDocumentScreen(
                         Text(prompt.productName, fontWeight = FontWeight.Bold)
                         prompt.reductions.forEach { series ->
                             val details = listOfNotNull(series.batch, series.expiry)
-                            Text((details + "−${localQuantity(series.quantity, s.lang)} ${activeLine?.baseUnit.orEmpty()}").joinToString(" · "))
+                            Text((details + "−${formatLineQuantity(series.quantity, s.lang.code)} ${activeLine?.baseUnit.orEmpty()}").joinToString(" · "))
                         }
                     }
                 },
@@ -2501,7 +2501,7 @@ private fun WarehouseDocumentScreen(
                                 onClick = { onConfirmSeries(series.batch, series.expiry) },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) {
-                                Text((details + fmtQty(series.quantity)).joinToString(" · "))
+                                Text((details + formatLineQuantity(series.quantity, s.lang.code)).joinToString(" · "))
                             }
                         }
                     }
@@ -2536,7 +2536,12 @@ private fun WarehouseDocumentScreen(
                     }
                     warn.discrepancies.forEach { d ->
                         Text(
-                            s.discrepancyLine(d.productName, fmtQty(d.actualQty), fmtQty(d.plannedQty), s.formatConflict(d.conflictState)),
+                            s.discrepancyLine(
+                                d.productName,
+                                formatLineQuantity(d.actualQty, s.lang.code),
+                                formatLineQuantity(d.plannedQty, s.lang.code),
+                                s.formatConflict(d.conflictState),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -2894,7 +2899,7 @@ private fun LineQuantityDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(line.productName, fontWeight = FontWeight.Bold)
-                Text("${s.actualQtyLabel}: ${localQuantity(line.actualQty, s.lang)} ${line.baseUnit}")
+                Text("${s.actualQtyLabel}: ${formatLineQuantity(line.actualQty, s.lang.code)} ${line.baseUnit}")
                 OutlinedTextField(
                     value = input,
                     onValueChange = { if (it.length <= MAX_QUANTITY_INPUT_LENGTH) input = it },
@@ -3008,9 +3013,9 @@ private fun ActiveDocumentLine(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            val actual = localQuantity(line.actualQty, s.lang)
+                            val actual = formatLineQuantity(line.actualQty, s.lang.code)
                             val amount = if (line.plannedQtyHidden) actual
-                                else "$actual / ${localQuantity(line.plannedQty, s.lang)}"
+                                else "$actual / ${formatLineQuantity(line.plannedQty, s.lang.code)}"
                             Text(
                                 "$amount ${line.baseUnit} · ${line.expectedCellCode ?: s.noCellShort}",
                                 fontWeight = FontWeight.SemiBold,
@@ -3150,16 +3155,16 @@ private fun DocumentQuantityActions(
             onClick = { onQuickAdjust(-1.0) },
             enabled = actionsEnabled && line.actualQty > 0.0,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("decreaseLineQuantity"),
-        ) { Text("−${localQuantity(step, s.lang)}", fontWeight = FontWeight.Bold) }
+        ) { Text("−${formatLineQuantity(step, s.lang.code)}", fontWeight = FontWeight.Bold) }
         DarkPrimaryButton(
             onClick = { onQuickAdjust(1.0) },
             enabled = actionsEnabled && canIncrease,
             modifier = Modifier.weight(1.6f).heightIn(min = 48.dp).testTag("increaseLineQuantity"),
         ) {
-            Text("+${localQuantity(step, s.lang)} ${line.baseUnit}", maxLines = 1, fontWeight = FontWeight.Bold)
+            Text("+${formatLineQuantity(step, s.lang.code)} ${line.baseUnit}", maxLines = 1, fontWeight = FontWeight.Bold)
         }
         if (showRemainder) {
-            val label = localQuantity(remainder, s.lang)
+            val label = formatLineQuantity(remainder, s.lang.code)
             DarkOutlineButton(
                 onClick = onAcceptRemaining,
                 enabled = actionsEnabled && remainder > 0.0,
@@ -3176,12 +3181,6 @@ private fun DocumentQuantityActions(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("enterLineQuantity"),
     ) { Text(s.enterQuantityManually, fontWeight = FontWeight.SemiBold) }
 }
-
-private fun localQuantity(value: Double, language: AppLanguage): String =
-    NumberFormat.getNumberInstance(Locale.forLanguageTag(language.code)).apply {
-        isGroupingUsed = false
-        maximumFractionDigits = 6
-    }.format(value)
 
 @Composable
 private fun SeriesEntryDialog(
@@ -3489,8 +3488,8 @@ private fun QueueLineCard(
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    if (line.plannedQtyHidden) fmtQty(line.actualQty)
-                    else "${fmtQty(line.actualQty)}/${fmtQty(line.plannedQty)}",
+                    if (line.plannedQtyHidden) formatLineQuantity(line.actualQty, s.lang.code)
+                    else "${formatLineQuantity(line.actualQty, s.lang.code)} / ${formatLineQuantity(line.plannedQty, s.lang.code)}",
                     fontSize = 12.sp,
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.ExtraBold,

@@ -68,6 +68,8 @@ import com.warehouse.tsd.core.network.TerminalRegistrationCode
 import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,7 +81,7 @@ import java.time.Instant
 
 sealed class CompleteResult {
     data class Completed(val external1cRef: String, val receiptNumber: String? = null) : CompleteResult()
-    data class QueuedOffline(val message: String) : CompleteResult()
+    data object QueuedOffline : CompleteResult()
     data class NeedsConfirmation(
         val discrepancies: List<DiscrepancyDto>,
         val staleParticipants: List<StaleParticipantDto> = emptyList(),
@@ -120,6 +122,9 @@ class SyncManager(
 
     private val _registrationNotice = MutableStateFlow<RegistrationNotice?>(null)
     val registrationNotice = _registrationNotice.asStateFlow()
+    data class ReceiptConfirmation(val operatorId: String, val contextId: String, val number: String?)
+    private val _receiptConfirmations = MutableSharedFlow<ReceiptConfirmation>(extraBufferCapacity = 8)
+    val receiptConfirmations = _receiptConfirmations.asSharedFlow()
 
     fun registrationCode(config: MdmConfig): TerminalRegistrationCode? =
         installations.supported(config)?.registrationCode()
@@ -324,6 +329,11 @@ class SyncManager(
                 checkRun(run)
                 dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
                 res.document?.takeIf { dao.documentStatus(item.docId) != null }?.let { saveDocumentDto(it) }
+                if (item.docId.startsWith("plan-")) {
+                    _receiptConfirmations.emit(
+                        ReceiptConfirmation(run.session.operatorId, item.terminalContext, res.receiptNumber),
+                    )
+                }
                 RingLogger.log("SYNC", "Offline completion flushed for ${item.docId} -> ${res.external1cDocRef}")
                 flushed++
             } catch (http: HttpException) {
@@ -954,7 +964,7 @@ class SyncManager(
         dao.updateDocumentLocalStatus(docId, "COMPLETED_OFFLINE")
         scheduleBackgroundOutboxFlush()
         RingLogger.log("OFFLINE-COMPLETE", "Queued offline completion for $docId (acceptDisc=$acceptDiscrepancies)")
-        return CompleteResult.QueuedOffline("Завершено на ТСД (оффлайн). Отправится на сервер автоматически при появлении сети.")
+        return CompleteResult.QueuedOffline
     }
 
     private suspend fun saveDocumentDto(dto: WarehouseDocumentDto, terminalCacheKey: String? = null) {

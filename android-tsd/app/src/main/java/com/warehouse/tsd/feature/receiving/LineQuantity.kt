@@ -4,6 +4,8 @@ import com.warehouse.tsd.core.database.AcceptedLineSeries
 import com.warehouse.tsd.core.database.DocumentEntity
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
+import java.text.NumberFormat
+import java.util.Locale
 
 internal const val MAX_QUANTITY_INPUT_LENGTH = 15
 
@@ -20,6 +22,12 @@ internal fun parseLineQuantity(text: String): Double? {
 
 internal fun quantityDelta(total: Double, current: Double): Double =
     (total.toBigDecimal() - current.toBigDecimal()).toDouble()
+
+internal fun formatLineQuantity(value: Double, languageCode: String): String =
+    NumberFormat.getNumberInstance(Locale.forLanguageTag(languageCode)).apply {
+        isGroupingUsed = false
+        maximumFractionDigits = 6
+    }.format(value)
 
 internal fun exceedsRemainingPlan(delta: Double, actual: Double, planned: Double): Boolean =
     delta > 0.0 && quantityDelta(planned, actual) + 1e-9 < delta
