@@ -31,7 +31,7 @@ ADOPTED_NAMES = {
     "ItemsBarcodes": "ШтрихкодыНоменклатуры",
     "ItemsCharacteristics": "ХарактеристикиНоменклатуры",
     "PackagesAndUnitsOfMeasure": "УпаковкиЕдиницыИзмерения",
-    "PeripheralsPortableDataCollectionTerminal32": "ПодключаемоеОборудованиеТерминалСбораДанных32",
+    "PeripheralsPortableDataCollectionTerminal16": "ПодключаемоеОборудованиеТерминалСбораДанных16",
     "Products": "Номенклатура",
     "PurchaseOrder": "ЗаказПоставщику",
     "SalesOrder": "ЗаказКлиента",
@@ -40,6 +40,7 @@ ADOPTED_NAMES = {
     "Warehouses": "Склады",
 }
 RU_BSL_NAMES = ADOPTED_NAMES | {
+    "RegisterChangesForDataExchange": "РегистрацияИзмененийДляОбменаДанными",
     "GoodsIssueNoteStatuses": "СтатусыРасходныхОрдеров",
     "InventoryRecountStatuses": "СтатусыПересчетовТоваров",
     "ForPicking": "КОтбору",
@@ -92,6 +93,9 @@ RU_BSL_NAMES = ADOPTED_NAMES | {
     "Description": "Наименование",
     "Document": "Документ",
     "FileBinaryData": "ДвоичныеДанныеФайла",
+    "AddFileFromHardDrive": "ДобавитьФайлСДиска",
+    "MaxFileSize": "МаксимальныйРазмерФайла",
+    "FilesFolders": "ПапкиФайлов",
     "CurrentVersion": "ТекущаяВерсия",
     "Extension": "Расширение",
     "FileStorage": "ХранилищеФайла",

@@ -64,6 +64,7 @@ enum class DockIcon {
     TASKS,
     PLUS,
     SEARCH,
+    FILTER,
     MENU,
     BACK,
     CAMERA,
@@ -385,6 +386,11 @@ fun MinimalVectorIcon(
             DockIcon.SEARCH -> {
                 drawCircle(color, radius = w * 0.28f, center = Offset(w * 0.44f, h * 0.44f), style = stroke)
                 drawLine(color, Offset(w * 0.65f, h * 0.65f), Offset(w * 0.85f, h * 0.85f), sw, StrokeCap.Round)
+            }
+            DockIcon.FILTER -> {
+                drawLine(color, Offset(w * 0.14f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.26f, h * 0.50f), Offset(w * 0.74f, h * 0.50f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.39f, h * 0.74f), Offset(w * 0.61f, h * 0.74f), sw, StrokeCap.Round)
             }
             DockIcon.MENU -> {
                 drawLine(color, Offset(w * 0.16f, h * 0.28f), Offset(w * 0.84f, h * 0.28f), sw, StrokeCap.Round)

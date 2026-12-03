@@ -50,7 +50,7 @@ class ConnectionSimulationTest {
                 ConnectionSimulation.updateTransport(true)
                 assertTrue(stream.isCanceled())
                 assertThrows(IOException::class.java) { body.read() }
-                assertThrows(IOException::class.java) { api.newCall(request).execute().close() }
+                assertThrows(SimulatedConnectionLoss::class.java) { api.newCall(request).execute().close() }
             }
             finishStream.countDown()
             ConnectionSimulation.updateTransport(false)

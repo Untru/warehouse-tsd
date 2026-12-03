@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -64,6 +65,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,12 +83,9 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import android.app.DatePickerDialog
 import android.content.res.Configuration
 import android.view.ContextThemeWrapper
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
-import com.warehouse.tsd.core.network.TerminalRegistrationCode
 import com.warehouse.tsd.core.network.canonicalTerminalUrl
 import com.warehouse.tsd.core.database.TerminalOperationIssue
 import java.time.format.DateTimeFormatter
@@ -103,6 +103,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -392,10 +394,11 @@ class MainActivity : ComponentActivity() {
                         } else when {
                             state.session == null -> BadgeLoginScreen(
                                 config = state.mdmConfig,
-                                terminalRegistration = state.terminalRegistrationCode,
+                                terminalRegistrationId = state.terminalRegistrationId,
                                 lastSuccessfulBadge = app.authRepository.lastSuccessfulBadge(state.mdmConfig.apiBaseUrl),
                                 scannedBadge = state.scannedBadge,
                                 loginError = state.loginError,
+                                simulatedOffline = simulatedOffline,
                                 isBusy = state.isBusy,
                                 otaState = state.otaState,
                                 onLogin = viewModel::loginByBadge,
@@ -426,6 +429,7 @@ class MainActivity : ComponentActivity() {
                             )
                             state.activeDocument == null -> DocumentListScreen(
                                 state = state,
+                                simulatedOffline = simulatedOffline,
                                 onReviewTerminalIssue = viewModel::reviewTerminalOperation,
                                 onSync = viewModel::syncNow,
                                 onOpenLogs = {
@@ -625,15 +629,12 @@ private fun terminalIssueMessage(issue: TerminalOperationIssue, russian: Boolean
     }
 }
 
-@Suppress("DEPRECATION")
 @Composable
 private fun RegistrationDetails(
-    code: TerminalRegistrationCode,
+    terminalId: String,
     onRetry: (() -> Unit)? = null,
 ) {
-    val clipboard = LocalClipboardManager.current
     val s = LocalStrings.current
-    val fingerprint = code.fingerprint.chunked(8).joinToString(" ")
     Surface(
         color = Color(0xFFF1F5F9),
         contentColor = DockBg,
@@ -641,28 +642,9 @@ private fun RegistrationDetails(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            if (onRetry == null) {
-                Text(s.terminalRegistrationHelp, style = MaterialTheme.typography.bodySmall)
-            }
+            Text(s.terminalRegistrationHelp, style = MaterialTheme.typography.bodySmall)
             SelectionContainer {
-                Column {
-                    Text("ID: ${code.id}", style = MaterialTheme.typography.bodySmall)
-                    Text("SHA-256: $fingerprint", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                TextButton(onClick = { clipboard.setText(AnnotatedString(code.id)) }, modifier = Modifier.weight(1f)) {
-                    Text(s.copyTerminalId, fontSize = 12.sp)
-                }
-                TextButton(
-                    onClick = { clipboard.setText(AnnotatedString(code.fingerprint)) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(s.copyTerminalFingerprint, fontSize = 12.sp)
-                }
+                Text("ID: $terminalId", style = MaterialTheme.typography.bodySmall)
             }
             if (onRetry != null) {
                 DarkPrimaryButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
@@ -676,10 +658,11 @@ private fun RegistrationDetails(
 @Composable
 private fun BadgeLoginScreen(
     config: MdmConfig,
-    terminalRegistration: TerminalRegistrationCode?,
+    terminalRegistrationId: String?,
     lastSuccessfulBadge: String?,
     scannedBadge: String?,
     loginError: String?,
+    simulatedOffline: Boolean,
     isBusy: Boolean,
     otaState: OtaUiState,
     onLogin: (badge: String, pin: String) -> Unit,
@@ -829,6 +812,10 @@ private fun BadgeLoginScreen(
             if (!loginError.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(loginError, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
+            }
+            if (simulatedOffline) {
+                Spacer(Modifier.height(8.dp))
+                Text(s.reconnectToSignIn, color = Color(0xFF92400E), style = MaterialTheme.typography.bodySmall)
             }
             if (invalidUrl && !showSettings) {
                 Spacer(Modifier.height(8.dp))
@@ -1052,7 +1039,7 @@ private fun BadgeLoginScreen(
                             else s.checkUpdateVersion(BuildConfig.VERSION_NAME),
                         )
                     }
-                    terminalRegistration?.let {
+                    terminalRegistrationId?.let {
                         Spacer(Modifier.height(12.dp))
                         RegistrationDetails(it)
                     }
@@ -1066,6 +1053,7 @@ private fun BadgeLoginScreen(
 @Composable
 private fun DocumentListScreen(
     state: ReceivingUiState,
+    simulatedOffline: Boolean,
     onReviewTerminalIssue: (TerminalOperationIssue) -> Unit,
     onSync: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -1092,6 +1080,8 @@ private fun DocumentListScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var docTypeFilter by remember { mutableStateOf("ALL") } // ALL, RECEIVING, SHIPPING, INVENTORY
     var searchQuery by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
     var warehouseFilter by remember { mutableStateOf<String?>(null) }
     var orgFilter by remember { mutableStateOf<String?>(null) }
     var fromDate by remember { mutableStateOf("") }
@@ -1099,6 +1089,19 @@ private fun DocumentListScreen(
     var sort by remember { mutableStateOf(DocumentSort.NEWEST) }
     var showDateFilter by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    val dateActive = fromDate.isNotEmpty() || toDate.isNotEmpty()
+    val filtersActive = dateActive || warehouseFilter != null || orgFilter != null || sort != DocumentSort.NEWEST
+    val searchFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val syncMessage = state.syncStatusText.takeIf { state.terminalRegistrationMessage == null }
+
+    LaunchedEffect(showSearch) {
+        if (showSearch) searchFocus.requestFocus()
+    }
+    LaunchedEffect(syncMessage, state.isBusy) {
+        if (!state.isBusy && !syncMessage.isNullOrBlank()) snackbarHostState.showSnackbar(syncMessage)
+    }
 
     if (showDateFilter) {
         DocumentDateFilterDialog(
@@ -1202,7 +1205,7 @@ private fun DocumentListScreen(
                 SheetMenuItem(
                     icon = DockIcon.SYNC,
                     title = s.syncWithServer,
-                    subtitle = s.syncDocumentsSub(state.pendingOutboxCount),
+                    subtitle = syncMessage ?: s.syncDocumentsSub(state.pendingOutboxCount),
                     onClick = onSync,
                 )
             )
@@ -1343,45 +1346,77 @@ private fun DocumentListScreen(
                     .fillMaxWidth()
                     .background(DockBg)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        s.warehouseTasksTitle,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
                         modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        state.session?.displayName.orEmpty(),
-                        color = Color(0xFF94A3B8),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF1E293B),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (simulatedOffline) {
+                            Box(
+                                Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)),
+                            )
+                        }
                         Text(
-                            s.pendingSendCount(state.pendingOutboxCount),
-                            color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            "${s.dockTasks} (${filteredDocs.size})",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF1E293B),
+                            modifier = Modifier.semantics {
+                                contentDescription = s.pendingSendCount(state.pendingOutboxCount)
+                            },
+                        ) {
+                            Text(
+                                "↑ ${state.pendingOutboxCount}",
+                                color = if (state.pendingOutboxCount > 0) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
+                    TaskHeaderAction(
+                        icon = DockIcon.SEARCH,
+                        label = if (showSearch) s.taskControls.closeSearch else s.taskControls.search,
+                        highlighted = showSearch,
+                        onClick = {
+                            if (showSearch) {
+                                focusManager.clearFocus()
+                                searchQuery = ""
+                            }
+                            showSearch = !showSearch
+                        },
+                    )
+                    TaskHeaderAction(
+                        icon = DockIcon.FILTER,
+                        label = s.taskControls.filters,
+                        highlighted = showFilters || filtersActive,
+                        onClick = { showFilters = !showFilters },
+                    )
+                    TaskHeaderAction(
+                        icon = DockIcon.SYNC,
+                        label = s.refreshTasks,
+                        highlighted = true,
+                        enabled = !state.isBusy,
+                        onClick = onSync,
+                    )
                 }
                 state.terminalRegistrationMessage?.let { message ->
                     Text(message, color = Color(0xFFFDE68A), fontSize = 12.sp)
-                    state.terminalRegistrationCode?.let {
+                    state.terminalRegistrationId?.let {
                         RegistrationDetails(it, onRetry = onSync)
                     }
                 }
@@ -1393,17 +1428,9 @@ private fun DocumentListScreen(
                         Text(label, color = Color(0xFFFDE68A), fontSize = 12.sp)
                     }
                 }
-                if (state.terminalRegistrationMessage == null && !state.syncStatusText.isNullOrBlank()) {
-                    Text(
-                        state.syncStatusText,
-                        color = Color(0xFF93C5FD),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             DarkIndustrialDock(
                 actions = listOf(
@@ -1430,7 +1457,6 @@ private fun DocumentListScreen(
                     OtaUpdateCard(otaState = state.otaState, onInstallOta = onInstallOta)
                 }
             }
-            // Липкая верхняя полоса поиска + фильтров по типам (как Вариант 3 в приёмке)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1439,51 +1465,9 @@ private fun DocumentListScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(s.searchTasksPlaceholder, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            trailingIcon = if (searchQuery.isNotEmpty()) {
-                                {
-                                    TextButton(
-                                        onClick = { searchQuery = "" },
-                                        contentPadding = PaddingValues(0.dp),
-                                        modifier = Modifier.size(28.dp),
-                                    ) { Text("✕", color = Color(0xFF64748B), fontSize = 12.sp) }
-                                }
-                            } else null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                        )
-                        Surface(
-                            onClick = onSync,
-                            enabled = !state.isBusy,
-                            shape = RoundedCornerShape(10.dp),
-                            color = DockBg,
-                            modifier = Modifier.size(48.dp).semantics { contentDescription = s.refreshTasks },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                MinimalVectorIcon(
-                                    icon = DockIcon.SYNC,
-                                    color = if (state.isBusy) Color(0xFF64748B) else DockAccent,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    // Чипы-фильтры по типам операций: Все / Приёмка / Отгрузка / Инвентаризация
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1512,77 +1496,103 @@ private fun DocumentListScreen(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        val dateActive = fromDate.isNotEmpty() || toDate.isNotEmpty()
-                        DarkChip(
-                            label = if (dateActive) {
-                                listOf(fromDate, toDate).joinToString(" – ") { it.ifEmpty { "…" } }
-                            } else s.taskDateFilter,
-                            selected = dateActive,
-                            onClick = { showDateFilter = true },
-                        )
-                        Box {
-                            DarkChip(
-                                label = s.taskSort,
-                                selected = sort != DocumentSort.NEWEST,
-                                onClick = { showSortMenu = true },
-                            )
-                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                DocumentSort.entries.forEach { option ->
-                                    val label = when (option) {
-                                        DocumentSort.NEWEST -> s.taskNewest
-                                        DocumentSort.OLDEST -> s.taskOldest
-                                        DocumentSort.NUMBER -> s.taskNumber
+                    if (showSearch) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(s.taskControls.searchPlaceholder, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = s.taskControls.clearSearch)
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text(label, fontWeight = if (sort == option) FontWeight.Bold else FontWeight.Normal) },
-                                        onClick = { sort = option; showSortMenu = false },
-                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocus)
+                                .onFocusChanged { onInputFocusChanged(it.isFocused) },
+                        )
+                    }
+
+                    if (showFilters) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            DarkChip(
+                                label = if (dateActive) {
+                                    listOf(fromDate, toDate).joinToString(" – ") { it.ifEmpty { "…" } }
+                                } else s.taskDateFilter,
+                                selected = dateActive,
+                                onClick = { showDateFilter = true },
+                            )
+                            Box {
+                                DarkChip(
+                                    label = s.taskSort,
+                                    selected = sort != DocumentSort.NEWEST,
+                                    onClick = { showSortMenu = true },
+                                )
+                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    DocumentSort.entries.forEach { option ->
+                                        val label = when (option) {
+                                            DocumentSort.NEWEST -> s.taskNewest
+                                            DocumentSort.OLDEST -> s.taskOldest
+                                            DocumentSort.NUMBER -> s.taskNumber
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text(label, fontWeight = if (sort == option) FontWeight.Bold else FontWeight.Normal) },
+                                            onClick = { sort = option; showSortMenu = false },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Фильтры по Складу / Организации (показываются только если у сотрудника >1 склада или организации)
-                    if (availableWarehouses.size > 1 || availableOrgs.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (availableWarehouses.size > 1) {
-                                DarkChip(
-                                    label = s.allWarehousesFilter,
-                                    selected = warehouseFilter == null,
-                                    onClick = { warehouseFilter = null },
-                                )
-                                availableWarehouses.forEach { (whId, whName) ->
+                        // Фильтры по Складу / Организации (показываются только если у сотрудника >1 склада или организации)
+                        if (availableWarehouses.size > 1 || availableOrgs.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (availableWarehouses.size > 1) {
                                     DarkChip(
-                                        label = whName,
-                                        selected = warehouseFilter == whId,
-                                        onClick = { warehouseFilter = whId },
+                                        label = s.allWarehousesFilter,
+                                        selected = warehouseFilter == null,
+                                        onClick = { warehouseFilter = null },
                                     )
+                                    availableWarehouses.forEach { (whId, whName) ->
+                                        DarkChip(
+                                            label = whName,
+                                            selected = warehouseFilter == whId,
+                                            onClick = { warehouseFilter = whId },
+                                        )
+                                    }
                                 }
-                            }
-                            if (availableOrgs.size > 1) {
-                                DarkChip(
-                                    label = s.allOrganizationsFilter,
-                                    selected = orgFilter == null,
-                                    onClick = { orgFilter = null },
-                                )
-                                availableOrgs.forEach { (oId, oName) ->
+                                if (availableOrgs.size > 1) {
                                     DarkChip(
-                                        label = oName,
-                                        selected = orgFilter == oId,
-                                        onClick = { orgFilter = oId },
+                                        label = s.allOrganizationsFilter,
+                                        selected = orgFilter == null,
+                                        onClick = { orgFilter = null },
                                     )
+                                    availableOrgs.forEach { (oId, oName) ->
+                                        DarkChip(
+                                            label = oName,
+                                            selected = orgFilter == oId,
+                                            onClick = { orgFilter = oId },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                HorizontalDivider(thickness = 1.5.dp, color = DockBg)
+                HorizontalDivider(color = OutlineBorderColor)
             }
 
             if (state.documents.isEmpty()) {
@@ -1635,6 +1645,36 @@ private fun DocumentListScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TaskHeaderAction(
+    icon: DockIcon,
+    label: String,
+    onClick: () -> Unit,
+    highlighted: Boolean = false,
+    enabled: Boolean = true,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+    ) {
+        Box(
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1E293B)),
+            contentAlignment = Alignment.Center,
+        ) {
+            MinimalVectorIcon(
+                icon = icon,
+                color = when {
+                    !enabled -> Color(0xFF94A3B8)
+                    highlighted -> DockAccent
+                    else -> Color(0xFFE2E8F0)
+                },
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

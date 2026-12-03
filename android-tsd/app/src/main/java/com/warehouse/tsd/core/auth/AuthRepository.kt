@@ -7,8 +7,10 @@ import com.warehouse.tsd.core.database.WarehouseDao
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.BadgeLoginRequestDto
 import com.warehouse.tsd.core.network.BffClientFactory
+import com.warehouse.tsd.core.network.ConnectionSimulation
 import com.warehouse.tsd.core.network.OperatorAccessRule
 import com.warehouse.tsd.core.network.OperatorAccessSnapshot
+import com.warehouse.tsd.core.network.SimulatedConnectionLoss
 import com.warehouse.tsd.core.network.TerminalInstallations
 import com.warehouse.tsd.core.network.canonicalTerminalUrl
 import kotlinx.coroutines.CancellationException
@@ -67,6 +69,7 @@ data class OperatorSession(
 sealed class LoginResult {
     data class Success(val session: OperatorSession) : LoginResult()
     data class Failure(val message: String) : LoginResult()
+    data object BlockedBySimulation : LoginResult()
 }
 
 /**
@@ -119,6 +122,7 @@ class AuthRepository(
         val expectedPinDigest = sha256Hex("offline-pin-v1:$badge:$pinClean")
 
         return try {
+            if (ConnectionSimulation.offline.value) throw SimulatedConnectionLoss()
             val installation = installations.negotiate(cfg, api)
             val response = api.badgeLogin(
                 BadgeLoginRequestDto(badgeCode = badge, pin = pinClean, deviceId = installation?.id ?: deviceId)
@@ -165,6 +169,7 @@ class AuthRepository(
             if (networkOrHttpError is HttpException || networkOrHttpError !is java.io.IOException) {
                 return LoginResult.Failure("Ошибка входа: ${networkOrHttpError.message}")
             }
+            val blockedBySimulation = networkOrHttpError is SimulatedConnectionLoss || ConnectionSimulation.offline.value
             // При недоступной сети используем последний синхронизированный профиль.
             if (endpoint(mdmRepo.config.value.apiBaseUrl) != base) {
                 return LoginResult.Failure("Адрес сервера изменился. Войдите ещё раз.")
@@ -187,6 +192,8 @@ class AuthRepository(
                 badgeHistory.edit().putString(base, badge).apply()
                 saveSession(offlineSession)
                 LoginResult.Success(offlineSession)
+            } else if (blockedBySimulation) {
+                LoginResult.BlockedBySimulation
             } else {
                 LoginResult.Failure("Ошибка входа: ${networkOrHttpError.message ?: "проверьте бейдж, PIN и связь с сервером"}")
             }

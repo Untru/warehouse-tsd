@@ -28,7 +28,6 @@ import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.OperatorAccessSnapshot
-import com.warehouse.tsd.core.network.TerminalRegistrationCode
 import com.warehouse.tsd.core.network.canonicalTerminalUrl
 import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
 import com.warehouse.tsd.core.network.DiscrepancyDto
@@ -183,7 +182,7 @@ data class ReceivingUiState(
     val warehouseId: String = "",
     val workspaceAvailable: Boolean = false,
     val terminalContextId: String? = null,
-    val terminalRegistrationCode: TerminalRegistrationCode? = null,
+    val terminalRegistrationId: String? = null,
     val terminalRegistrationMessage: String? = null,
     val terminalOperationIssues: List<TerminalOperationIssue> = emptyList(),
 ) {
@@ -361,7 +360,7 @@ class ReceivingViewModel(
             warehouseId = access.warehouseId,
             workspaceAvailable = access.visible && session != null,
             terminalContextId = access.contextId,
-            terminalRegistrationCode = syncManager.registrationCode(b.config),
+            terminalRegistrationId = syncManager.registrationId(b.config),
             terminalRegistrationMessage = b.registration?.takeIf { it.contextId == access.contextId }?.message,
             terminalOperationIssues = if (access.visible) b.failures.filter { it.contextId == access.contextId }
                 else emptyList(),
@@ -857,6 +856,7 @@ class ReceivingViewModel(
                         feedback.play(FeedbackType.SCAN_ERROR)
                         loginError.value = res.message
                     }
+                    LoginResult.BlockedBySimulation -> feedback.play(FeedbackType.SCAN_ERROR)
                 }
             } finally {
                 isBusy.value = false

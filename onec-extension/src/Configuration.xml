@@ -46,11 +46,12 @@
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.11.6</Version>
+			<Version>0.11.12</Version>
 		</Properties>
 		<ChildObjects>
 			<Subsystem>ТСД_Склад</Subsystem>
-			<CommonPicture>PeripheralsPortableDataCollectionTerminal32</CommonPicture>
+			<CommonPicture>PeripheralsPortableDataCollectionTerminal16</CommonPicture>
+			<CommonCommand>ТСД_РегистрацияИзменений</CommonCommand>
 			<CommonForm>ТСД_МастерНастройки</CommonForm>
 			<Role>ТСД_НастройкаТерминалов</Role>
 			<Role>ТСД_СервисныйОбмен</Role>
@@ -119,6 +120,7 @@
 			<EventSubscription>ТСД_ПередЗаписьюДокументаЗадания</EventSubscription>
 			<EventSubscription>ТСД_ПередЗаписьюДвиженийПриемки</EventSubscription>
 			<ScheduledJob>ТСД_ПубликацияЗаданий</ScheduledJob>
+			<ScheduledJob>ТСД_ОчисткаДоставкиЗаданий</ScheduledJob>
 		</ChildObjects>
 	</Configuration>
 </MetaDataObject>

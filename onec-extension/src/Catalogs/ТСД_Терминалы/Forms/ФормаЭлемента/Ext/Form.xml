@@ -10,14 +10,13 @@
 	<AutoCommandBar name="ФормаКоманднаяПанель" id="-1"/>
 	<Events>
 		<Event name="OnCreateAtServer">ПриСозданииНаСервере</Event>
-		<Event name="AfterWrite">ПослеЗаписи</Event>
 	</Events>
 	<ChildItems>
 		<LabelDecoration name="Сверка" id="1">
 			<Title formatted="false">
 				<v8:item>
 					<v8:lang>ru</v8:lang>
-					<v8:content>Сверьте UUID и отпечаток с настройками приложения на устройстве. Для подключения укажите склад и включите «Активен».</v8:content>
+					<v8:content>Сверьте ID с тем, который указан на ТСД. Выберите склад и включите «Активен».</v8:content>
 				</v8:item>
 			</Title>
 			<ContextMenu name="СверкаКонтекстноеМеню" id="2"/>
@@ -25,26 +24,15 @@
 		</LabelDecoration>
 		<InputField name="Код" id="4">
 			<DataPath>Объект.Код</DataPath>
+			<ReadOnly>true</ReadOnly>
 			<Title>
 				<v8:item>
 					<v8:lang>ru</v8:lang>
-					<v8:content>UUID установки</v8:content>
+					<v8:content>ID терминала</v8:content>
 				</v8:item>
 			</Title>
 			<ContextMenu name="КодКонтекстноеМеню" id="5"/>
 			<ExtendedTooltip name="КодРасширеннаяПодсказка" id="6"/>
-		</InputField>
-		<InputField name="ХешКлюча" id="7">
-			<DataPath>Объект.ХешКлюча</DataPath>
-			<Title>
-				<v8:item>
-					<v8:lang>ru</v8:lang>
-					<v8:content>Отпечаток SHA-256</v8:content>
-				</v8:item>
-			</Title>
-			<Width>65</Width>
-			<ContextMenu name="ХешКлючаКонтекстноеМеню" id="8"/>
-			<ExtendedTooltip name="ХешКлючаРасширеннаяПодсказка" id="9"/>
 		</InputField>
 		<InputField name="Наименование" id="10">
 			<DataPath>Объект.Наименование</DataPath>

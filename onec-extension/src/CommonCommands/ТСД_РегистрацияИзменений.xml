@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.20">
+	<CommonCommand uuid="2cf4633b-276e-4e11-98d0-8c0343b504b5">
+		<Properties>
+			<Name>ТСД_РегистрацияИзменений</Name>
+			<Synonym>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Регистрация изменений по узлам ТСД</v8:content>
+				</v8:item>
+				<v8:item>
+					<v8:lang>en</v8:lang>
+					<v8:content>Change registration by TSD node</v8:content>
+				</v8:item>
+			</Synonym>
+			<Group>ActionsPanelTools</Group>
+			<Representation>Auto</Representation>
+			<CommandParameterType/>
+			<ParameterUseMode>Single</ParameterUseMode>
+			<ModifiesData>false</ModifiesData>
+		</Properties>
+	</CommonCommand>
+</MetaDataObject>

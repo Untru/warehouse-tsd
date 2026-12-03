@@ -64,7 +64,6 @@ import com.warehouse.tsd.core.network.OperatorAccessSnapshot
 import com.warehouse.tsd.core.network.TerminalAckRequestDto
 import com.warehouse.tsd.core.network.TerminalInstallations
 import com.warehouse.tsd.core.network.TerminalPageDto
-import com.warehouse.tsd.core.network.TerminalRegistrationCode
 import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
 import com.warehouse.tsd.ui.i18n.stringsForCode
 import kotlinx.coroutines.CancellationException
@@ -128,8 +127,7 @@ class SyncManager(
     private val _receiptConfirmations = MutableSharedFlow<ReceiptConfirmation>(extraBufferCapacity = 8)
     val receiptConfirmations = _receiptConfirmations.asSharedFlow()
 
-    fun registrationCode(config: MdmConfig): TerminalRegistrationCode? =
-        installations.supported(config)?.registrationCode()
+    fun registrationId(config: MdmConfig): String? = installations.supported(config)?.id
 
     fun terminalContext(config: MdmConfig, session: OperatorSession): String? =
         installations.contextId(config, session.operatorId)

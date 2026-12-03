@@ -75,6 +75,42 @@
 							</Title>
 							<ExtendedTooltip name="КарточкаРасширеннаяПодсказка" id="18"/>
 						</Button>
+						<UsualGroup name="Навигация" id="68">
+							<Group>Horizontal</Group>
+							<ExtendedTooltip name="НавигацияРасширеннаяПодсказка" id="69"/>
+							<ChildItems>
+								<Button name="Назад" id="70">
+									<CommandName>Form.Command.Назад</CommandName>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Назад</v8:content>
+										</v8:item>
+									</Title>
+									<ExtendedTooltip name="НазадРасширеннаяПодсказка" id="71"/>
+								</Button>
+								<Button name="Далее" id="72">
+									<CommandName>Form.Command.Далее</CommandName>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Далее</v8:content>
+										</v8:item>
+									</Title>
+									<ExtendedTooltip name="ДалееРасширеннаяПодсказка" id="73"/>
+								</Button>
+								<Button name="Закончить" id="74">
+									<CommandName>Form.Command.Закончить</CommandName>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Закрыть мастер</v8:content>
+										</v8:item>
+									</Title>
+									<ExtendedTooltip name="ЗакончитьРасширеннаяПодсказка" id="75"/>
+								</Button>
+							</ChildItems>
+						</UsualGroup>
 					</ChildItems>
 				</Page>
 				<Page name="Права" id="19">
@@ -206,7 +242,7 @@
 							<Title formatted="false">
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>После первого подключения выберите терминал по UUID из приложения. Для ручной регистрации скопируйте с устройства UUID и отпечаток SHA-256. В карточке укажите склад и включите «Активен».</v8:content>
+									<v8:content>На ТСД нажмите «Начать смену». Найдите терминал по ID в поле «Терминал». В карточке укажите склад и включите «Активен».</v8:content>
 								</v8:item>
 							</Title>
 							<ContextMenu name="ПодсказкаТерминалКонтекстноеМеню" id="82"/>
@@ -233,10 +269,6 @@
 								<Button name="КарточкаТерминала" id="89">
 									<CommandName>Form.Command.КарточкаТерминала</CommandName>
 									<ExtendedTooltip name="КарточкаТерминалаРасширеннаяПодсказка" id="90"/>
-								</Button>
-								<Button name="НовыйТерминал" id="91">
-									<CommandName>Form.Command.НовыйТерминал</CommandName>
-									<ExtendedTooltip name="НовыйТерминалРасширеннаяПодсказка" id="92"/>
 								</Button>
 								<Button name="Терминалы" id="93">
 									<CommandName>Form.Command.Терминалы</CommandName>
@@ -486,42 +518,6 @@
 				</Page>
 			</ChildItems>
 		</Pages>
-		<UsualGroup name="Навигация" id="68">
-			<Group>Horizontal</Group>
-			<ExtendedTooltip name="НавигацияРасширеннаяПодсказка" id="69"/>
-			<ChildItems>
-				<Button name="Назад" id="70">
-					<CommandName>Form.Command.Назад</CommandName>
-					<Title>
-						<v8:item>
-							<v8:lang>ru</v8:lang>
-							<v8:content>Назад</v8:content>
-						</v8:item>
-					</Title>
-					<ExtendedTooltip name="НазадРасширеннаяПодсказка" id="71"/>
-				</Button>
-				<Button name="Далее" id="72">
-					<CommandName>Form.Command.Далее</CommandName>
-					<Title>
-						<v8:item>
-							<v8:lang>ru</v8:lang>
-							<v8:content>Далее</v8:content>
-						</v8:item>
-					</Title>
-					<ExtendedTooltip name="ДалееРасширеннаяПодсказка" id="73"/>
-				</Button>
-				<Button name="Закончить" id="74">
-					<CommandName>Form.Command.Закончить</CommandName>
-					<Title>
-						<v8:item>
-							<v8:lang>ru</v8:lang>
-							<v8:content>Закрыть мастер</v8:content>
-						</v8:item>
-					</Title>
-					<ExtendedTooltip name="ЗакончитьРасширеннаяПодсказка" id="75"/>
-				</Button>
-			</ChildItems>
-		</UsualGroup>
 	</ChildItems>
 	<Attributes>
 		<Attribute name="Пользователь" id="76">
@@ -851,15 +847,6 @@
 				</v8:item>
 			</Title>
 			<Action>ТерминалыНажатие</Action>
-		</Command>
-		<Command name="НовыйТерминал" id="91">
-			<Title>
-				<v8:item>
-					<v8:lang>ru</v8:lang>
-					<v8:content>Новый терминал</v8:content>
-				</v8:item>
-			</Title>
-			<Action>НовыйТерминалНажатие</Action>
 		</Command>
 		<Command name="КарточкаТерминала" id="92">
 			<Title>

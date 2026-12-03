@@ -9,6 +9,8 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
+internal class SimulatedConnectionLoss : IOException("Simulated connection loss")
+
 object ConnectionSimulation {
     private const val PREFS = "connection_simulation"
     private const val OFFLINE = "offline"
@@ -33,7 +35,7 @@ object ConnectionSimulation {
             }
         })
         .addInterceptor { chain ->
-            if (simulatedOffline.value) throw IOException("Simulated connection loss")
+            if (simulatedOffline.value) throw SimulatedConnectionLoss()
             chain.proceed(chain.request())
         }
         .build()
