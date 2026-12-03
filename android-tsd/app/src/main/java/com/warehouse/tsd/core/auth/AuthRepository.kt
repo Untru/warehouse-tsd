@@ -7,8 +7,10 @@ import com.warehouse.tsd.core.database.WarehouseDao
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
 import com.warehouse.tsd.core.network.BadgeLoginRequestDto
 import com.warehouse.tsd.core.network.BffClientFactory
+import com.warehouse.tsd.core.network.ConnectionSimulation
 import com.warehouse.tsd.core.network.OperatorAccessRule
 import com.warehouse.tsd.core.network.OperatorAccessSnapshot
+import com.warehouse.tsd.core.network.SimulatedConnectionLoss
 import com.warehouse.tsd.core.network.TerminalInstallations
 import com.warehouse.tsd.core.network.canonicalTerminalUrl
 import kotlinx.coroutines.CancellationException
@@ -67,6 +69,7 @@ data class OperatorSession(
 sealed class LoginResult {
     data class Success(val session: OperatorSession) : LoginResult()
     data class Failure(val message: String) : LoginResult()
+    data object BlockedBySimulation : LoginResult()
 }
 
 /**
@@ -82,6 +85,7 @@ class AuthRepository(
     private val deviceId: String = "ANDROID-TSD-01",
 ) {
     private val prefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+    private val badgeHistory = context.getSharedPreferences("tsd_badge_history", Context.MODE_PRIVATE)
     private val initialBase = endpoint(mdmRepo.config.value.apiBaseUrl)
     private val migration = context.getSharedPreferences("tsd_auth_migration", Context.MODE_PRIVATE)
     private val _session = MutableStateFlow(loadSavedSession())
@@ -92,6 +96,9 @@ class AuthRepository(
         }
     }
     val session: StateFlow<OperatorSession?> = _session.asStateFlow()
+
+    fun lastSuccessfulBadge(apiBaseUrl: String): String? =
+        badgeHistory.getString(endpoint(apiBaseUrl), null)
 
     suspend fun login(badgeCode: String, pin: String): LoginResult {
         val badge = badgeCode.trim()
@@ -115,6 +122,7 @@ class AuthRepository(
         val expectedPinDigest = sha256Hex("offline-pin-v1:$badge:$pinClean")
 
         return try {
+            if (ConnectionSimulation.offline.value) throw SimulatedConnectionLoss()
             val installation = installations.negotiate(cfg, api)
             val response = api.badgeLogin(
                 BadgeLoginRequestDto(badgeCode = badge, pin = pinClean, deviceId = installation?.id ?: deviceId)
@@ -153,6 +161,7 @@ class AuthRepository(
                     dao.updateOperatorAccess(newSession.operatorId, newSession.role, BffClientFactory.json.encodeToString(it))
                 }
             }
+            badgeHistory.edit().putString(base, badge).apply()
             saveSession(newSession)
             LoginResult.Success(newSession)
         } catch (networkOrHttpError: Exception) {
@@ -160,6 +169,7 @@ class AuthRepository(
             if (networkOrHttpError is HttpException || networkOrHttpError !is java.io.IOException) {
                 return LoginResult.Failure("Ошибка входа: ${networkOrHttpError.message}")
             }
+            val blockedBySimulation = networkOrHttpError is SimulatedConnectionLoss || ConnectionSimulation.offline.value
             // При недоступной сети используем последний синхронизированный профиль.
             if (endpoint(mdmRepo.config.value.apiBaseUrl) != base) {
                 return LoginResult.Failure("Адрес сервера изменился. Войдите ещё раз.")
@@ -179,8 +189,11 @@ class AuthRepository(
                     accessRules = decodeRules(localOp.accessRulesJson),
                     connectionBase = base,
                 )
+                badgeHistory.edit().putString(base, badge).apply()
                 saveSession(offlineSession)
                 LoginResult.Success(offlineSession)
+            } else if (blockedBySimulation) {
+                LoginResult.BlockedBySimulation
             } else {
                 LoginResult.Failure("Ошибка входа: ${networkOrHttpError.message ?: "проверьте бейдж, PIN и связь с сервером"}")
             }

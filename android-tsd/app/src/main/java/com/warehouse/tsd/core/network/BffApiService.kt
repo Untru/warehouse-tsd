@@ -16,6 +16,7 @@ import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Tag
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -173,6 +174,10 @@ data class WarehouseDocumentDto(
     val version: Long = 1L,
     val activeOperators: List<String> = emptyList(),
     val activeOperatorNames: List<String> = emptyList(),
+    val documentDate: String? = null,
+    val previousReceiptNumber: String? = null,
+    val nativePickingAvailable: Boolean = false,
+    val nativePickingReason: String? = null,
     val lines: List<DocumentLineDto> = emptyList(),
 )
 
@@ -250,7 +255,10 @@ data class CompleteDocumentResponseDto(
     val status: String,
     val external1cDocRef: String,
     val document: WarehouseDocumentDto? = null,
+    val receiptNumber: String? = null,
 )
+
+data class ResponseTimeout(val seconds: Int)
 
 @Serializable
 data class StaleParticipantDto(
@@ -331,6 +339,12 @@ data class LookupStockByCellDto(
 )
 
 @Serializable
+data class LookupStockByWarehouseDto(
+    val warehouseName: String,
+    val qty: Double,
+)
+
+@Serializable
 data class LookupResponseDto(
     val type: String,
     val cellCode: String? = null,
@@ -339,6 +353,7 @@ data class LookupResponseDto(
     val product: ProductDto? = null,
     val totalQty: Double = 0.0,
     val stockByCell: List<LookupStockByCellDto> = emptyList(),
+    val stockByWarehouse: List<LookupStockByWarehouseDto>? = null,
 )
 
 @Serializable
@@ -377,6 +392,8 @@ data class FreeOperationItemDto(
     val qty: Double = 1.0,
     val batchNumber: String? = null,
     val expiryDate: String? = null,
+    val characteristicId: String? = null,
+    val misSortDirection: String? = null,
 )
 
 @Serializable
@@ -395,6 +412,7 @@ data class SyncFreeOpsRequestDto(
     val warehouseId: String? = null,
     val organizationId: String? = null,
     val operations: List<FreeOperationPayloadDto> = emptyList(),
+    val retryAware: Boolean = false,
 )
 
 @Serializable
@@ -482,6 +500,7 @@ interface BffApiService {
     suspend fun completeDocument(
         @Path("docId") docId: String,
         @Body request: CompleteDocumentRequestDto,
+        @Tag responseTimeout: ResponseTimeout = ResponseTimeout(60),
     ): CompleteDocumentResponseDto
 
     @POST("docs/{docId}/lines/{lineId}/report-shortage")
@@ -560,7 +579,9 @@ object BffClientFactory {
                     reqBuilder.header("Authorization", "Bearer $jwt")
                     reqBuilder.header("X-Operator-Token", jwt)
                 }
-                chain.proceed(reqBuilder.build())
+                val timeout = chain.request().tag(ResponseTimeout::class.java)
+                val requestChain = if (timeout == null) chain else chain.withReadTimeout(timeout.seconds, TimeUnit.SECONDS)
+                requestChain.proceed(reqBuilder.build())
             }
             .addInterceptor(logging)
             .addNetworkInterceptor(terminalIdentityInterceptor(terminalIdentity))

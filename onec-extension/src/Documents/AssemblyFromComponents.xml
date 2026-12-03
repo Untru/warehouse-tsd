@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="f6eb9b28-99b0-5a49-8d1c-fbeff6017a4f">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.AssemblyFromComponents" category="Object">
+				<xr:TypeId>2cd5be67-4142-58f4-b75a-b755b10af9d9</xr:TypeId>
+				<xr:ValueId>da91e93a-969f-5dcd-b0c4-36cfb1cf3cbd</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.AssemblyFromComponents" category="Ref">
+				<xr:TypeId>dad88a2c-783a-56b4-b4a1-cca8f16d5688</xr:TypeId>
+				<xr:ValueId>f557139f-ebbc-5b5a-8220-25b3b0c11b4c</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.AssemblyFromComponents" category="Selection">
+				<xr:TypeId>0b59eddd-58f3-5f2a-a3b3-fa03f3eb97de</xr:TypeId>
+				<xr:ValueId>6e515945-bd0e-5ed1-8ef3-7a7387045b95</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.AssemblyFromComponents" category="List">
+				<xr:TypeId>6bddb242-53a2-5f6f-814c-37bccb7e15b2</xr:TypeId>
+				<xr:ValueId>02edd345-f742-5a63-85c4-e24c18f01670</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.AssemblyFromComponents" category="Manager">
+				<xr:TypeId>672724f0-25e2-57e7-a7fe-f895b51115af</xr:TypeId>
+				<xr:ValueId>4664a58e-c9d9-5189-b1f2-cf5b748eb9f4</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>AssemblyFromComponents</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>600ea876-962e-4c78-bacb-7368e2d7bd87</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

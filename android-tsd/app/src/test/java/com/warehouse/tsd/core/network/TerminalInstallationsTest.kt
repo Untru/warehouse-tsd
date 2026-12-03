@@ -2,6 +2,11 @@ package com.warehouse.tsd.core.network
 
 import com.warehouse.tsd.core.mdm.MdmConfig
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -33,11 +38,25 @@ class TerminalInstallationsTest {
     }
 
     @Test
-    fun copyContainsOnlyIdAndFingerprint() {
-        val installation = TerminalInstallation("test-installation", "abc")
-        assertEquals(
-            "test-installation\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            installation.registrationCode().copyText(),
-        )
+    fun terminalRequestStillCarriesTheInstallationIdAndKey() {
+        val installation = TerminalInstallation("test-installation", "test-key")
+        val client = OkHttpClient.Builder()
+            .addInterceptor(terminalIdentityInterceptor { installation })
+            .addInterceptor { chain ->
+                val request = chain.request()
+                assertEquals(installation.id, request.header(TSD_INSTALL_HEADER))
+                assertEquals(installation.key, request.header(TSD_KEY_HEADER))
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("".toResponseBody())
+                    .build()
+            }
+            .build()
+        val request = Request.Builder().url("https://warehouse/qa/hs/tsd/v1/ping").build()
+
+        client.newCall(request).execute().use { response -> assertTrue(response.isSuccessful) }
     }
 }

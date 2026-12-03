@@ -19,10 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +44,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,6 +64,7 @@ enum class DockIcon {
     TASKS,
     PLUS,
     SEARCH,
+    FILTER,
     MENU,
     BACK,
     CAMERA,
@@ -166,6 +174,8 @@ data class DockAction(
     val selected: Boolean = false,
     val highlighted: Boolean = false,
     val enabled: Boolean = true,
+    val loading: Boolean = false,
+    val contentDescription: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -211,7 +221,8 @@ fun DarkIndustrialDock(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable(enabled = act.enabled, onClick = act.onClick),
+                        .clickable(enabled = act.enabled, role = Role.Button, onClick = act.onClick)
+                        .semantics { act.contentDescription?.let { contentDescription = it } },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (act.selected || act.highlighted) {
@@ -230,7 +241,11 @@ fun DarkIndustrialDock(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        MinimalVectorIcon(icon = act.icon, color = tint, modifier = Modifier.size(18.dp))
+                        if (act.loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DockAccent, strokeWidth = 2.dp)
+                        } else {
+                            MinimalVectorIcon(icon = act.icon, color = tint, modifier = Modifier.size(18.dp))
+                        }
                         Text(
                             text = act.label,
                             color = tint,
@@ -341,6 +356,10 @@ fun MinimalVectorIcon(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    if (icon == DockIcon.SYNC) {
+        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = modifier, tint = color)
+        return
+    }
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -367,6 +386,11 @@ fun MinimalVectorIcon(
             DockIcon.SEARCH -> {
                 drawCircle(color, radius = w * 0.28f, center = Offset(w * 0.44f, h * 0.44f), style = stroke)
                 drawLine(color, Offset(w * 0.65f, h * 0.65f), Offset(w * 0.85f, h * 0.85f), sw, StrokeCap.Round)
+            }
+            DockIcon.FILTER -> {
+                drawLine(color, Offset(w * 0.14f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.26f, h * 0.50f), Offset(w * 0.74f, h * 0.50f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.39f, h * 0.74f), Offset(w * 0.61f, h * 0.74f), sw, StrokeCap.Round)
             }
             DockIcon.MENU -> {
                 drawLine(color, Offset(w * 0.16f, h * 0.28f), Offset(w * 0.84f, h * 0.28f), sw, StrokeCap.Round)
@@ -414,23 +438,7 @@ fun MinimalVectorIcon(
                 )
                 drawRect(color, Offset(w * 0.28f, h * 0.58f), Size(w * 0.44f, h * 0.28f), style = stroke)
             }
-            DockIcon.SYNC -> {
-                drawArc(
-                    color = color,
-                    startAngle = -35f,
-                    sweepAngle = 250f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.18f, h * 0.18f),
-                    size = Size(w * 0.64f, h * 0.64f),
-                    style = stroke,
-                )
-                val p = Path().apply {
-                    moveTo(w * 0.64f, h * 0.14f)
-                    lineTo(w * 0.78f, h * 0.28f)
-                    lineTo(w * 0.60f, h * 0.34f)
-                }
-                drawPath(p, color, style = stroke)
-            }
+            DockIcon.SYNC -> Unit
             DockIcon.LOGS -> {
                 drawLine(color, Offset(w * 0.16f, h * 0.26f), Offset(w * 0.84f, h * 0.26f), sw, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.16f, h * 0.50f), Offset(w * 0.84f, h * 0.50f), sw, StrokeCap.Round)

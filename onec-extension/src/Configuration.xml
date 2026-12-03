@@ -46,19 +46,23 @@
 			<NamePrefix>ТСД_</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>Version8_3_22</ConfigurationExtensionCompatibilityMode>
 			<ScriptVariant>Russian</ScriptVariant>
-			<Version>0.11.0</Version>
+			<Version>0.11.12</Version>
 		</Properties>
 		<ChildObjects>
 			<Subsystem>ТСД_Склад</Subsystem>
-			<CommonPicture>PeripheralsPortableDataCollectionTerminal32</CommonPicture>
+			<CommonPicture>PeripheralsPortableDataCollectionTerminal16</CommonPicture>
+			<CommonCommand>ТСД_РегистрацияИзменений</CommonCommand>
 			<CommonForm>ТСД_МастерНастройки</CommonForm>
 			<Role>ТСД_НастройкаТерминалов</Role>
 			<Role>ТСД_СервисныйОбмен</Role>
 			<CommonModule>ТСД_ТерминалыСервер</CommonModule>
 			<CommonModule>ТСД_ЖурналСервер</CommonModule>
+			<CommonModule>ТСД_РегистрацияУзловСервер</CommonModule>
 			<CommonModule>ТСД_ДоставкаСервер</CommonModule>
 			<CommonModule>ТСД_ПраваСервер</CommonModule>
 			<CommonModule>ТСД_ИнтеграцияСервер</CommonModule>
+			<CommonModule>ТСД_ОтгрузкаСервер</CommonModule>
+			<CommonModule>ТСД_ВерсииПриложенияСервер</CommonModule>
 			<HTTPService>ТСД_СервисОбменаV1</HTTPService>
 			<ExchangePlan>ТСД_ОбменСТерминалами</ExchangePlan>
 			<ExchangePlan>ТСД_ОбменСБФФ</ExchangePlan>
@@ -71,12 +75,26 @@
 			<Catalog>PackagesAndUnitsOfMeasure</Catalog>
 			<Catalog>Products</Catalog>
 			<Catalog>StorageBins</Catalog>
+			<Catalog>Files</Catalog>
+			<Catalog>FilesVersions</Catalog>
 			<Catalog>Users</Catalog>
 			<Catalog>Warehouses</Catalog>
+			<Catalog>ТСД_ВерсииПриложения</Catalog>
 			<Document>GoodsIssueNote</Document>
 			<Document>GoodsReceiptNote</Document>
 			<Document>InventoryRecount</Document>
 			<Document>PurchaseOrder</Document>
+			<Document>InventoryTransfer</Document>
+			<Document>VendorInvoice</Document>
+			<Document>ReturnOfGoodsFromCustomer</Document>
+			<Document>RequestForReturnOfGoodsFromCustomer</Document>
+			<Document>ReceiptOfGoodsFromCustodian</Document>
+			<Document>ByAssemblyDisassemblyOrder</Document>
+			<Document>SaleAdjustment</Document>
+			<Document>TransferOrder</Document>
+			<Document>AssemblyFromComponents</Document>
+			<Document>GoodsReceiptForStorage</Document>
+			<Document>OtherGoodsRecordingAsReceived</Document>
 			<Document>SalesOrder</Document>
 			<InformationRegister>ТСД_ПодключенияСтарыхКлиентов</InformationRegister>
 			<InformationRegister>ТСД_ТекущиеЗадания</InformationRegister>
@@ -88,17 +106,21 @@
 			<InformationRegister>ТСД_ДоставкаЗаданий</InformationRegister>
 			<InformationRegister>ItemsBarcodes</InformationRegister>
 			<InformationRegister>ТСД_ИдемпотентностьКомитов</InformationRegister>
+			<InformationRegister>ТСД_ЧерновикиСвободныхОпераций</InformationRegister>
 			<InformationRegister>ТСД_ЗаданияПриемки</InformationRegister>
+			<InformationRegister>ТСД_ЗаданияОтгрузки</InformationRegister>
 			<InformationRegister>ТСД_ПакетыОбмена</InformationRegister>
 			<InformationRegister>ТСД_НастройкиПользователей</InformationRegister>
 			<InformationRegister>ТСД_ПраваПользователей</InformationRegister>
 			<InformationRegister>ТСД_НастройкиСкладов</InformationRegister>
 			<AccumulationRegister>GoodsToReceive</AccumulationRegister>
+			<AccumulationRegister>ProductStock</AccumulationRegister>
 			<EventSubscription>ТСД_ПриЗаписиДокументаЗадания</EventSubscription>
 			<EventSubscription>ТСД_ПередУдалениемДокументаЗадания</EventSubscription>
 			<EventSubscription>ТСД_ПередЗаписьюДокументаЗадания</EventSubscription>
 			<EventSubscription>ТСД_ПередЗаписьюДвиженийПриемки</EventSubscription>
 			<ScheduledJob>ТСД_ПубликацияЗаданий</ScheduledJob>
+			<ScheduledJob>ТСД_ОчисткаДоставкиЗаданий</ScheduledJob>
 		</ChildObjects>
 	</Configuration>
 </MetaDataObject>

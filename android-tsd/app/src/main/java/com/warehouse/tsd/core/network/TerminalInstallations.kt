@@ -17,13 +17,7 @@ internal const val TSD_INSTALL_HEADER = "X-TSD-Install"
 internal const val TSD_KEY_HEADER = "X-TSD-Key"
 
 // The key is never included in the public identity or a generated toString.
-class TerminalInstallation internal constructor(val id: String, internal val key: String) {
-    fun registrationCode() = TerminalRegistrationCode(id, AuthRepository.sha256Hex(key))
-}
-
-data class TerminalRegistrationCode(val id: String, val fingerprint: String) {
-    fun copyText(): String = "$id\n$fingerprint"
-}
+class TerminalInstallation internal constructor(val id: String, internal val key: String)
 
 internal fun canonicalTerminalUrl(value: String): HttpUrl? =
     (value.trim().trimEnd('/') + "/").toHttpUrlOrNull()?.takeIf {

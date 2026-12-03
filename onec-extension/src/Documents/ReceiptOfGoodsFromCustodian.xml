@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="b7eeecbf-85e7-50d0-a7bd-378787d2903a">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.ReceiptOfGoodsFromCustodian" category="Object">
+				<xr:TypeId>10cc638a-6299-5453-a0e6-590860079f65</xr:TypeId>
+				<xr:ValueId>d78170b4-5494-5c1a-8a55-4106da5307de</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.ReceiptOfGoodsFromCustodian" category="Ref">
+				<xr:TypeId>88266934-5640-5022-8c82-cf30d7c7c481</xr:TypeId>
+				<xr:ValueId>ff05fcd9-22c0-559d-9a60-0e5746e8ac26</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.ReceiptOfGoodsFromCustodian" category="Selection">
+				<xr:TypeId>02e4c847-d7bf-5cd4-9411-6f1adb167931</xr:TypeId>
+				<xr:ValueId>e5e16b4a-b75c-53da-8c02-7bcebb4b74a9</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.ReceiptOfGoodsFromCustodian" category="List">
+				<xr:TypeId>73760dac-c8a4-51db-836f-f1878dec5775</xr:TypeId>
+				<xr:ValueId>f941755f-295d-56e1-ad10-c2eace6271a0</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.ReceiptOfGoodsFromCustodian" category="Manager">
+				<xr:TypeId>006359e9-3eaf-5be0-905e-f98ae9ff10cc</xr:TypeId>
+				<xr:ValueId>1fdc2eb1-c196-5300-9d1d-3a8df2461621</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>ReceiptOfGoodsFromCustodian</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>cfd9c0ae-f750-4d3f-9f32-588b079aa237</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

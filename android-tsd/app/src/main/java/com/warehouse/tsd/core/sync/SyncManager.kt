@@ -37,6 +37,7 @@ import com.warehouse.tsd.core.network.ApiErrorDto
 import com.warehouse.tsd.core.network.BffApiService
 import com.warehouse.tsd.core.database.RECEIPT_REMAINDER_SOURCE
 import com.warehouse.tsd.core.network.BffClientFactory
+import com.warehouse.tsd.core.network.productThumbnailUrl
 import com.warehouse.tsd.core.network.CompleteDocumentRequestDto
 import com.warehouse.tsd.core.network.DeviceLogPayloadDto
 import com.warehouse.tsd.core.network.DiscrepancyDto
@@ -63,10 +64,12 @@ import com.warehouse.tsd.core.network.OperatorAccessSnapshot
 import com.warehouse.tsd.core.network.TerminalAckRequestDto
 import com.warehouse.tsd.core.network.TerminalInstallations
 import com.warehouse.tsd.core.network.TerminalPageDto
-import com.warehouse.tsd.core.network.TerminalRegistrationCode
 import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
+import com.warehouse.tsd.ui.i18n.stringsForCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -77,8 +80,8 @@ import java.io.ByteArrayOutputStream
 import java.time.Instant
 
 sealed class CompleteResult {
-    data class Completed(val external1cRef: String) : CompleteResult()
-    data class QueuedOffline(val message: String) : CompleteResult()
+    data class Completed(val external1cRef: String, val receiptNumber: String? = null) : CompleteResult()
+    data object QueuedOffline : CompleteResult()
     data class NeedsConfirmation(
         val discrepancies: List<DiscrepancyDto>,
         val staleParticipants: List<StaleParticipantDto> = emptyList(),
@@ -112,6 +115,7 @@ class SyncManager(
     private val documentExchange = Mutex()
 
     private data class ExchangeRun(val config: MdmConfig, val session: OperatorSession)
+    private data class FreeOpsDelivery(val sent: Int, val retryMessage: String? = null)
 
     private class ExchangeContextChanged : CancellationException("Operator or server changed during sync")
 
@@ -119,9 +123,11 @@ class SyncManager(
 
     private val _registrationNotice = MutableStateFlow<RegistrationNotice?>(null)
     val registrationNotice = _registrationNotice.asStateFlow()
+    data class ReceiptConfirmation(val operatorId: String, val contextId: String, val number: String?)
+    private val _receiptConfirmations = MutableSharedFlow<ReceiptConfirmation>(extraBufferCapacity = 8)
+    val receiptConfirmations = _receiptConfirmations.asSharedFlow()
 
-    fun registrationCode(config: MdmConfig): TerminalRegistrationCode? =
-        installations.supported(config)?.registrationCode()
+    fun registrationId(config: MdmConfig): String? = installations.supported(config)?.id
 
     fun terminalContext(config: MdmConfig, session: OperatorSession): String? =
         installations.contextId(config, session.operatorId)
@@ -184,7 +190,10 @@ class SyncManager(
             checkRun(run)
             terminalContextId = terminalContext(run.config, run.session)
             prepareContext(run, terminalContextId)
-            if (terminalContextId != null) {
+            val freeOps = if (terminalContextId == null || dao.isReadyTerminalContext(terminalContextId)) {
+                pushPendingFreeOperations(run, service)
+            } else null
+            val documentsAndScans = if (terminalContextId != null) {
                 val updated = pullTerminalPages(run, service, terminalContextId)
                 _registrationNotice.value = null
                 val pushed = flushOutbox(run, service)
@@ -194,6 +203,11 @@ class SyncManager(
                 val updated = pullLegacyCatalogAndDocs(run, service)
                 SyncSummary(syncedEvents = pushed, updatedDocuments = updated)
             }
+            val delivered = freeOps ?: pushPendingFreeOperations(run, service)
+            documentsAndScans.copy(
+                syncedEvents = documentsAndScans.syncedEvents + delivered.sent,
+                error = delivered.retryMessage,
+            )
         } catch (_: ExchangeContextChanged) {
             SyncSummary()
         } catch (http: HttpException) {
@@ -295,8 +309,6 @@ class SyncManager(
 
         // Выгружаем оффлайн-завершения заданий (после отправки сканов!)
         totalSent += pushPendingCompletions(run, service)
-        // Выгружаем черновики свободных оффлайн-операций
-        totalSent += pushPendingFreeOperations(run, service)
         return totalSent
     }
 
@@ -306,6 +318,16 @@ class SyncManager(
         var flushed = 0
         for (item in pendingCompletions) {
             checkRun(run)
+            if (run.config.isDirectTerminalEndpoint() && !item.docId.startsWith("plan-")) {
+                val message = stringsForCode(run.config.appLanguage).finishShipmentOnline
+                dao.updatePendingCompletionStatus(item.docId, "FAILED", message)
+                if (dao.documentStatus(item.docId) == "COMPLETED_OFFLINE") {
+                    val current = service.joinDocument(item.docId)
+                    checkRun(run)
+                    saveDocumentDto(current)
+                }
+                continue
+            }
             if (item.docId.startsWith("plan-") &&
                 (dao.hasPendingScans(item.docId) ||
                     (dao.documentStatus(item.docId) != null &&
@@ -323,6 +345,11 @@ class SyncManager(
                 checkRun(run)
                 dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
                 res.document?.takeIf { dao.documentStatus(item.docId) != null }?.let { saveDocumentDto(it) }
+                if (item.docId.startsWith("plan-")) {
+                    _receiptConfirmations.emit(
+                        ReceiptConfirmation(run.session.operatorId, item.terminalContext, res.receiptNumber),
+                    )
+                }
                 RingLogger.log("SYNC", "Offline completion flushed for ${item.docId} -> ${res.external1cDocRef}")
                 flushed++
             } catch (http: HttpException) {
@@ -346,26 +373,23 @@ class SyncManager(
         return flushed
     }
 
-    suspend fun pushPendingFreeOperations(): Int = documentExchange.withLock {
-        val run = currentRun() ?: return@withLock 0
-        if (run.session.accessToken.isNullOrBlank()) return@withLock 0
-        val contextId = terminalContext(run.config, run.session)
-        if (contextId != null && !dao.isReadyTerminalContext(contextId)) return@withLock 0
-        if (contextId == null && dao.getTerminalSyncState() != null) return@withLock 0
-        pushPendingFreeOperations(run, api(run))
-    }
-
-    private suspend fun pushPendingFreeOperations(run: ExchangeRun, service: BffApiService): Int {
+    private suspend fun pushPendingFreeOperations(run: ExchangeRun, service: BffApiService): FreeOpsDelivery {
         checkRun(run)
-        val pendingOps = dao.getPendingFreeOperations(run.session.operatorId)
-        return pendingOps.groupBy { it.terminalWarehouseId.ifBlank { run.config.warehouseId } }
-            .map { (warehouse, operations) -> sendFreeOperations(run, service, warehouse, operations) }
-            .sum()
+        val operationsByWarehouse = dao.getPendingFreeOperations(run.session.operatorId)
+            .groupBy { it.terminalWarehouseId.ifBlank { run.config.warehouseId } }
+        var sent = 0
+        var retryMessage: String? = null
+        for ((warehouse, operations) in operationsByWarehouse) {
+            val delivery = sendFreeOperations(run, service, warehouse, operations)
+            sent += delivery.sent
+            if (retryMessage == null) retryMessage = delivery.retryMessage
+        }
+        return FreeOpsDelivery(sent, retryMessage)
     }
 
     private suspend fun sendFreeOperations(
         run: ExchangeRun, service: BffApiService, warehouse: String, pendingOps: List<FreeOperationEntity>,
-    ): Int {
+    ): FreeOpsDelivery {
         checkRun(run)
         val payloads = pendingOps.map { op ->
             val items = runCatching {
@@ -381,38 +405,51 @@ class SyncManager(
                 items = items,
             )
         }
-        val request = SyncFreeOpsRequestDto(warehouseId = warehouse, operations = payloads)
+        val request = SyncFreeOpsRequestDto(warehouseId = warehouse, operations = payloads, retryAware = true)
         val res = try {
             service.syncFreeOperations(request)
         } catch (error: HttpException) {
             checkRun(run)
-            if (error.code() != 403 || error.apiError()?.code == "TERMINAL_PENDING") throw error
+            val apiError = error.apiError()
+            val accessChanged = error.code() == 401 ||
+                apiError?.code in setOf("TERMINAL_PENDING", "TERMINAL_INACTIVE", "TERMINAL_SCOPE_CHANGED")
+            val rejection = !accessChanged && error.code() in setOf(400, 403, 422)
+            val message = apiError?.message?.takeIf { it.isNotBlank() } ?: "HTTP ${error.code()}"
             for (op in pendingOps) {
-                dao.updateFreeOperationSyncStatus(op.opId, "REJECTED", null, "Нет права на свободные операции")
+                dao.updateFreeOperationSyncStatus(op.opId, if (rejection) "REJECTED" else "PENDING", null, message)
             }
-            return 0
+            if (accessChanged) throw error
+            return FreeOpsDelivery(0, message.takeUnless { rejection })
         }
         checkRun(run)
         var synced = 0
-        val operationIds = pendingOps.mapTo(mutableSetOf()) { it.opId }
-        for (ack in res.acks) {
-            if (ack.clientOpId !in operationIds) continue
-            val mapped = when (ack.status) {
+        var retryMessage: String? = null
+        val acknowledgements = res.acks.associateBy { it.clientOpId }
+        for (op in pendingOps) {
+            val ack = acknowledgements[op.opId]
+            val mapped = when (ack?.status) {
                 "ACCEPTED", "DUPLICATE" -> {
                     synced++
                     "SYNCED"
                 }
-                else -> "REJECTED"
+                "REJECTED" -> "REJECTED"
+                else -> "PENDING"
             }
+            val error = when (mapped) {
+                "SYNCED" -> null
+                "REJECTED" -> ack?.message?.takeIf { it.isNotBlank() } ?: "REJECTED"
+                else -> ack?.message?.takeIf { it.isNotBlank() } ?: "UNCONFIRMED"
+            }
+            if (mapped == "PENDING" && retryMessage == null) retryMessage = error
             dao.updateFreeOperationSyncStatus(
-                opId = ack.clientOpId,
+                opId = op.opId,
                 status = mapped,
-                draftId = ack.draftId.takeIf { it.isNotBlank() },
-                error = if (mapped == "REJECTED") ack.message else null,
+                draftId = ack?.draftId?.takeIf { it.isNotBlank() },
+                error = error,
             )
         }
         RingLogger.log("FREE-OPS", "Flushed ${synced}/${pendingOps.size} offline free operations")
-        return synced
+        return FreeOpsDelivery(synced, retryMessage)
     }
 
     private suspend fun pullLegacyCatalogAndDocs(run: ExchangeRun, service: BffApiService): Int {
@@ -683,11 +720,11 @@ class SyncManager(
      * всех товаров накладной, чтобы фото открывались мгновенно в мёртвых зонах Wi-Fi.
      */
     fun prefetchDocumentImages(skuIds: List<String>) {
-        val base = mdmRepo.config.value.apiBaseUrl.trimEnd('/')
+        val base = mdmRepo.config.value.apiBaseUrl
         val loader = SingletonImageLoader.get(context)
         skuIds.forEach { skuId ->
             val req = ImageRequest.Builder(context)
-                .data("$base/media/$skuId/thumb.webp")
+                .data(productThumbnailUrl(base, skuId))
                 .build()
             loader.enqueue(req)
         }
@@ -760,6 +797,11 @@ class SyncManager(
         val online = runCatching { api(run).lookupCode(trimmed).also { checkRun(run) } }
         if (online.exceptionOrNull() is ExchangeContextChanged) return online
         if (online.isSuccess) return online
+        val serverError = online.exceptionOrNull() as? HttpException
+        if (serverError != null && serverError.code() != 404) {
+            val message = serverError.apiError()?.message ?: "HTTP ${serverError.code()}"
+            return Result.failure(IllegalStateException(message, serverError))
+        }
 
         // Оффлайн-fallback: ищем товар в локальной Room БД (штрихкоды, артикул, наименование)
         val parsed = Gs1Parser.parse(trimmed)
@@ -843,10 +885,17 @@ class SyncManager(
         }
         val service = api(run)
         val originalWarehouse = if (contextId.isEmpty()) null else dao.documentWarehouse(docId)
+        val doc = dao.getDocument(docId)
+        val nativeShipment = run.config.isDirectTerminalEndpoint() && doc?.docType == "SHIPPING"
+        val strings = stringsForCode(run.config.appLanguage)
+        if (nativeShipment && doc?.nativePickingAvailable != true) {
+            return CompleteResult.Error(doc?.nativePickingReason ?: strings.directShipmentHint)
+        }
+        val requiresVerifiedScans = docId.startsWith("plan-") || nativeShipment
         if (!run.session.accessToken.isNullOrBlank()) {
             try {
                 flushOutbox(run, service)
-                if (docId.startsWith("plan-") && dao.hasUnconfirmedScans(docId)) {
+                if (requiresVerifiedScans && dao.hasUnconfirmedScans(docId)) {
                     if (dao.hasPendingScans(docId)) {
                         return CompleteResult.Error("Ожидается подтверждение сканов. Повторите синхронизацию.")
                     }
@@ -871,7 +920,7 @@ class SyncManager(
                 checkRun(run)
                 dao.updatePendingCompletionStatus(docId, "SYNCED", null)
                 res.document?.let { saveDocumentDto(it) }
-                return CompleteResult.Completed(res.external1cDocRef)
+                return CompleteResult.Completed(res.external1cDocRef, res.receiptNumber)
             } catch (http: HttpException) {
                 if (http.code() == 409) {
                     val errBody = http.response()?.errorBody()?.string().orEmpty()
@@ -893,7 +942,7 @@ class SyncManager(
                         return CompleteResult.NeedsConfirmation(discs, stale, parsed?.message ?: "Требуется подтверждение")
                     }
                     return CompleteResult.Error(parsed?.message ?: "Конфликт завершения (409)")
-                } else if (!temporaryCompletionFailure(http.code())) {
+                } else if (nativeShipment || !temporaryCompletionFailure(http.code())) {
                     return CompleteResult.Error(http.apiError()?.message ?: "Ошибка сервера: HTTP ${http.code()}")
                 }
             } catch (_: ExchangeContextChanged) {
@@ -901,9 +950,11 @@ class SyncManager(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (networkErr: Exception) {
+                if (nativeShipment) return CompleteResult.Error(strings.finishShipmentOnline)
                 RingLogger.log("OFFLINE-COMPLETE", "Network unavailable for $docId (${networkErr.message}) -> queuing offline")
             }
         }
+        if (nativeShipment) return CompleteResult.Error(strings.finishShipmentOnline)
 
         // Оффлайн-завершение задания: проверяем расхождения локально по Room и ставим в Outbox!
         val lines = dao.getDocumentLinesOnce(docId)
@@ -953,7 +1004,7 @@ class SyncManager(
         dao.updateDocumentLocalStatus(docId, "COMPLETED_OFFLINE")
         scheduleBackgroundOutboxFlush()
         RingLogger.log("OFFLINE-COMPLETE", "Queued offline completion for $docId (acceptDisc=$acceptDiscrepancies)")
-        return CompleteResult.QueuedOffline("Завершено на ТСД (оффлайн). Отправится на сервер автоматически при появлении сети.")
+        return CompleteResult.QueuedOffline
     }
 
     private suspend fun saveDocumentDto(dto: WarehouseDocumentDto, terminalCacheKey: String? = null) {
@@ -986,6 +1037,10 @@ class SyncManager(
             external1cRef = dto.external1cRef,
             version = dto.version,
             activeOperatorsCsv = participants,
+            documentDate = dto.documentDate,
+            previousReceiptNumber = dto.previousReceiptNumber,
+            nativePickingAvailable = dto.nativePickingAvailable,
+            nativePickingReason = dto.nativePickingReason,
             terminalCacheKey = cacheKey.orEmpty(),
         )
         val lineEntities = dto.lines.map { l ->

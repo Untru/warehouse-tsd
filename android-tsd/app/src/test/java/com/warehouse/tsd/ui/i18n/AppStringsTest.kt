@@ -23,4 +23,12 @@ class AppStringsTest {
         assertNotEquals(stringsFor(AppLanguage.RU).startShift, stringsFor(AppLanguage.RO).startShift)
         assertNotEquals(stringsFor(AppLanguage.RO).startShift, stringsFor(AppLanguage.EN).startShift)
     }
+
+    @Test
+    fun translatesKnownTaskStatusCodes() {
+        assertEquals("Новый", stringsFor(AppLanguage.RU).documentStatusLabel("NEW"))
+        assertEquals("Nou", stringsFor(AppLanguage.RO).documentStatusLabel("NEW"))
+        assertEquals("New", stringsFor(AppLanguage.EN).documentStatusLabel("NEW"))
+        assertEquals("Custom status", stringsFor(AppLanguage.RU).documentStatusLabel("Custom status"))
+    }
 }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="a54c787e-b22f-53c5-bea1-523e5eb1ecae">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.GoodsReceiptForStorage" category="Object">
+				<xr:TypeId>4490c695-9393-5f55-a367-b158be945bdd</xr:TypeId>
+				<xr:ValueId>e37a8c32-9963-5fe0-be04-cc6eaec6537d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.GoodsReceiptForStorage" category="Ref">
+				<xr:TypeId>cba4e3f4-9cfb-5fb7-81dd-bc36684f88af</xr:TypeId>
+				<xr:ValueId>0cb77387-db65-505b-9b66-9341bf10c358</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.GoodsReceiptForStorage" category="Selection">
+				<xr:TypeId>8ae8d036-c0e2-5a49-8242-c33ac9a7f670</xr:TypeId>
+				<xr:ValueId>11aa4a00-0604-5595-ba1c-94789d3fb7d5</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.GoodsReceiptForStorage" category="List">
+				<xr:TypeId>375c96a2-1985-55cb-a222-96ae92baa2eb</xr:TypeId>
+				<xr:ValueId>3782f4b1-6974-5cfe-8cf9-9f34b824a9cf</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.GoodsReceiptForStorage" category="Manager">
+				<xr:TypeId>865b1632-a3a2-5d52-8031-78b571092e00</xr:TypeId>
+				<xr:ValueId>8a4c0bcf-2344-5ad8-94e6-5ecf4f588e21</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>GoodsReceiptForStorage</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>57116b0a-51e0-4695-a63b-61fbb6a83fc6</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Catalog uuid="8950aefd-cf61-4814-96d6-89d7349351ef">
+		<InternalInfo>
+			<xr:GeneratedType name="CatalogObject.Files" category="Object">
+				<xr:TypeId>76af7724-5cf7-427c-9370-23bad61a7ff3</xr:TypeId>
+				<xr:ValueId>5196f1ab-5c6f-4644-8b23-18af24ee30d0</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogRef.Files" category="Ref">
+				<xr:TypeId>8c0ff295-09b1-4807-a6fb-5d4f2df44002</xr:TypeId>
+				<xr:ValueId>255ddc34-20b0-4dd1-9fee-e8689e5ecbef</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogSelection.Files" category="Selection">
+				<xr:TypeId>1779a3dc-5943-4228-b312-c4dcdc3181cf</xr:TypeId>
+				<xr:ValueId>26c1037a-00b2-4901-9194-a1f2967eee3d</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogList.Files" category="List">
+				<xr:TypeId>f4563ef0-eba3-4350-8e75-d727dfbdf470</xr:TypeId>
+				<xr:ValueId>1f4bc522-b05b-4b2c-8584-0c5b52b37ebb</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="CatalogManager.Files" category="Manager">
+				<xr:TypeId>b76b7027-30e5-4e36-b512-6718bc3846f4</xr:TypeId>
+				<xr:ValueId>a14f6ec0-fe64-4878-a553-ecbed02717c5</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>Files</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>e7b0ae70-0192-456c-9dc5-e66049fa9df2</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Catalog>
+</MetaDataObject>

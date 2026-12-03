@@ -1,0 +1,97 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:dcscor="http://v8.1c.ru/8.1/data-composition-system/core" xmlns:dcsset="http://v8.1c.ru/8.1/data-composition-system/settings" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<AutoCommandBar name="ФормаКоманднаяПанель" id="-1">
+		<Autofill>true</Autofill>
+		<ChildItems>
+			<Button name="ЗагрузитьAPK" id="31">
+				<Type>CommandBarButton</Type>
+				<CommandName>Form.Command.ЗагрузитьAPK</CommandName>
+				<ExtendedTooltip name="ЗагрузитьAPKРасширеннаяПодсказка" id="32" />
+			</Button>
+		</ChildItems>
+	</AutoCommandBar>
+	<ChildItems>
+		<Table name="Список" id="1">
+			<DataPath>Список</DataPath>
+			<Representation>List</Representation>
+			<CommandBarLocation>None</CommandBarLocation>
+			<ContextMenu name="СписокКонтекстноеМеню" id="2" />
+			<AutoCommandBar name="СписокКоманднаяПанель" id="3" />
+			<SearchStringAddition name="СписокСтрокаПоиска" id="4" />
+			<ViewStatusAddition name="СписокСостояниеПросмотра" id="5" />
+			<SearchControlAddition name="СписокУправлениеПоиском" id="6" />
+			<ChildItems>
+				<LabelField name="СписокНаименование" id="7">
+					<DataPath>Список.Description</DataPath>
+					<ContextMenu name="СписокНаименованиеКонтекстноеМеню" id="8" />
+					<ExtendedTooltip name="СписокНаименованиеРасширеннаяПодсказка" id="9" />
+				</LabelField>
+				<LabelField name="СписокКод" id="10">
+					<DataPath>Список.Code</DataPath>
+					<ContextMenu name="СписокКодКонтекстноеМеню" id="11" />
+					<ExtendedTooltip name="СписокКодРасширеннаяПодсказка" id="12" />
+				</LabelField>
+				<LabelField name="СписокФайлAPK" id="13">
+					<DataPath>Список.ФайлAPK</DataPath>
+					<ContextMenu name="СписокФайлAPKКонтекстноеМеню" id="14" />
+					<ExtendedTooltip name="СписокФайлAPKРасширеннаяПодсказка" id="15" />
+				</LabelField>
+				<LabelField name="СписокОпубликована" id="16">
+					<DataPath>Список.Опубликована</DataPath>
+					<ContextMenu name="СписокОпубликованаКонтекстноеМеню" id="17" />
+					<ExtendedTooltip name="СписокОпубликованаРасширеннаяПодсказка" id="18" />
+				</LabelField>
+				<LabelField name="СписокОписаниеИзменений" id="19">
+					<DataPath>Список.ОписаниеИзменений</DataPath>
+					<ContextMenu name="СписокОписаниеИзмененийКонтекстноеМеню" id="20" />
+					<ExtendedTooltip name="СписокОписаниеИзмененийРасширеннаяПодсказка" id="21" />
+				</LabelField>
+				<LabelField name="СписокРазмерAPK" id="22">
+					<DataPath>Список.РазмерAPK</DataPath>
+					<ContextMenu name="СписокРазмерAPKКонтекстноеМеню" id="23" />
+					<ExtendedTooltip name="СписокРазмерAPKРасширеннаяПодсказка" id="24" />
+				</LabelField>
+				<LabelField name="СписокКонтрольнаяСумма" id="25">
+					<DataPath>Список.КонтрольнаяСумма</DataPath>
+					<ContextMenu name="СписокКонтрольнаяСуммаКонтекстноеМеню" id="26" />
+					<ExtendedTooltip name="СписокКонтрольнаяСуммаРасширеннаяПодсказка" id="27" />
+				</LabelField>
+				<LabelField name="СписокВерсияФайлаAPK" id="28">
+					<DataPath>Список.ВерсияФайлаAPK</DataPath>
+					<ContextMenu name="СписокВерсияФайлаAPKКонтекстноеМеню" id="29" />
+					<ExtendedTooltip name="СписокВерсияФайлаAPKРасширеннаяПодсказка" id="30" />
+				</LabelField>
+			</ChildItems>
+		</Table>
+	</ChildItems>
+	<Attributes>
+		<Attribute name="Список" id="1">
+			<Type>
+				<v8:Type>cfg:DynamicList</v8:Type>
+			</Type>
+			<MainAttribute>true</MainAttribute>
+			<Settings xsi:type="DynamicList">
+				<MainTable>Catalog.ТСД_ВерсииПриложения</MainTable>
+			</Settings>
+		</Attribute>
+	</Attributes>
+	<Commands>
+		<Command name="ЗагрузитьAPK" id="1">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Загрузить APK</v8:content>
+				</v8:item>
+				<v8:item>
+					<v8:lang>en</v8:lang>
+					<v8:content>Upload APK</v8:content>
+				</v8:item>
+				<v8:item>
+					<v8:lang>ro</v8:lang>
+					<v8:content>Încarcă APK</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ЗагрузитьAPK</Action>
+		</Command>
+	</Commands>
+</Form>

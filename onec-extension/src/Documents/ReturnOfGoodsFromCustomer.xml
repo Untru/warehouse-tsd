@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Document uuid="3729ed26-9d09-55eb-aab2-701afd6fa5e0">
+		<InternalInfo>
+			<xr:GeneratedType name="DocumentObject.ReturnOfGoodsFromCustomer" category="Object">
+				<xr:TypeId>11342ef9-f353-589e-be17-6f58ebd92f6b</xr:TypeId>
+				<xr:ValueId>b8e53485-8cb8-5826-b7d7-68da79ee3560</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentRef.ReturnOfGoodsFromCustomer" category="Ref">
+				<xr:TypeId>522c2a59-9116-5a3f-b8ea-50562a280767</xr:TypeId>
+				<xr:ValueId>9d2ca99c-e4ba-523a-97fb-067e1cc6a5fe</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentSelection.ReturnOfGoodsFromCustomer" category="Selection">
+				<xr:TypeId>f1d71128-2868-535d-9aa8-5aa8b74dab87</xr:TypeId>
+				<xr:ValueId>98639dea-4ada-50ca-a97f-93ae3c0f30bf</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentList.ReturnOfGoodsFromCustomer" category="List">
+				<xr:TypeId>c95ef1f8-67b1-558b-8d7b-b7ba98c0ebae</xr:TypeId>
+				<xr:ValueId>0bddfe57-5daf-57ba-a076-f2b7041ba756</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="DocumentManager.ReturnOfGoodsFromCustomer" category="Manager">
+				<xr:TypeId>dd5e19f9-2d8e-5f1f-8698-2a5b4a659f09</xr:TypeId>
+				<xr:ValueId>81e8fd07-3729-5c41-9957-576ddd5b600c</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>ReturnOfGoodsFromCustomer</Name>
+			<Comment/>
+			<ExtendedConfigurationObject>69907d01-2fac-4a13-a6a2-2cf0af2a60bf</ExtendedConfigurationObject>
+		</Properties>
+		<ChildObjects/>
+	</Document>
+</MetaDataObject>

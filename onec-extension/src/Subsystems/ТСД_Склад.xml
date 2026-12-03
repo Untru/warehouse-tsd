@@ -6,15 +6,17 @@
 			<Synonym><v8:item><v8:lang>ru</v8:lang><v8:content>Склад ТСД</v8:content></v8:item></Synonym>
 			<IncludeInCommandInterface>true</IncludeInCommandInterface>
 			<UseOneCommand>false</UseOneCommand>
-			<Picture><xr:Ref>CommonPicture.PeripheralsPortableDataCollectionTerminal32</xr:Ref><xr:LoadTransparent>false</xr:LoadTransparent></Picture>
+			<Picture><xr:Ref>CommonPicture.PeripheralsPortableDataCollectionTerminal16</xr:Ref><xr:LoadTransparent>false</xr:LoadTransparent></Picture>
 			<Content>
 				<xr:Item xsi:type="xr:MDObjectRef">CommonForm.ТСД_МастерНастройки</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">CommonCommand.ТСД_РегистрацияИзменений</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_НастройкиПользователей</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_ПравилаДоступа</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_Операции</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_НастройкиСкладов</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">ExchangePlan.ТСД_ОбменСБФФ</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_Терминалы</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.ТСД_ВерсииПриложения</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_ДоставкаЗаданий</xr:Item>
 				<xr:Item xsi:type="xr:MDObjectRef">InformationRegister.ТСД_ПодключенияСтарыхКлиентов</xr:Item>
 			</Content>

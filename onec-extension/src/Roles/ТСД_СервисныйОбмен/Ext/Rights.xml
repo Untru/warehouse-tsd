@@ -8,6 +8,10 @@
 		<right><name>Use</name><value>true</value></right>
 	</object>
 	<object>
+		<name>Catalog.ТСД_ВерсииПриложения</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
 		<name>ExchangePlan.ТСД_ОбменСБФФ</name>
 		<right><name>Read</name><value>true</value></right>
 		<right><name>Insert</name><value>true</value></right>
@@ -22,6 +26,16 @@
 		<right><name>Update</name><value>true</value></right>
 		<right><name>View</name><value>true</value></right>
 		<right><name>Edit</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ЗаданияОтгрузки</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
+	</object>
+	<object>
+		<name>InformationRegister.ТСД_ЧерновикиСвободныхОпераций</name>
+		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
 	</object>
 	<object>
 		<name>InformationRegister.ТСД_ЗаданияПриемки</name>
@@ -75,9 +89,14 @@
 	<object>
 		<name>ExchangePlan.ТСД_ОбменСТерминалами</name>
 		<right><name>Read</name><value>true</value></right>
+		<right><name>Update</name><value>true</value></right>
 	</object>
 	<object>
 		<name>AccumulationRegister.GoodsToReceive</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>AccumulationRegister.ProductStock</name>
 		<right><name>Read</name><value>true</value></right>
 	</object>
 	<object>

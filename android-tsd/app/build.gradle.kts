@@ -35,10 +35,10 @@ android {
 
     defaultConfig {
         applicationId = "com.warehouse.tsd"
-        minSdk = 28
+        minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.11.0"
+        versionCode = 33
+        versionName = "0.11.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -76,7 +76,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
             isUniversalApk = true
         }
     }
