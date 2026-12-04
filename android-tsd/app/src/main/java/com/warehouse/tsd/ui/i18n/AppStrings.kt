@@ -38,6 +38,29 @@ data class TaskControlStrings(
     val searchPlaceholder: String,
 )
 
+data class ShipmentStrings(
+    val completed: String,
+    val orderLabel: String,
+    val pickBeforeShipping: String,
+) {
+    fun completedWithOrder(number: String?): String =
+        if (number.isNullOrBlank()) completed else "$completed · $orderLabel $number"
+}
+
+data class OfflineShiftStrings(
+    val title: String,
+    val signInOnline: String,
+    val cachedShipment: String,
+)
+
+data class LineSeriesStrings(
+    val expiry: String,
+    val batch: String,
+    val choices: String,
+    val addExpiry: String,
+    val addBatch: String,
+)
+
 data class AppStrings(
     val lang: AppLanguage,
     // Common
@@ -87,6 +110,10 @@ data class AppStrings(
     val httpBasicUserLabel: String,
     val httpBasicPasswordLabel: String,
     val httpBasicHint: String,
+    val connectionSettings: String,
+    val connectionManaged: String,
+    val connectionSignInAgain: String,
+    val connectionPendingOperations: String,
     val scannerModeLabel: String,
     val intentPresetLabel: String,
     val broadcastActionLabel: String,
@@ -205,7 +232,7 @@ data class AppStrings(
     val directShipmentHint: String,
     val finishShipmentOnline: String,
     val documentCompleted: String,
-    val shipmentCompleted: String,
+    val shipment: ShipmentStrings,
     val receiptCompleted: (String?) -> String,
     val completionQueued: String,
     val completionFailed: String,
@@ -296,6 +323,30 @@ data class AppStrings(
     val torchOn: String,
     val torchOff: String,
 ) {
+    val offlineShift = when (lang) {
+        AppLanguage.RU -> OfflineShiftStrings(
+            title = "Офлайн-смена",
+            signInOnline = "Войти онлайн",
+            cachedShipment = "Сохранённая карточка расходного ордера. Войдите онлайн, чтобы обновить задания.",
+        )
+        AppLanguage.RO -> OfflineShiftStrings(
+            title = "Tură offline",
+            signInOnline = "Intră online",
+            cachedShipment = "Ordin de livrare salvat pe terminal. Intră online pentru a actualiza sarcinile.",
+        )
+        AppLanguage.EN -> OfflineShiftStrings(
+            title = "Offline shift",
+            signInOnline = "Sign in online",
+            cachedShipment = "Saved goods issue note. Sign in online to refresh your tasks.",
+        )
+    }
+
+    val lineSeries = when (lang) {
+        AppLanguage.RU -> LineSeriesStrings("Срок", "Серия", "Серии товара", "Добавить срок", "Добавить серию")
+        AppLanguage.RO -> LineSeriesStrings("Expirare", "Lot", "Loturile produsului", "Adaugă o dată", "Adaugă un lot")
+        AppLanguage.EN -> LineSeriesStrings("Expiry", "Batch", "Product batches", "Add expiry date", "Add batch")
+    }
+
     fun documentStatusLabel(status: String): String = when (status) {
         "NEW" -> statusNew
         "CANCELLED" -> statusCancelled
@@ -357,7 +408,11 @@ private val RuStrings = AppStrings(
     startShift = "Начать смену",
     hideServerSettings = "Скрыть настройки сервера ▲",
     showServerSettings = "Настройки сервера / сканера ▼",
-    serverUrlLabel = "URL сервера (http://IP:8080/api/v1)",
+    serverUrlLabel = "URL сервера",
+    connectionSettings = "Настройки подключения",
+    connectionManaged = "Подключение настроено администратором.",
+    connectionSignInAgain = "После смены подключения войдите по бейджу снова.",
+    connectionPendingOperations = "Неотправленные операции останутся за прежним адресом.",
     deviceTokenLabel = "X-Device-Token",
     httpBasicUserLabel = "Логин HTTP (Basic Auth, для 1С)",
     httpBasicPasswordLabel = "Пароль HTTP (Basic Auth)",
@@ -493,7 +548,11 @@ private val RuStrings = AppStrings(
     directShipmentHint = "Только просмотр. Отбор и проведение выполняются в 1С.",
     finishShipmentOnline = "Для завершения отгрузки подключитесь к 1С. Факт отбора сохранён на ТСД.",
     documentCompleted = "Задание завершено",
-    shipmentCompleted = "Отгрузка завершена",
+    shipment = ShipmentStrings(
+        completed = "Отгрузка завершена",
+        orderLabel = "Расходный ордер",
+        pickBeforeShipping = "Сначала отберите товар.",
+    ),
     receiptCompleted = { number -> "Приёмка завершена" + (number?.let { " · Приходный ордер $it" } ?: "") },
     completionQueued = "Завершение ожидает подтверждения сервера",
     completionFailed = "Не удалось завершить задание",
@@ -624,7 +683,11 @@ private val RoStrings = AppStrings(
     startShift = "Începe tura",
     hideServerSettings = "Ascunde setările serverului ▲",
     showServerSettings = "Setări server / scanner ▼",
-    serverUrlLabel = "URL server (http://IP:8080/api/v1)",
+    serverUrlLabel = "URL server",
+    connectionSettings = "Setări de conectare",
+    connectionManaged = "Conexiunea este configurată de administrator.",
+    connectionSignInAgain = "După schimbarea conexiunii, autentificați-vă din nou cu ecusonul.",
+    connectionPendingOperations = "Operațiunile netrimise rămân asociate adresei anterioare.",
     deviceTokenLabel = "X-Device-Token",
     httpBasicUserLabel = "Utilizator HTTP (Basic Auth, 1C)",
     httpBasicPasswordLabel = "Parolă HTTP (Basic Auth)",
@@ -760,7 +823,11 @@ private val RoStrings = AppStrings(
     directShipmentHint = "Doar vizualizare. Colectarea și înregistrarea se fac în 1C.",
     finishShipmentOnline = "Conectați-vă la 1C pentru a finaliza expedierea. Cantitățile colectate sunt salvate pe terminal.",
     documentCompleted = "Sarcină finalizată",
-    shipmentCompleted = "Expediere finalizată",
+    shipment = ShipmentStrings(
+        completed = "Expediere finalizată",
+        orderLabel = "Ordin de livrare",
+        pickBeforeShipping = "Colectați mai întâi marfa.",
+    ),
     receiptCompleted = { number -> "Recepție finalizată" + (number?.let { " · Ordin de recepție $it" } ?: "") },
     completionQueued = "Finalizarea așteaptă confirmarea serverului",
     completionFailed = "Sarcina nu a putut fi finalizată",
@@ -891,7 +958,11 @@ private val EnStrings = AppStrings(
     startShift = "Start Shift",
     hideServerSettings = "Hide server settings ▲",
     showServerSettings = "Server / scanner settings ▼",
-    serverUrlLabel = "Server URL (http://IP:8080/api/v1)",
+    serverUrlLabel = "Server URL",
+    connectionSettings = "Connection settings",
+    connectionManaged = "Your administrator manages this connection.",
+    connectionSignInAgain = "Sign in with your badge again after changing the connection.",
+    connectionPendingOperations = "Pending operations stay linked to the previous address.",
     deviceTokenLabel = "X-Device-Token",
     httpBasicUserLabel = "HTTP Login (Basic Auth, direct ERP)",
     httpBasicPasswordLabel = "HTTP Password (Basic Auth)",
@@ -1027,7 +1098,11 @@ private val EnStrings = AppStrings(
     directShipmentHint = "View only. Pick and post this shipment in 1C.",
     finishShipmentOnline = "Connect to 1C to complete the shipment. The picked quantities are saved on this terminal.",
     documentCompleted = "Task completed",
-    shipmentCompleted = "Shipment completed",
+    shipment = ShipmentStrings(
+        completed = "Shipment completed",
+        orderLabel = "Goods issue note",
+        pickBeforeShipping = "Pick goods before completing the shipment.",
+    ),
     receiptCompleted = { number -> "Receiving completed" + (number?.let { " · Goods receipt $it" } ?: "") },
     completionQueued = "Completion is waiting for server confirmation",
     completionFailed = "Could not complete the task",

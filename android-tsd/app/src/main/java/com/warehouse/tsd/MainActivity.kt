@@ -1,6 +1,7 @@
 package com.warehouse.tsd
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import com.warehouse.tsd.core.network.ConnectionSimulation
@@ -17,11 +18,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +49,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,10 +57,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +70,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -72,11 +80,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import com.warehouse.tsd.core.database.AcceptedLineSeries
 import com.warehouse.tsd.core.database.PackageEntity
 import com.warehouse.tsd.feature.receiving.SeriesOverride
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -87,6 +98,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import com.warehouse.tsd.core.network.canonicalTerminalUrl
+import com.warehouse.tsd.core.network.isDirectTerminalEndpoint
 import com.warehouse.tsd.core.database.TerminalOperationIssue
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -95,10 +107,12 @@ import java.time.LocalDate
 import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -383,6 +397,8 @@ class MainActivity : ComponentActivity() {
                             if (!enableOffline && state.session != null) viewModel.syncNow()
                         },
                         onOpenLanguage = if (state.session != null) ({ showLanguageDialog = true }) else null,
+                        onSignInOnline = if (state.session?.isOfflineLogin == true &&
+                            !state.freeOps.isOpen && !showCameraScanner) viewModel::logout else null,
                     ) {
                         if (showCameraScanner) {
                             CameraScannerOverlay(
@@ -432,6 +448,7 @@ class MainActivity : ComponentActivity() {
                                 simulatedOffline = simulatedOffline,
                                 onReviewTerminalIssue = viewModel::reviewTerminalOperation,
                                 onSync = viewModel::syncNow,
+                                onSaveConnectionSettings = viewModel::updateShiftConnectionSettings,
                                 onOpenLogs = {
                                     logsRefreshTick++
                                     showLogsDialog = true
@@ -667,7 +684,7 @@ private fun BadgeLoginScreen(
     otaState: OtaUiState,
     onLogin: (badge: String, pin: String) -> Unit,
     onOpenCamera: () -> Unit,
-    onApplySettings: (url: String, token: String, basicUser: String, basicPassword: String, mode: ScannerInputMode, intentAction: String, dataExtra: String) -> Boolean,
+    onApplySettings: (MdmConfig) -> Boolean,
     onOpenLanguageDialog: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
@@ -675,31 +692,23 @@ private fun BadgeLoginScreen(
 ) {
     val s = LocalStrings.current
     val curLang = AppLanguage.fromCode(config.appLanguage)
-    val endpoint = canonicalTerminalUrl(config.apiBaseUrl)
-    var badge by remember(endpoint, lastSuccessfulBadge, scannedBadge) {
-        mutableStateOf(scannedBadge ?: lastSuccessfulBadge.orEmpty())
-    }
-    var pin by remember(endpoint, scannedBadge) { mutableStateOf("") }
+    var badgeDraft by remember(scannedBadge) { mutableStateOf<String?>(null) }
+    var pin by remember(scannedBadge) { mutableStateOf("") }
+    val badge = badgeDraft ?: scannedBadge ?: lastSuccessfulBadge.orEmpty()
     var showSettings by remember { mutableStateOf(false) }
     var editedSettings by remember(config.isManagedByMdm) { mutableStateOf<MdmConfig?>(null) }
     val settings = editedSettings ?: config
-    val serverUrl = settings.apiBaseUrl
-    val devToken = settings.deviceToken
-    val basicUser = settings.httpBasicUser
-    val basicPassword = settings.httpBasicPassword
     val inputMode = settings.scannerInputMode
     val intentAction = settings.scannerIntentAction
     val dataExtra = settings.scannerDataExtra
-    val invalidUrl = !config.isManagedByMdm && canonicalTerminalUrl(serverUrl) == null
+    val invalidUrl = !config.isManagedByMdm && canonicalTerminalUrl(settings.apiBaseUrl) == null
     val applyCurrentSettings = {
-        config.isManagedByMdm || editedSettings == null ||
-            onApplySettings(serverUrl, devToken, basicUser, basicPassword, inputMode, intentAction, dataExtra)
+        config.isManagedByMdm || editedSettings == null || onApplySettings(settings)
     }
     val canLogin = !isBusy && !invalidUrl && badge.isNotBlank() && pin.trim().length >= 4
     val submitBadge: () -> Unit = {
         if (canLogin && applyCurrentSettings()) {
             onLogin(badge, pin)
-            pin = ""
         }
     }
     LaunchedEffect(editedSettings, isBusy, config.isManagedByMdm) {
@@ -782,8 +791,10 @@ private fun BadgeLoginScreen(
             OutlinedTextField(
                 value = badge,
                 onValueChange = {
-                    badge = it
-                    pin = ""
+                    if (it != badge) {
+                        badgeDraft = it
+                        pin = ""
+                    }
                 },
                 label = { Text(s.badgeCodeLabel) },
                 enabled = !isBusy,
@@ -795,7 +806,10 @@ private fun BadgeLoginScreen(
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = pin,
-                onValueChange = { pin = it },
+                onValueChange = {
+                    badgeDraft = badge
+                    pin = it
+                },
                 label = { Text(s.pinCodeLabel) },
                 enabled = !isBusy,
                 singleLine = true,
@@ -870,57 +884,12 @@ private fun BadgeLoginScreen(
                     Text(if (showSettings) s.hideServerSettings else s.showServerSettings)
                 }
                 if (showSettings) {
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { editedSettings = settings.copy(apiBaseUrl = it) },
-                        label = { Text(s.serverUrlLabel) },
+                    ServerConnectionFields(
+                        settings = settings,
                         enabled = !isBusy,
-                        isError = invalidUrl,
-                        supportingText = if (invalidUrl) ({ Text(s.invalidServerUrl) }) else null,
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = devToken,
-                        onValueChange = { editedSettings = settings.copy(deviceToken = it) },
-                        label = { Text(s.deviceTokenLabel) },
-                        enabled = !isBusy,
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = basicUser,
-                        onValueChange = { editedSettings = settings.copy(httpBasicUser = it) },
-                        label = { Text(s.httpBasicUserLabel) },
-                        enabled = !isBusy,
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = basicPassword,
-                        onValueChange = { editedSettings = settings.copy(httpBasicPassword = it) },
-                        label = { Text(s.httpBasicPasswordLabel) },
-                        enabled = !isBusy,
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onInputFocusChanged(it.isFocused) },
-                    )
-                    Text(
-                        s.httpBasicHint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF64748B),
-                        modifier = Modifier.padding(top = 3.dp),
+                        invalidUrl = invalidUrl,
+                        onChange = { editedSettings = it },
+                        onInputFocusChanged = onInputFocusChanged,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(s.scannerModeLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569))
@@ -1051,11 +1020,133 @@ private fun BadgeLoginScreen(
 }
 
 @Composable
+private fun ServerConnectionFields(
+    settings: MdmConfig,
+    enabled: Boolean,
+    invalidUrl: Boolean,
+    onChange: (MdmConfig) -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
+) {
+    val s = LocalStrings.current
+    val fieldModifier = Modifier
+        .fillMaxWidth()
+        .onFocusChanged { onInputFocusChanged(it.isFocused) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = settings.apiBaseUrl,
+            onValueChange = { onChange(settings.copy(apiBaseUrl = it)) },
+            label = { Text(s.serverUrlLabel) },
+            enabled = enabled,
+            isError = invalidUrl,
+            supportingText = if (invalidUrl) ({ Text(s.invalidServerUrl) }) else null,
+            singleLine = true,
+            modifier = fieldModifier,
+        )
+        if (!settings.isDirectTerminalEndpoint()) {
+            OutlinedTextField(
+                value = settings.deviceToken,
+                onValueChange = { onChange(settings.copy(deviceToken = it)) },
+                label = { Text(s.deviceTokenLabel) },
+                enabled = enabled,
+                singleLine = true,
+                modifier = fieldModifier,
+            )
+        }
+        OutlinedTextField(
+            value = settings.httpBasicUser,
+            onValueChange = { onChange(settings.copy(httpBasicUser = it)) },
+            label = { Text(s.httpBasicUserLabel) },
+            enabled = enabled,
+            singleLine = true,
+            modifier = fieldModifier,
+        )
+        OutlinedTextField(
+            value = settings.httpBasicPassword,
+            onValueChange = { onChange(settings.copy(httpBasicPassword = it)) },
+            label = { Text(s.httpBasicPasswordLabel) },
+            enabled = enabled,
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = fieldModifier,
+        )
+        Text(
+            s.httpBasicHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF64748B),
+            modifier = Modifier.padding(top = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun ConnectionSettingsDialog(
+    config: MdmConfig,
+    pendingOutboxCount: Int,
+    isBusy: Boolean,
+    onSave: (MdmConfig) -> Boolean,
+    onDismiss: () -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
+) {
+    val s = LocalStrings.current
+    var draft by remember(config) { mutableStateOf(config) }
+    val endpoint = canonicalTerminalUrl(draft.apiBaseUrl)
+    val invalidUrl = endpoint == null
+    val changedEndpoint = endpoint != null && endpoint != canonicalTerminalUrl(config.apiBaseUrl)
+    val canEdit = !config.isManagedByMdm && !isBusy
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.connectionSettings) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (config.isManagedByMdm) {
+                    Text(s.connectionManaged)
+                    Text(config.apiBaseUrl)
+                } else {
+                    ServerConnectionFields(
+                        settings = draft,
+                        enabled = canEdit,
+                        invalidUrl = invalidUrl,
+                        onChange = { draft = it },
+                        onInputFocusChanged = onInputFocusChanged,
+                    )
+                    if (draft != config) {
+                        Text(s.connectionSignInAgain)
+                    }
+                    if (changedEndpoint && pendingOutboxCount > 0) {
+                        Text(s.connectionPendingOperations)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (config.isManagedByMdm) {
+                TextButton(onClick = onDismiss) { Text(s.close) }
+            } else {
+                TextButton(
+                    onClick = { if (onSave(draft)) onDismiss() },
+                    enabled = canEdit && !invalidUrl && draft != config,
+                ) { Text(s.save) }
+            }
+        },
+        dismissButton = {
+            if (!config.isManagedByMdm) {
+                TextButton(onClick = onDismiss) { Text(s.cancel) }
+            }
+        },
+    )
+}
+
+@Composable
 private fun DocumentListScreen(
     state: ReceivingUiState,
     simulatedOffline: Boolean,
     onReviewTerminalIssue: (TerminalOperationIssue) -> Unit,
     onSync: () -> Unit,
+    onSaveConnectionSettings: (MdmConfig) -> Boolean,
     onOpenLogs: () -> Unit,
     onCheckOta: () -> Unit,
     onInstallOta: () -> Unit,
@@ -1078,6 +1169,7 @@ private fun DocumentListScreen(
         )
     }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showConnectionSettings by remember { mutableStateOf(false) }
     var docTypeFilter by remember { mutableStateOf("ALL") } // ALL, RECEIVING, SHIPPING, INVENTORY
     var searchQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
@@ -1211,6 +1303,13 @@ private fun DocumentListScreen(
             )
             add(
                 SheetMenuItem(
+                    icon = DockIcon.SETTINGS,
+                    title = s.connectionSettings,
+                    onClick = { showConnectionSettings = true },
+                )
+            )
+            add(
+                SheetMenuItem(
                     icon = DockIcon.UPDATE,
                     title = if (state.otaState.isChecking) s.checking else s.checkUpdateTitle(BuildConfig.VERSION_NAME),
                     subtitle = s.checkUpdateSub,
@@ -1239,6 +1338,19 @@ private fun DocumentListScreen(
             title = s.warehouseMenuTitle,
             items = menuItems,
             onDismiss = { showMoreMenu = false },
+        )
+    }
+    if (showConnectionSettings) {
+        ConnectionSettingsDialog(
+            config = state.mdmConfig,
+            pendingOutboxCount = state.pendingOutboxCount,
+            isBusy = state.isBusy,
+            onSave = onSaveConnectionSettings,
+            onDismiss = {
+                onInputFocusChanged(false)
+                showConnectionSettings = false
+            },
+            onInputFocusChanged = onInputFocusChanged,
         )
     }
     if (state.activeToolModal == "LOOKUP") {
@@ -2361,7 +2473,8 @@ private fun WarehouseDocumentScreen(
     val viewOnlyShipment = directShipment && !doc.nativePickingAvailable && doc.status in setOf("NEW", "IN_PROGRESS")
     val editableDocument = doc.canEditLines(state.mdmConfig)
     val canEdit = editableDocument && !state.isBusy
-    val canFinish = canEdit && state.lines.isNotEmpty()
+    val canFinish = canEdit && state.lines.isNotEmpty() &&
+        (!doc.docId.startsWith("ship-") || state.lines.any { it.actualQty > 0.0 })
     val focusManager = LocalFocusManager.current
     val workListState = rememberLazyListState()
     LaunchedEffect(doc.docId, activeLine?.lineId) {
@@ -2465,18 +2578,15 @@ private fun WarehouseDocumentScreen(
         )
     }
 
-    if (state.phase4Overlay.showManualSeriesDialog && activeLine != null && canEdit && !directShipment) {
-        val fields = SeriesFields.forPolicy(activeLine.seriesPolicy)
-        val current = state.activeSelection.seriesOverride
-        SeriesEntryDialog(
-            key = activeLine.lineId, fields = fields, product = activeLine.productName,
-            title = if (fields.expiry && !fields.batch) s.nextExpiryTitle else s.nextSeriesTitle,
-            confirmLabel = s.apply,
-            hint = s.nextSeriesHint,
-            initialBatch = current?.batchNumber ?: activeLine.plannedBatchNumber,
-            initialExpiry = current?.expiryDateIso ?: activeLine.plannedExpiryDate,
-            plannedBatch = activeLine.plannedBatchNumber, plannedExpiry = activeLine.plannedExpiryDate,
-            onConfirm = onApplyManualSeries, onDismiss = onDismissManualSeries,
+    val manualSeriesSelection = state.phase4Overlay.manualSeriesSelection
+    if (manualSeriesSelection != null && activeLine != null && editableDocument && !directShipment &&
+        manualSeriesSelection.docId == doc.docId && manualSeriesSelection.lineId == activeLine.lineId) {
+        ManualLineSeriesPicker(
+            line = activeLine,
+            current = state.activeSelection.seriesOverride,
+            accepted = manualSeriesSelection.accepted,
+            onSelect = onApplyManualSeries,
+            onDismiss = onDismissManualSeries,
             onInputFocusChanged = onInputFocusChanged,
         )
     }
@@ -2764,9 +2874,14 @@ private fun WarehouseDocumentScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp),
                         ) {
+                            val reason = doc.nativePickingReason?.takeIf { it.isNotBlank() }
+                            val cachedLegacyOrder = state.session?.isOfflineLogin == true && !doc.docId.startsWith("ship-")
                             Text(
-                                doc.nativePickingReason?.takeIf { it.isNotBlank() }
-                                    ?.let { "${s.directShipmentHint}\n$it" } ?: s.directShipmentHint,
+                                when {
+                                    reason != null -> reason
+                                    cachedLegacyOrder -> s.offlineShift.cachedShipment
+                                    else -> s.directShipmentHint
+                                },
                                 color = Color(0xFF92400E),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(8.dp),
@@ -3036,6 +3151,7 @@ private fun LineQuantityDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveDocumentLine(
     line: DocumentLineWithProduct?,
@@ -3094,6 +3210,8 @@ private fun ActiveDocumentLine(
                 if (line == null) {
                     Text(s.noLinesYet, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 } else {
+                    val seriesFields = SeriesFields.forPolicy(line.seriesPolicy)
+                    val showSeries = showActions && manualSeriesEnabled && seriesFields != SeriesFields.NONE
                     val planned = !line.plannedQtyHidden && line.plannedQty > 0.0
                     val hasConflict = line.recountRequired || line.conflictState != "NONE"
                     val accent = when {
@@ -3126,14 +3244,33 @@ private fun ActiveDocumentLine(
                             val actual = formatLineQuantity(line.actualQty, s.lang.code)
                             val amount = if (line.plannedQtyHidden) actual
                                 else "$actual / ${formatLineQuantity(line.plannedQty, s.lang.code)}"
-                            Text(
-                                "$amount ${line.baseUnit} · ${line.expectedCellCode ?: s.noCellShort}",
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val cell = line.expectedCellCode ?: s.noCellShort.takeUnless { showSeries }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    listOfNotNull("$amount ${line.baseUnit}", cell).joinToString(" · "),
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (showSeries) {
+                                    val batch = if (seriesOverride == null) line.plannedBatchNumber else seriesOverride.batchNumber
+                                    val expiry = if (seriesOverride == null) line.plannedExpiryDate else seriesOverride.expiryDateIso
+                                    CompactLineSeriesButton(
+                                        fields = seriesFields,
+                                        batch = batch,
+                                        expiry = expiry,
+                                        enabled = actionsEnabled,
+                                        onClick = onOpenManualSeries,
+                                        modifier = Modifier.align(Alignment.CenterVertically),
+                                    )
+                                }
+                            }
                             LinearProgressIndicator(
                                 progress = { progress },
                                 color = accent,
@@ -3158,8 +3295,7 @@ private fun ActiveDocumentLine(
                 ) { Text(s.refresh) }
             } else if (showActions) {
                 val packagesAvailable = packages.size > 1
-                val showSeries = manualSeriesEnabled && (line.seriesPolicy != "NONE" || seriesOverride != null)
-                if (packagesAvailable || showSeries || line.recountRequired) {
+                if (packagesAvailable || line.recountRequired) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         if (packagesAvailable) {
                             val index = packages.indexOfFirst { it.packageId == selectedPackage?.packageId }.coerceAtLeast(0)
@@ -3168,24 +3304,6 @@ private fun ActiveDocumentLine(
                                 enabled = actionsEnabled,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) { Text(packages[index].name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        }
-                        if (showSeries) {
-                            val fields = SeriesFields.forPolicy(line.seriesPolicy)
-                            val batch = seriesOverride?.batchNumber ?: line.plannedBatchNumber
-                            val expiry = seriesOverride?.expiryDateIso ?: line.plannedExpiryDate
-                            val label = if (fields.expiry && !fields.batch) s.nextExpiryChip else s.seriesChip
-                            val value = listOfNotNull(batch, expiry).joinToString(" · ")
-                            DarkOutlineButton(
-                                onClick = onOpenManualSeries,
-                                enabled = actionsEnabled,
-                                modifier = Modifier.weight(1.25f).heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    if (value.isBlank()) label else "$label · $value",
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                         if (line.recountRequired) {
                             DarkOutlineButton(
@@ -3303,6 +3421,164 @@ private fun DocumentQuantityActions(
 }
 
 @Composable
+private fun CompactLineSeriesButton(
+    fields: SeriesFields,
+    batch: String?,
+    expiry: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val s = LocalStrings.current
+    val expiryOnly = fields.expiry && !fields.batch
+    val value = seriesLabel(batch?.takeIf { fields.batch }, expiry?.takeIf { fields.expiry }, s)
+    val label = value.ifBlank { if (expiryOnly) s.lineSeries.expiry else s.lineSeries.batch }
+    val description = if (expiryOnly) s.nextExpiryChip else s.seriesChip
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        modifier = modifier
+            .widthIn(max = 112.dp)
+            .heightIn(min = 28.dp)
+            .clip(shape)
+            .border(1.dp, Color(0xFFCBD5E1), shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (value.isEmpty()) description else "$description · $value" }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (fields.expiry) {
+            Icon(Icons.Filled.DateRange, contentDescription = null, tint = DockBg, modifier = Modifier.size(13.dp))
+        }
+        Text(
+            label, color = DockBg, style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ManualLineSeriesPicker(
+    line: DocumentLineWithProduct,
+    current: SeriesOverride?,
+    accepted: List<AcceptedLineSeries>,
+    onSelect: (String?, String?) -> Unit,
+    onDismiss: () -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
+) {
+    val s = LocalStrings.current
+    val fields = SeriesFields.forPolicy(line.seriesPolicy)
+    val expiryOnly = fields.expiry && !fields.batch
+    val batch = (if (current == null) line.plannedBatchNumber else current.batchNumber)?.takeIf { fields.batch }
+    val expiry = (if (current == null) line.plannedExpiryDate else current.expiryDateIso)?.takeIf { fields.expiry }
+    val hasCurrent = (batch != null || expiry != null) && fields.complete(batch, expiry)
+    val choices = if (hasCurrent && accepted.none { it.batch == batch && it.expiry == expiry }) {
+        accepted + AcceptedLineSeries(batch, expiry, 0.0)
+    } else {
+        accepted
+    }
+    var adding by remember(line.docId, line.lineId) { mutableStateOf(false) }
+
+    if (choices.isNotEmpty() && !adding) {
+        LineSeriesSheet(
+            choices = choices,
+            batch = batch,
+            expiry = expiry,
+            unit = line.baseUnit,
+            addLabel = if (expiryOnly) s.lineSeries.addExpiry else s.lineSeries.addBatch,
+            onSelect = onSelect,
+            onAdd = { adding = true },
+            onDismiss = onDismiss,
+        )
+    } else {
+        val closeEntry = { if (choices.isEmpty()) onDismiss() else adding = false }
+        if (expiryOnly) {
+            ManualExpiryPicker(
+                initialExpiry = expiry.orEmpty().takeUnless { adding }.orEmpty(),
+                onChoose = { onSelect(null, it) },
+                onDismiss = closeEntry,
+            )
+        } else {
+            SeriesEntryDialog(
+                key = line.lineId, fields = fields, product = line.productName,
+                title = s.nextSeriesTitle, confirmLabel = s.apply,
+                initialBatch = batch.takeUnless { adding }, initialExpiry = expiry.takeUnless { adding },
+                onConfirm = onSelect, onDismiss = closeEntry, onInputFocusChanged = onInputFocusChanged,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LineSeriesSheet(
+    choices: List<AcceptedLineSeries>,
+    batch: String?,
+    expiry: String?,
+    unit: String,
+    addLabel: String,
+    onSelect: (String?, String?) -> Unit,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val s = LocalStrings.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+        contentColor = DockBg,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(s.lineSeries.choices, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Column(
+                modifier = Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                choices.forEach { series ->
+                    val selected = series.batch == batch && series.expiry == expiry
+                    val shape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+                            .background(if (selected) Color(0xFFE9F8F1) else Color.White)
+                            .border(1.dp, if (selected) Color(0xFF047857) else Color(0xFFCBD5E1), shape)
+                            .selectable(selected, role = Role.RadioButton) { onSelect(series.batch, series.expiry) }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (selected) {
+                            MinimalVectorIcon(DockIcon.CHECK, Color(0xFF047857), Modifier.size(16.dp))
+                        }
+                        Text(
+                            seriesLabel(series.batch, series.expiry, s),
+                            modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "${formatLineQuantity(series.quantity, s.lang.code)} $unit",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+            DarkPrimaryButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(addLabel)
+            }
+        }
+    }
+}
+
+private fun seriesLabel(batch: String?, expiry: String?, s: AppStrings): String {
+    val date = expiry?.takeIf(SeriesFields::validDate)?.let { iso ->
+        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(Locale.forLanguageTag(s.lang.code))
+        LocalDate.parse(iso).format(format)
+    }
+    return listOfNotNull(batch?.takeIf { it.isNotBlank() }, date).joinToString(" · ")
+}
+
+@Composable
 private fun SeriesEntryDialog(
     key: Any, fields: SeriesFields, product: String, title: String, confirmLabel: String,
     initialBatch: String?, initialExpiry: String?, onConfirm: (String?, String?) -> Unit,
@@ -3361,15 +3637,50 @@ private fun CalendarField(isoDate: String, label: String, onSelect: (String) -> 
     val selected = isoDate.takeIf(SeriesFields::validDate)?.let(LocalDate::parse)
     val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
     OutlinedButton(onClick = {
-        val day = selected ?: LocalDate.now()
-        val themed = ContextThemeWrapper(context, android.R.style.Theme_Material_Light_Dialog_Alert)
-        themed.applyOverrideConfiguration(Configuration().apply { setLocale(locale) })
-        DatePickerDialog(themed, { _, year, month, date ->
-            onSelect(LocalDate.of(year, month + 1, date).toString())
-        }, day.year, day.monthValue - 1, day.dayOfMonth).show()
+        createDatePicker(context, locale, selected, onSelect).show()
     }, modifier = Modifier.fillMaxWidth()) {
         Text(listOfNotNull(label, selected?.format(formatter)).joinToString(" · "))
     }
+}
+
+@Composable
+private fun ManualExpiryPicker(
+    initialExpiry: String,
+    onChoose: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val locale = Locale.forLanguageTag(LocalStrings.current.lang.code)
+    val chooseDate by rememberUpdatedState(onChoose)
+    val dismiss by rememberUpdatedState(onDismiss)
+    DisposableEffect(context, locale, initialExpiry) {
+        val selected = initialExpiry.takeIf(SeriesFields::validDate)?.let(LocalDate::parse)
+        var confirmed = false
+        val dialog = createDatePicker(context, locale, selected) {
+            confirmed = true
+            chooseDate(it)
+        }
+        dialog.setOnDismissListener { if (!confirmed) dismiss() }
+        dialog.show()
+        onDispose {
+            dialog.setOnDismissListener(null)
+            dialog.dismiss()
+        }
+    }
+}
+
+private fun createDatePicker(
+    context: Context,
+    locale: Locale,
+    selected: LocalDate?,
+    onSelect: (String) -> Unit,
+): DatePickerDialog {
+    val day = selected ?: LocalDate.now()
+    val themed = ContextThemeWrapper(context, android.R.style.Theme_Material_Light_Dialog_Alert)
+    themed.applyOverrideConfiguration(Configuration().apply { setLocale(locale) })
+    return DatePickerDialog(themed, { _, year, month, date ->
+        onSelect(LocalDate.of(year, month + 1, date).toString())
+    }, day.year, day.monthValue - 1, day.dayOfMonth)
 }
 
 @Composable
@@ -3673,19 +3984,26 @@ private fun ConnectionTestLayout(
     offline: Boolean,
     onToggle: () -> Unit,
     onOpenLanguage: (() -> Unit)?,
+    onSignInOnline: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     val strings = LocalStrings.current
-    val background = if (offline) Color(0xFF78350F) else Color(0xFF0F172A)
+    val showOfflineNotice = offline || onSignInOnline != null
+    val background = if (showOfflineNotice) Color(0xFF78350F) else Color(0xFF0F172A)
+    val actionLabel = when {
+        offline -> strings.reconnectAction
+        onSignInOnline != null -> strings.offlineShift.signInOnline
+        else -> strings.disconnectAction
+    }
     Column(Modifier.fillMaxSize().background(background).statusBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (offline) {
+            if (showOfflineNotice) {
                 Text(
-                    text = strings.offlineSimulationActive,
+                    text = if (offline) strings.offlineSimulationActive else strings.offlineShift.title,
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f),
@@ -3693,8 +4011,8 @@ private fun ConnectionTestLayout(
             } else {
                 Spacer(Modifier.weight(1f))
             }
-            TextButton(onClick = onToggle) {
-                Text(if (offline) strings.reconnectAction else strings.disconnectAction, color = Color.White)
+            TextButton(onClick = if (offline) onToggle else onSignInOnline ?: onToggle) {
+                Text(actionLabel, color = Color.White)
             }
             if (onOpenLanguage != null) {
                 TextButton(

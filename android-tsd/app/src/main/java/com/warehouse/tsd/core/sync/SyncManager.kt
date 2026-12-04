@@ -123,9 +123,9 @@ class SyncManager(
 
     private val _registrationNotice = MutableStateFlow<RegistrationNotice?>(null)
     val registrationNotice = _registrationNotice.asStateFlow()
-    data class ReceiptConfirmation(val operatorId: String, val contextId: String, val number: String?)
-    private val _receiptConfirmations = MutableSharedFlow<ReceiptConfirmation>(extraBufferCapacity = 8)
-    val receiptConfirmations = _receiptConfirmations.asSharedFlow()
+    data class PlanConfirmation(val operatorId: String, val contextId: String, val number: String?, val shipment: Boolean)
+    private val _planConfirmations = MutableSharedFlow<PlanConfirmation>(extraBufferCapacity = 8)
+    val planConfirmations = _planConfirmations.asSharedFlow()
 
     fun registrationId(config: MdmConfig): String? = installations.supported(config)?.id
 
@@ -318,7 +318,9 @@ class SyncManager(
         var flushed = 0
         for (item in pendingCompletions) {
             checkRun(run)
-            if (run.config.isDirectTerminalEndpoint() && !item.docId.startsWith("plan-")) {
+            val shipmentPlan = item.docId.startsWith("ship-")
+            val directPlan = item.docId.startsWith("plan-") || shipmentPlan
+            if (run.config.isDirectTerminalEndpoint() && !directPlan) {
                 val message = stringsForCode(run.config.appLanguage).finishShipmentOnline
                 dao.updatePendingCompletionStatus(item.docId, "FAILED", message)
                 if (dao.documentStatus(item.docId) == "COMPLETED_OFFLINE") {
@@ -328,7 +330,7 @@ class SyncManager(
                 }
                 continue
             }
-            if (item.docId.startsWith("plan-") &&
+            if (directPlan &&
                 (dao.hasPendingScans(item.docId) ||
                     (dao.documentStatus(item.docId) != null &&
                         (dao.hasUnconfirmedScans(item.docId) || dao.documentStatus(item.docId) == "RECEIPT_REVIEW")))) continue
@@ -345,9 +347,10 @@ class SyncManager(
                 checkRun(run)
                 dao.updatePendingCompletionStatus(item.docId, "SYNCED", null)
                 res.document?.takeIf { dao.documentStatus(item.docId) != null }?.let { saveDocumentDto(it) }
-                if (item.docId.startsWith("plan-")) {
-                    _receiptConfirmations.emit(
-                        ReceiptConfirmation(run.session.operatorId, item.terminalContext, res.receiptNumber),
+                if (directPlan) {
+                    val orderNumber = if (shipmentPlan) res.external1cDocRef else res.receiptNumber
+                    _planConfirmations.emit(
+                        PlanConfirmation(run.session.operatorId, item.terminalContext, orderNumber, shipmentPlan),
                     )
                 }
                 RingLogger.log("SYNC", "Offline completion flushed for ${item.docId} -> ${res.external1cDocRef}")
@@ -701,6 +704,8 @@ class SyncManager(
         val contextId = terminalContext(run.config, run.session).orEmpty()
         if (!dao.canWriteTerminalDocument(contextId, docId)) return false
         return try {
+            checkRun(run)
+            if (run.session.isOfflineLogin) return true
             val doc = api(run).joinDocument(docId)
             checkRun(run)
             saveDocumentDto(doc)
@@ -887,6 +892,8 @@ class SyncManager(
         val originalWarehouse = if (contextId.isEmpty()) null else dao.documentWarehouse(docId)
         val doc = dao.getDocument(docId)
         val nativeShipment = run.config.isDirectTerminalEndpoint() && doc?.docType == "SHIPPING"
+        val shipmentPlan = nativeShipment && docId.startsWith("ship-")
+        val legacyShipment = nativeShipment && !shipmentPlan
         val strings = stringsForCode(run.config.appLanguage)
         if (nativeShipment && doc?.nativePickingAvailable != true) {
             return CompleteResult.Error(doc?.nativePickingReason ?: strings.directShipmentHint)
@@ -942,7 +949,7 @@ class SyncManager(
                         return CompleteResult.NeedsConfirmation(discs, stale, parsed?.message ?: "Требуется подтверждение")
                     }
                     return CompleteResult.Error(parsed?.message ?: "Конфликт завершения (409)")
-                } else if (nativeShipment || !temporaryCompletionFailure(http.code())) {
+                } else if (legacyShipment || !temporaryCompletionFailure(http.code())) {
                     return CompleteResult.Error(http.apiError()?.message ?: "Ошибка сервера: HTTP ${http.code()}")
                 }
             } catch (_: ExchangeContextChanged) {
@@ -950,16 +957,19 @@ class SyncManager(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (networkErr: Exception) {
-                if (nativeShipment) return CompleteResult.Error(strings.finishShipmentOnline)
+                if (legacyShipment) return CompleteResult.Error(strings.finishShipmentOnline)
                 RingLogger.log("OFFLINE-COMPLETE", "Network unavailable for $docId (${networkErr.message}) -> queuing offline")
             }
         }
-        if (nativeShipment) return CompleteResult.Error(strings.finishShipmentOnline)
+        if (legacyShipment) return CompleteResult.Error(strings.finishShipmentOnline)
 
         // Оффлайн-завершение задания: проверяем расхождения локально по Room и ставим в Outbox!
         val lines = dao.getDocumentLinesOnce(docId)
         if (docId.startsWith("plan-") && lines.none { it.actualQty > 0 }) {
             return CompleteResult.Error("Сначала примите товар")
+        }
+        if (shipmentPlan && lines.none { it.actualQty > 0 }) {
+            return CompleteResult.Error(strings.shipment.pickBeforeShipping)
         }
         val localDiscrepancies = lines.mapNotNull { l ->
             if (l.plannedQtyHidden) return@mapNotNull null

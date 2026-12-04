@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +74,7 @@ enum class DockIcon {
     CHECK,
     PRINT,
     SYNC,
+    SETTINGS,
     LOGS,
     TRANSFER,
     UPDATE,
@@ -291,6 +295,7 @@ fun DarkBottomMenuSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
             Text(
@@ -356,8 +361,13 @@ fun MinimalVectorIcon(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    if (icon == DockIcon.SYNC) {
-        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = modifier, tint = color)
+    val materialIcon = when (icon) {
+        DockIcon.SYNC -> Icons.Filled.Refresh
+        DockIcon.SETTINGS -> Icons.Filled.Settings
+        else -> null
+    }
+    if (materialIcon != null) {
+        Icon(materialIcon, contentDescription = null, modifier = modifier, tint = color)
         return
     }
     Canvas(modifier = modifier) {
@@ -438,7 +448,7 @@ fun MinimalVectorIcon(
                 )
                 drawRect(color, Offset(w * 0.28f, h * 0.58f), Size(w * 0.44f, h * 0.28f), style = stroke)
             }
-            DockIcon.SYNC -> Unit
+            DockIcon.SYNC, DockIcon.SETTINGS -> Unit
             DockIcon.LOGS -> {
                 drawLine(color, Offset(w * 0.16f, h * 0.26f), Offset(w * 0.84f, h * 0.26f), sw, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.16f, h * 0.50f), Offset(w * 0.84f, h * 0.50f), sw, StrokeCap.Round)

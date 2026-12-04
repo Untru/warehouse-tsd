@@ -25,7 +25,6 @@ import com.warehouse.tsd.core.gs1.Gs1Parser
 import com.warehouse.tsd.core.gs1.ParsedBarcode
 import com.warehouse.tsd.core.mdm.MdmConfig
 import com.warehouse.tsd.core.mdm.MdmConfigRepository
-import com.warehouse.tsd.core.mdm.ScannerInputMode
 import com.warehouse.tsd.core.network.BffClientFactory
 import com.warehouse.tsd.core.network.OperatorAccessSnapshot
 import com.warehouse.tsd.core.network.canonicalTerminalUrl
@@ -110,11 +109,17 @@ data class SeriesOverride(
     val isNew: Boolean = true,
 )
 
+data class ManualSeriesSelection(
+    val docId: String,
+    val lineId: String,
+    val accepted: List<AcceptedLineSeries>,
+)
+
 data class Phase4UiOverlay(
     val recountPrompt: RecountPrompt? = null,
     val zplPreviewTitle: String? = null,
     val zplPreviewText: String? = null,
-    val showManualSeriesDialog: Boolean = false,
+    val manualSeriesSelection: ManualSeriesSelection? = null,
     val lookupSkuId: String? = null,
     val lookupImageHash: String? = null,
     val lookupProductName: String? = null,
@@ -217,7 +222,7 @@ class ReceivingViewModel(
     private val isBusy = MutableStateFlow(false)
     private val isCompletingDocument = MutableStateFlow(false)
     private val documentActionsBlocked: Boolean
-        get() = isBusy.value || isCompletingDocument.value
+        get() = isBusy.value || isCompletingDocument.value || phase4Overlay.value.manualSeriesSelection != null
     private val activeContainerId = MutableStateFlow("")
     private val pendingSeriesPrompt = MutableStateFlow<SeriesPrompt?>(null)
     private val completionWarning = MutableStateFlow<CompletionWarning?>(null)
@@ -446,12 +451,15 @@ class ReceivingViewModel(
         checkForOtaUpdate(manual = false)
 
         viewModelScope.launch {
-            syncManager.receiptConfirmations.collect { confirmation ->
+            syncManager.planConfirmations.collect { confirmation ->
                 val session = authRepo.session.value ?: return@collect
                 val config = mdmRepo.config.value
                 if (session.operatorId == confirmation.operatorId && syncManager.isCurrentEndpoint(config, session) &&
                     syncManager.terminalContext(config, session).orEmpty() == confirmation.contextId) {
-                    syncStatusText.value = { it.receiptCompleted(confirmation.number) }
+                    syncStatusText.value = {
+                        if (confirmation.shipment) it.shipment.completedWithOrder(confirmation.number)
+                        else it.receiptCompleted(confirmation.number)
+                    }
                 }
             }
         }
@@ -701,34 +709,36 @@ class ReceivingViewModel(
         phase4Overlay.value = phase4Overlay.value.copy(zplPreviewTitle = null, zplPreviewText = null)
     }
 
-    fun updateServerSettings(
-        apiBaseUrl: String,
-        deviceToken: String,
-        httpBasicUser: String,
-        httpBasicPassword: String,
-        mode: ScannerInputMode,
-        intentAction: String,
-        dataExtra: String,
-    ): Boolean {
+    fun updateServerSettings(settings: MdmConfig): Boolean =
+        applyServerSettings(settings, allowActiveShift = false)
+
+    fun updateShiftConnectionSettings(settings: MdmConfig): Boolean =
+        applyServerSettings(settings, allowActiveShift = true)
+
+    private fun applyServerSettings(settings: MdmConfig, allowActiveShift: Boolean): Boolean {
         val current = mdmRepo.config.value
         if (current.isManagedByMdm) return true
-        if (isBusy.value || authRepo.session.value != null) return false
-        val endpoint = canonicalTerminalUrl(apiBaseUrl)?.toString()?.trimEnd('/') ?: return false
+        val shiftActive = authRepo.session.value != null
+        if (isBusy.value || (shiftActive && !allowActiveShift)) return false
+
+        val endpoint = canonicalTerminalUrl(settings.apiBaseUrl)?.toString()?.trimEnd('/') ?: return false
         val updated = current.copy(
             apiBaseUrl = endpoint,
-            deviceToken = deviceToken.trim(),
-            httpBasicUser = httpBasicUser.trim(),
-            httpBasicPassword = httpBasicPassword,
-            scannerInputMode = mode,
-            scannerIntentAction = intentAction.trim().ifBlank { current.scannerIntentAction },
-            scannerDataExtra = dataExtra.trim().ifBlank { current.scannerDataExtra },
+            deviceToken = settings.deviceToken.trim(),
+            httpBasicUser = settings.httpBasicUser.trim(),
+            httpBasicPassword = settings.httpBasicPassword,
+            scannerInputMode = settings.scannerInputMode,
+            scannerIntentAction = settings.scannerIntentAction.trim().ifBlank { current.scannerIntentAction },
+            scannerDataExtra = settings.scannerDataExtra.trim().ifBlank { current.scannerDataExtra },
         )
-        if (updated != current) {
-            if (!updated.sameOtaConnection(current)) {
-                otaState.value = OtaUiState(isChecking = otaState.value.isChecking)
-            }
-            mdmRepo.updateLocalOverride { updated }
+        if (updated == current) return true
+
+        val connectionChanged = !updated.sameServerConnection(current)
+        if (connectionChanged) {
+            otaState.value = OtaUiState(isChecking = otaState.value.isChecking)
         }
+        mdmRepo.updateLocalOverride { updated }
+        if (connectionChanged && shiftActive) logout()
         return true
     }
 
@@ -750,7 +760,7 @@ class ReceivingViewModel(
             try {
                 val remote = manager.checkForUpdate(cfg)
                 val current = mdmRepo.config.value
-                if (!cfg.sameOtaConnection(current)) return@launch
+                if (!cfg.sameServerConnection(current)) return@launch
                 val previousUpdate = previous.availableUpdate
                 otaState.value = if (remote != null && previousUpdate != null &&
                     previousUpdate.versionCode == remote.versionCode && previousUpdate.sha256 == remote.sha256
@@ -765,7 +775,7 @@ class ReceivingViewModel(
             } catch (error: Exception) {
                 RingLogger.log("OTA", "Update check failed: ${error.message}")
                 val current = mdmRepo.config.value
-                if (notifyOtaCheckResult && cfg.sameOtaConnection(current)) {
+                if (notifyOtaCheckResult && cfg.sameServerConnection(current)) {
                     _otaCheckNotices.tryEmit(stringsForCode(current.appLanguage).otaCheckFailed)
                 }
             } finally {
@@ -775,7 +785,7 @@ class ReceivingViewModel(
         }
     }
 
-    private fun MdmConfig.sameOtaConnection(other: MdmConfig): Boolean =
+    private fun MdmConfig.sameServerConnection(other: MdmConfig): Boolean =
         AuthRepository.endpoint(apiBaseUrl) == AuthRepository.endpoint(other.apiBaseUrl) &&
             deviceToken == other.deviceToken &&
             httpBasicUser == other.httpBasicUser &&
@@ -1070,6 +1080,7 @@ class ReceivingViewModel(
     fun syncNow() {
         viewModelScope.launch {
             isBusy.value = true
+            val statusBeforeSync = syncStatusText.value
             val res = syncManager.syncAll()
             if (res.sessionExpired) {
                 activeDocId.value = null
@@ -1078,10 +1089,12 @@ class ReceivingViewModel(
                 syncStatusText.value = null
             } else {
                 val error = res.error
-                syncStatusText.value = if (error == null) {
-                    { strings -> strings.syncSuccess(res.syncedEvents, res.updatedDocuments) }
-                } else {
-                    { strings -> strings.syncFailure(error) }
+                if (error != null || syncStatusText.value === statusBeforeSync) {
+                    syncStatusText.value = if (error == null) {
+                        { strings -> strings.syncSuccess(res.syncedEvents, res.updatedDocuments) }
+                    } else {
+                        { strings -> strings.syncFailure(error) }
+                    }
                 }
                 if (res.error == null) {
                     checkForOtaUpdate(manual = false)
@@ -1114,6 +1127,7 @@ class ReceivingViewModel(
 
     fun openDocument(docId: String) {
         if (uiState.value.documents.none { it.docId == docId }) return
+        dismissManualSeriesDialog()
         activeDocId.value = docId
         selectedLineId.value = null
         selectedPackageId.value = null
@@ -1128,6 +1142,7 @@ class ReceivingViewModel(
     }
 
     fun closeDocumentScreen() {
+        dismissManualSeriesDialog()
         cancelSeriesPrompt()
         completionWarning.value = null
         activeDocId.value = null
@@ -1139,6 +1154,7 @@ class ReceivingViewModel(
 
     fun selectLine(lineId: String) {
         if (selectedLineId.value != lineId) {
+            dismissManualSeriesDialog()
             selectedLineId.value = lineId
             selectedPackageId.value = null
             activeSeriesOverride.value = null
@@ -1150,18 +1166,47 @@ class ReceivingViewModel(
     }
 
     fun openManualSeriesDialog() {
-        phase4Overlay.value = phase4Overlay.value.copy(showManualSeriesDialog = true)
+        val state = uiState.value
+        val doc = state.activeDocument ?: return
+        val line = state.activeLine ?: return
+        val operatorId = state.session?.operatorId ?: return
+        val fields = SeriesFields.forPolicy(line.seriesPolicy)
+        if (documentActionsBlocked || pendingSeriesPrompt.value != null || fields == SeriesFields.NONE ||
+            !doc.canEditLines(state.mdmConfig) || doc.isDirectShipment(state.mdmConfig)) return
+
+        viewModelScope.launch {
+            val accepted = dao.acceptedLineSeries(doc.docId, line.lineId).filter { series ->
+                val batch = series.batch?.takeIf { fields.batch }
+                val expiry = series.expiry?.takeIf { fields.expiry }
+                (batch != null || expiry != null) && fields.complete(batch, expiry)
+            }
+            if (activeDocId.value != doc.docId || uiState.value.activeLine?.lineId != line.lineId ||
+                authRepo.session.value?.operatorId != operatorId || documentActionsBlocked ||
+                pendingSeriesPrompt.value != null) return@launch
+            phase4Overlay.value = phase4Overlay.value.copy(
+                manualSeriesSelection = ManualSeriesSelection(doc.docId, line.lineId, accepted),
+            )
+        }
     }
 
     fun dismissManualSeriesDialog() {
-        phase4Overlay.value = phase4Overlay.value.copy(showManualSeriesDialog = false)
+        if (phase4Overlay.value.manualSeriesSelection != null) {
+            phase4Overlay.value = phase4Overlay.value.copy(manualSeriesSelection = null)
+        }
     }
 
     fun applyManualSeries(batchNumber: String?, expiryDateIso: String?) {
-        val b = batchNumber?.trim()?.takeIf { it.isNotEmpty() }
-        val e = expiryDateIso?.trim()?.takeIf { it.isNotEmpty() }
-        activeSeriesOverride.value = if (b == null && e == null) null else SeriesOverride(b, e, isNew = true)
-        phase4Overlay.value = phase4Overlay.value.copy(showManualSeriesDialog = false)
+        val selection = phase4Overlay.value.manualSeriesSelection ?: return
+        val line = uiState.value.activeLine ?: return
+        if (activeDocId.value != selection.docId || line.lineId != selection.lineId) return
+
+        val fields = SeriesFields.forPolicy(line.seriesPolicy)
+        val batch = batchNumber?.trim()?.takeIf { fields.batch && it.isNotEmpty() }
+        val expiry = expiryDateIso?.trim()?.takeIf { fields.expiry && it.isNotEmpty() }
+        if (!fields.complete(batch, expiry)) return
+        selectLine(line.lineId)
+        activeSeriesOverride.value = if (batch == null && expiry == null) null else SeriesOverride(batch, expiry)
+        dismissManualSeriesDialog()
     }
 
     fun acceptRemaining(line: DocumentLineWithProduct) {
@@ -1182,7 +1227,8 @@ class ReceivingViewModel(
         val container = activeContainerId.value.trim().takeIf { doc.usePallets && it.isNotEmpty() }
         viewModelScope.launch {
             withReceivingSeries(line.productName, line.seriesPolicy,
-                series?.batchNumber ?: line.plannedBatchNumber, series?.expiryDateIso ?: line.plannedExpiryDate) { batch, expiry ->
+                if (series == null) line.plannedBatchNumber else series.batchNumber,
+                if (series == null) line.plannedExpiryDate else series.expiryDateIso) { batch, expiry ->
                 if (activeDocId.value != doc.docId || selectedLineId.value != line.lineId ||
                     authRepo.session.value?.operatorId != session.operatorId) return@withReceivingSeries
                 val event = ScanEventEntity(
@@ -1268,8 +1314,8 @@ class ReceivingViewModel(
                 }
 
                 val fields = SeriesFields.forPolicy(line.seriesPolicy)
-                val batch = series?.batchNumber ?: line.plannedBatchNumber
-                val expiry = series?.expiryDateIso ?: line.plannedExpiryDate
+                val batch = if (series == null) line.plannedBatchNumber else series.batchNumber
+                val expiry = if (series == null) line.plannedExpiryDate else series.expiryDateIso
                 val removing = quantity < 0
                 val knownSeries = if (!nativePicking && removing && (fields.batch || fields.expiry)) {
                     dao.acceptedLineSeries(line.docId, line.lineId)
@@ -1394,16 +1440,21 @@ class ReceivingViewModel(
     private suspend fun handleCompletion(doc: DocumentEntity, res: CompleteResult) {
         val docId = doc.docId
         val strings = stringsForCode(mdmRepo.config.value.appLanguage)
-        val completedTitle = if (doc.docType == "SHIPPING") strings.shipmentCompleted else strings.documentCompleted
-        val receiptClosedBySync = docId.startsWith("plan-") && res is CompleteResult.Completed && activeDocId.value == null
-        if (activeDocId.value != docId && !receiptClosedBySync) return
+        val completedTitle = if (doc.docType == "SHIPPING") strings.shipment.completed else strings.documentCompleted
+        val shipmentPlan = docId.startsWith("ship-")
+        val plannedDocument = docId.startsWith("plan-") || shipmentPlan
+        val closedBySync = plannedDocument && res is CompleteResult.Completed && activeDocId.value == null
+        if (activeDocId.value != docId && !closedBySync) return
         when (res) {
             is CompleteResult.Completed -> {
                 completionWarning.value = null
                 feedback.play(FeedbackType.DOC_COMPLETED)
-                if (docId.startsWith("plan-")) {
+                if (plannedDocument) {
                     closeDocumentScreen()
-                    syncStatusText.value = { it.receiptCompleted(res.receiptNumber) }
+                    syncStatusText.value = {
+                        if (shipmentPlan) it.shipment.completedWithOrder(res.external1cRef.takeUnless { ref -> ref == "ALREADY_COMPLETED" })
+                        else it.receiptCompleted(res.receiptNumber)
+                    }
                     syncManager.syncAll()
                 } else {
                     lastScan.value = LastScanBanner(
@@ -1515,8 +1566,8 @@ class ReceivingViewModel(
             (parsed.batchNumber == null || chosen.batchNumber == null || parsed.batchNumber == chosen.batchNumber) &&
                 (parsed.expiryDateIso == null || chosen.expiryDateIso == null || parsed.expiryDateIso == chosen.expiryDateIso)
         }
-        val effBatch = parsed.batchNumber ?: overrideSeries?.batchNumber ?: existingLine?.plannedBatchNumber
-        val effExpiry = parsed.expiryDateIso ?: overrideSeries?.expiryDateIso ?: existingLine?.plannedExpiryDate
+        val effBatch = parsed.batchNumber ?: if (overrideSeries == null) existingLine?.plannedBatchNumber else overrideSeries.batchNumber
+        val effExpiry = parsed.expiryDateIso ?: if (overrideSeries == null) existingLine?.plannedExpiryDate else overrideSeries.expiryDateIso
 
         val policy = existingLine?.scanSeriesPolicy(lookup, nativePicking) ?: lookup.seriesPolicy
         val accept: suspend (String?, String?) -> Unit = { batch, expiry ->
